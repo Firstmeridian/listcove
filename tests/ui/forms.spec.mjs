@@ -313,9 +313,15 @@ test("步骤和真实附件经界面备份恢复至全新工作区", async ({ ap
   await expect(page.locator("main").getByRole("status")).toContainText(
     "workspace.lcb",
   );
+  files.open = files.save;
+  await page.getByRole("button", { name: "选择备份…" }).click();
+  await page.getByRole("button", { name: "恢复到本机" }).click();
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "请在全新安装的空工作区恢复此备份",
+  );
+  expect((await call("snapshot")).tasks).toEqual(before.tasks);
   await restart(true);
   expect((await call("snapshot")).tasks).toHaveLength(0);
-  files.open = files.save;
   await page.getByRole("button", { name: "选择备份…" }).click();
   await page.getByRole("button", { name: "恢复到本机" }).click();
   await expect(page.locator("main").getByRole("status")).toContainText(

@@ -13,6 +13,121 @@ fn call(ws: &mut Workspace, token: &str, name: &str, args: Value) -> Result<Valu
 }
 
 #[test]
+fn fresh_restore_cannot_reactivate_previous_local_access() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let local = tmp.path().join("installation");
+    let root_b = tmp.path().join("other-device");
+    let mut ws = Workspace::open(&local)?;
+    let mut b = Workspace::open(&root_b)?;
+    let aid = ws.workspace_id()?;
+    let bid = b.workspace_id()?;
+    let path_a = json!({"path":tmp.path().join("a.lcb")});
+    let path_b = json!({"path":tmp.path().join("b.lcb")});
+    listcove_host::local_command(&mut ws, &local, "backup", path_a.clone())?;
+    listcove_host::local_command(&mut b, &root_b, "backup", path_b.clone())?;
+    let bytes_a = ws.sync_snapshot()?;
+    access::init(ws.connection())?;
+    reminders::init(ws.connection())?;
+    let local_auth = access::settings(&mut ws, "ai_create", json!({"name":"Original reader"}))?;
+    let token = local_auth["token"].as_str().unwrap();
+    reminders::set(ws.connection(), &aid, true)?;
+
+    assert!(
+        listcove_host::local_command(&mut ws, &local, "restore_backup", path_a.clone()).is_err()
+    );
+    ws.connection().execute_batch("CREATE TEMP TRIGGER fail_adopt BEFORE INSERT ON native BEGIN SELECT RAISE(ABORT,'forced save failure'); END;")?;
+    assert!(
+        listcove_host::local_command(&mut ws, &local, "restore_backup", path_b.clone()).is_err()
+    );
+    assert_eq!(ws.workspace_id()?, aid);
+    assert_eq!(
+        call(&mut ws, token, "list_lists", json!({}))?["isError"],
+        false
+    );
+    ws.connection().execute_batch("DROP TRIGGER fail_adopt")?;
+    listcove_host::local_command(&mut ws, &local, "restore_backup", path_b)?;
+    drop(ws);
+
+    let mut ws = Workspace::open(&local)?;
+    // B also contains just its original Inbox. Neither a restore nor a join
+    // can return the local host to A's former credential and reminder scopes.
+    assert!(listcove_host::local_command(&mut ws, &local, "restore_backup", path_a).is_err());
+    assert!(ws.join_workspace(&aid, &bytes_a).is_err());
+    assert_eq!(ws.workspace_id()?, bid);
+    let denied = call(&mut ws, token, "list_lists", json!({})).unwrap_err();
+    assert_eq!(denied.to_string(), "credential_denied");
+    assert!(!reminders::enabled(ws.connection(), &bid)?);
+    assert!(reminders::enabled(ws.connection(), &aid)?);
+
+    let task = b.command("save_task", json!({"task":{"title":"After pairing"}}))?;
+    let bytes_b = b.sync_snapshot()?;
+    ws.join_workspace(&bid, &bytes_b)?;
+    ws.join_workspace(&bid, &bytes_b)?;
+    assert_eq!(ws.sync_heads()?, b.sync_heads()?);
+    assert_eq!(
+        ws.command("get_task", json!({"id":task["id"]}))?["title"],
+        "After pairing"
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_migration_preserves_the_initialization_boundary() -> Result<()> {
+    fn reopen_as_v1(ws: Workspace, path: &std::path::Path) -> Result<Workspace> {
+        ws.connection()
+            .execute_batch("DROP TABLE pending_workspace_adoption; PRAGMA user_version=1;")?;
+        drop(ws);
+        Workspace::open(path)
+    }
+    let tmp = tempfile::tempdir()?;
+    let a = Workspace::open(&tmp.path().join("source"))?;
+    let aid = a.workspace_id()?;
+    let bytes = a.sync_snapshot()?;
+    let root = tmp.path().join("pristine-legacy");
+    let legacy = Workspace::open(&root)?;
+    let mut eligible = reopen_as_v1(legacy, &root)?;
+    eligible.join_workspace(&aid, &bytes)?;
+    let mut adopted = reopen_as_v1(eligible, &root)?;
+
+    let other = Workspace::open(&tmp.path().join("third"))?;
+    assert!(
+        adopted
+            .join_workspace(&other.workspace_id()?, &other.sync_snapshot()?)
+            .is_err()
+    );
+    assert_eq!(adopted.workspace_id()?, aid);
+
+    for prior in ["mcp", "peers"] {
+        let root = tmp.path().join(prior);
+        let legacy = Workspace::open(&root)?;
+        if prior == "mcp" {
+            access::init(legacy.connection())?;
+            legacy.connection().execute(
+                "INSERT INTO mcp_client VALUES('old',?,'old','unused','[]','null')",
+                [&aid],
+            )?;
+        } else {
+            std::fs::create_dir(root.join("device"))?;
+            std::fs::write(
+                root.join("device/peers.json"),
+                serde_json::to_vec(&json!({"peers":{"previous-device":{"workspace":aid}}}))?,
+            )?;
+        }
+        let mut legacy = reopen_as_v1(legacy, &root)?;
+        assert!(legacy.join_workspace(&aid, &bytes).is_err(), "{prior}");
+    }
+    let stale_root = tmp.path().join("retained-device");
+    std::fs::create_dir_all(stale_root.join("device"))?;
+    std::fs::write(
+        stale_root.join("device/device-key.json"),
+        b"existing identity",
+    )?;
+    let mut rebuilt = Workspace::open(&stale_root)?;
+    assert!(rebuilt.join_workspace(&aid, &bytes).is_err());
+    Ok(())
+}
+
+#[test]
 fn mcp_task_detail_and_search_hide_deleted_tags() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut ws = Workspace::open(dir.path())?;

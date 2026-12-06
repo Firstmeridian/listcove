@@ -284,6 +284,9 @@ impl Workspace {
         Ok(())
     }
     pub fn join_workspace(&mut self, workspace_id: &str, bytes: &[u8]) -> Result<()> {
+        if self.workspace_id()? == workspace_id {
+            return self.sync_merge(bytes);
+        }
         self.require_fresh()?;
         let mut batch = BlobBatch::default();
         let doc = self.unpack(bytes, Some(workspace_id), &mut batch)?;
@@ -294,14 +297,32 @@ impl Workspace {
     fn require_fresh(&self) -> Result<()> {
         ensure!(
             self.doc.stats().num_changes == 1
-                && all_ids(&self.doc)? == BTreeSet::from([("list".to_owned(), "inbox".to_owned())]),
+                && all_ids(&self.doc)? == BTreeSet::from([("list".to_owned(), "inbox".to_owned())])
+                && self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pending_workspace_adoption WHERE origin=?)",
+                    [self.workspace_id()?],
+                    |r| r.get::<_, bool>(0)
+                )?,
             "restore_requires_fresh_workspace"
         );
         Ok(())
     }
     fn adopt(&mut self, mut doc: AutoCommit) -> Result<()> {
+        let origin = self.workspace_id()?;
+        let incoming = read(&doc, "workspace")?.context("missing workspace")?;
+        ensure!(
+            incoming.as_str() != Some(&origin),
+            "restore_requires_fresh_workspace"
+        );
         doc.set_actor(actor(&self.writer)?);
         let tx = self.conn.transaction()?;
+        ensure!(
+            tx.execute(
+                "DELETE FROM pending_workspace_adoption WHERE origin=?",
+                [&origin]
+            )? == 1,
+            "restore_requires_fresh_workspace"
+        );
         tx.execute("DELETE FROM command_receipt", [])?;
         persist(&tx, &mut doc, None)?;
         tx.commit()?;

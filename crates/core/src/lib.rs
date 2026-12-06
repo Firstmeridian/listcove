@@ -25,6 +25,7 @@ const PROJECTION_VERSION: i64 = 2;
 const SCHEMA:&str="
 CREATE TABLE IF NOT EXISTS native(singleton INTEGER PRIMARY KEY CHECK(singleton=1), blob BLOB NOT NULL, heads TEXT NOT NULL, projection_heads TEXT NOT NULL, projection_version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS local_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), writer TEXT NOT NULL, author TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pending_workspace_adoption(origin TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS object(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
 CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY,task_id TEXT NOT NULL,body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id);
@@ -48,6 +49,49 @@ fn actor(writer: &str) -> Result<ActorId> {
     Ok(ActorId::from(
         Uuid::parse_str(writer)?.as_bytes().as_slice(),
     ))
+}
+
+// V1 allowed a previously adopted empty document to be replaced again. Only
+// migrate a fresh local origin with no evidence of another workspace's grants.
+fn legacy_fresh_origin(
+    tx: &Transaction,
+    root: &Path,
+    doc: &AutoCommit,
+    writer: &str,
+    wid: &str,
+) -> Result<bool> {
+    let owner = actor(writer)?;
+    if doc.stats().num_changes != 1
+        || !matches!(doc.get(ROOT, "workspace")?, Some((_, automerge::ObjId::Id(_, id, _))) if id == owner)
+    {
+        return Ok(false);
+    }
+    for table in ["mcp_client", "mcp_log", "reminder_pref", "reminder_sent"] {
+        if tx.table_exists(None, table)?
+            && tx.query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE workspace<>?)"),
+                [wid],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(false);
+        }
+    }
+    match File::open(root.join("device/peers.json")) {
+        Ok(file) => {
+            // Unrecognized or unreadable trust state cannot establish freshness.
+            let settings: Option<Value> = serde_json::from_reader(file).ok();
+            Ok(settings
+                .as_ref()
+                .and_then(|v| v["peers"].as_object())
+                .is_some_and(|peers| {
+                    peers
+                        .values()
+                        .all(|peer| peer["workspace"].as_str() == Some(wid))
+                }))
+        }
+        Err(e) => Ok(e.kind() == std::io::ErrorKind::NotFound),
+    }
 }
 fn write_projection(tx: &Transaction, kind: &str, id: &str, row: &Value) -> Result<()> {
     tx.execute(
@@ -139,7 +183,7 @@ impl Workspace {
         ensure!(ver == "3.54.1", "incompatible SQLite {ver}");
         let storage: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         ensure!(
-            (0..=1).contains(&storage),
+            (0..=2).contains(&storage),
             "incompatible storage version {storage}"
         );
         conn.busy_timeout(Duration::from_secs(5))?;
@@ -188,7 +232,26 @@ impl Workspace {
             persist(&tx, &mut d, None)?;
             d
         };
-        tx.pragma_update(None, "user_version", 1)?;
+        if storage < 2 {
+            let wid = read(&doc, "workspace")?.context("missing workspace")?;
+            let wid = wid.as_str().context("workspace id")?;
+            // Recreating SQLite inside an old device directory does not make
+            // its retained TLS identity or peers a fresh installation.
+            let eligible = if storage == 0 {
+                ["device/device-key.json", "device/peers.json"]
+                    .iter()
+                    .all(|file| {
+                        fs::symlink_metadata(root.join(file))
+                            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    })
+            } else {
+                legacy_fresh_origin(&tx, root, &doc, &writer, wid)?
+            };
+            if eligible {
+                tx.execute("INSERT INTO pending_workspace_adoption VALUES(?)", [wid])?;
+            }
+            tx.pragma_update(None, "user_version", 2)?;
+        }
         tx.commit()?;
         Ok(Self {
             conn,

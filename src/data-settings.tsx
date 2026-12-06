@@ -81,7 +81,15 @@ export function DataSettings({
     try {
       await fn();
     } catch (e) {
-      setError(errorMessage(e));
+      const message = errorMessage(e);
+      setError(
+        message.includes("restore_requires_fresh_workspace")
+          ? t(
+              "请在全新安装的空工作区恢复此备份。",
+              "Restore this backup into an empty workspace in a fresh installation.",
+            )
+          : message,
+      );
     } finally {
       setBusy(false);
     }

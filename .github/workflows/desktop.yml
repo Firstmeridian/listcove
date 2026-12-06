@@ -21,6 +21,9 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The package builder checks out the pinned schema-1 source locally.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.23.0
@@ -46,7 +49,7 @@ jobs:
         run: |
           cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
           cargo build --locked -p listcove-host --example form_driver
-      - name: Build native installers for upgrade fixture and candidate
+      - name: Build pinned schema-1 fixture and current native installer
         run: python scripts/platform/build.py --out artifacts/packages
       - name: Install, launch, write, upgrade and reopen on macOS
         if: runner.os == 'macOS'
@@ -68,7 +71,7 @@ jobs:
           name: ListCove-${{ matrix.os }}-${{ github.sha }}
           path: |
             artifacts/packages/candidate/
-            artifacts/packages/fixture/build.json
+            artifacts/packages/fixture/
             artifacts/install.json
           if-no-files-found: warn
           retention-days: 14

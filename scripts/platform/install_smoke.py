@@ -1,7 +1,7 @@
 """Exercise package installation and upgrade with a private disposable workspace."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import datetime
 import ctypes
 import hashlib
@@ -10,6 +10,7 @@ import os
 import platform
 import plistlib
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -38,6 +39,29 @@ def metadata(directory):
     return package, info
 
 
+def check_storage_version(workspace, phase, label, expected):
+    uri = (workspace / "workspace.sqlite3").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as reader:
+        actual = reader.execute("PRAGMA user_version").fetchone()[0]
+    phase[label] = actual
+    if actual != expected:
+        raise RuntimeError(f"{label}: expected SQLite user_version {expected}, found {actual}")
+
+
+def verify_licenses(directory, phase):
+    license_bytes = (directory / "ListCove-LICENSE.txt").read_bytes()
+    if license_bytes != (ROOT / "LICENSE").read_bytes():
+        raise RuntimeError("Installed MIT license differs from the project license")
+    notice_bytes = (directory / "Third-party.txt").read_bytes()
+    content = notice_bytes.decode("utf-8")
+    for required in ("Rust: rusqlite ", "Rust: automerge ", "npm: react ", "License and notice texts"):
+        if required not in content:
+            raise RuntimeError(f"Missing installed third-party declaration: {required}")
+    phase["installed_licenses_directory"] = str(directory)
+    phase["installed_license_sha256"] = hashlib.sha256(license_bytes).hexdigest()
+    phase["installed_notices_sha256"] = hashlib.sha256(notice_bytes).hexdigest()
+
+
 def install(package, info, tmp, phase):
     target = tmp / "Applications"
     target.mkdir(exist_ok=True)
@@ -63,15 +87,7 @@ def install(package, info, tmp, phase):
         desc = command("codesign", "-dv", "--verbose=4", app, capture_output=True, text=True).stderr
         phase["codesign"] = [line for line in desc.splitlines() if line.startswith(("Signature=", "TeamIdentifier=", "Authority="))]
         phase["notarization"] = "No notarization request; locally ad-hoc signed candidate"
-        licenses = app / "Contents/Resources/licenses"
-        if (licenses / "ListCove-LICENSE.txt").read_bytes() != (ROOT / "LICENSE").read_bytes():
-            raise RuntimeError("Installed MIT license differs from the project license")
-        notices = licenses / "Third-party.txt"
-        content = notices.read_text(encoding="utf-8")
-        for dependency in ("Rust: rusqlite ", "Rust: automerge ", "npm: react ", "License and notice texts"):
-            if dependency not in content:
-                raise RuntimeError(f"Missing installed third-party declaration: {dependency}")
-        phase["installed_notices_sha256"] = file_sha256(notices)
+        verify_licenses(app / "Contents/Resources/licenses", phase)
         return app / "Contents" / "MacOS" / pl["CFBundleExecutable"]
     if SYSTEM == "Linux":
         pkg = command("dpkg-deb", "-f", package, "Package", capture_output=True, text=True).stdout.strip()
@@ -82,6 +98,10 @@ def install(package, info, tmp, phase):
         phase["installed_product_version"] = actual
         phase["installation"] = f"DEB installed and {pkg} version verified in dpkg"
         paths = command("dpkg", "-L", pkg, capture_output=True, text=True).stdout.splitlines()
+        installed_licenses = [Path(p).parent for p in paths if p.endswith("/licenses/ListCove-LICENSE.txt")]
+        if len(installed_licenses) != 1 or str(installed_licenses[0] / "Third-party.txt") not in paths:
+            raise RuntimeError("Installed DEB does not own both license files")
+        verify_licenses(installed_licenses[0], phase)
         return Path(next(p for p in paths if p == "/usr/bin/listcove"))
     install_dir = target / "ListCove"
     # NSIS /D must be the last argument. A raw Windows command line keeps it
@@ -96,6 +116,7 @@ def install(package, info, tmp, phase):
         raise RuntimeError(f"Installed Windows product version {version}, expected {info['version']}")
     phase["installed_product_version"] = version
     phase["installation"] = "NSIS silent install to the test path; product version read from installed executable"
+    verify_licenses(executable.parent / "licenses", phase)
     return executable
 
 
@@ -267,19 +288,26 @@ def run_smoke(args, tmp, receipt):
     helper = tmp / "window-probe"
     if SYSTEM == "Darwin":
         command("swiftc", "-module-cache-path", tmp/"swift-cache", ROOT/"scripts/platform/window.swift", "-o", helper)
-    client = driver_input(driver, workspace, {"op":"ai_create","input":{"name":"package acceptance"}})
-    driver_input(driver, workspace, {"op":"ai_grant","input":{"id":client["id"],"tools":["create_tasks","get_task"],"list_ids":["inbox"]}})
+    fixture_dir = args.packages.resolve() / "fixture"
+    fixture_pkg, fixture_info = metadata(fixture_dir)
+    fixture_driver = fixture_dir / ("form_driver.exe" if SYSTEM=="Windows" else "form_driver")
+    if fixture_driver.name != fixture_info["driver"] or file_sha256(fixture_driver) != fixture_info["driver_sha256"]:
+        raise ValueError("Fixture driver digest differs from its build receipt")
+    client = driver_input(fixture_driver, workspace, {"op":"ai_create","input":{"name":"package acceptance"}})
+    driver_input(fixture_driver, workspace, {"op":"ai_grant","input":{"id":client["id"],"tools":["create_tasks","get_task"],"list_ids":["inbox"]}})
+    if args.native_notification:
+        driver_input(fixture_driver,workspace,{"op":"test_enable_local_reminders","input":{}})
     env = dict(os.environ, LISTCOVE_WORKSPACE=str(workspace), LISTCOVE_TOKEN=client["token"])
     task_id, marker = None, f"Upgrade 验收 {uuid.uuid4()}"
     windows_notification_issue = None
     for stage in ("fixture","candidate"):
         notification_id = None
-        if args.native_notification and stage=="candidate":
-            driver_input(driver,workspace,{"op":"test_enable_local_reminders","input":{}})
-        pkg, info = metadata(args.packages.resolve()/stage)
+        pkg, info = (fixture_pkg, fixture_info) if stage=="fixture" else metadata(args.packages.resolve()/stage)
         phase = {"phase":stage,"package":str(pkg),"version":info["version"],
                  "sha256":info["sha256"],"source_revision":info["git_head"]}
         receipt["stages"].append(phase)
+        if stage == "fixture":
+            phase["setup_driver_sha256"] = fixture_info["driver_sha256"]
         exe = install(pkg, info, tmp, phase)
         phase["installed_executable"] = str(exe)
         phase["installed_sha256"] = file_sha256(exe)
@@ -288,6 +316,8 @@ def run_smoke(args, tmp, receipt):
             if permission not in ("authorized", "provisional", "not-determined", "denied"):
                 raise RuntimeError(f"Installed bundle could not read macOS notification permission: {permission}")
             phase["native_notification_permission"] = permission
+        if stage == "candidate":
+            check_storage_version(workspace, phase, "user_version_before_launch", 1)
         with installed_window(exe,env,workspace,helper,phase):
             if stage == "fixture":
                 saved = mcp(exe,env,"create_tasks",{"tasks":[{"title":marker,"list_id":"inbox"}],"idempotency_key":str(uuid.uuid4())})
@@ -295,6 +325,7 @@ def run_smoke(args, tmp, receipt):
             row = mcp(exe,env,"get_task",{"id":task_id})
             if row.get("id") != task_id or row.get("title") != marker:
                 raise RuntimeError("Installed host returned incorrect task after restart or upgrade")
+            check_storage_version(workspace, phase, "user_version_after_mcp", 1 if stage=="fixture" else 2)
             phase["task_id"] = task_id
             phase["mcp"] = "initialized; read back original id and title"
             if stage=="fixture":
@@ -380,6 +411,7 @@ def verify_restore(pkg, info, old_env, driver, workspace, tmp, helper, task_id, 
         recovered=mcp(exe,env,"get_task",{"id":task_id})
         if recovered["id"]!=task_id or recovered["title"]!=title or step not in recovered["steps"]:
             raise RuntimeError("Installed candidate could not read restored task and step")
+        check_storage_version(fresh, phase, "user_version_after_restore", 2)
         mcp(exe,dict(env,LISTCOVE_TOKEN=old_env["LISTCOVE_TOKEN"]),"get_task",{"id":task_id},expect_denied=True)
         phase["mcp"]="Recovered task and step read through installed stdio; prior credential rejected"
         def device_cert(root):

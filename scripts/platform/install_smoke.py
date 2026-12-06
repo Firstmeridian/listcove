@@ -277,7 +277,8 @@ def run_smoke(args, tmp, receipt):
         if args.native_notification and stage=="candidate":
             driver_input(driver,workspace,{"op":"test_enable_local_reminders","input":{}})
         pkg, info = metadata(args.packages.resolve()/stage)
-        phase = {"phase":stage,"package":str(pkg),"version":info["version"],"sha256":info["sha256"]}
+        phase = {"phase":stage,"package":str(pkg),"version":info["version"],
+                 "sha256":info["sha256"],"source_revision":info["git_head"]}
         receipt["stages"].append(phase)
         exe = install(pkg, info, tmp, phase)
         phase["installed_executable"] = str(exe)
@@ -349,7 +350,8 @@ def verify_restore(pkg, info, old_env, driver, workspace, tmp, helper, task_id, 
     result = invoke(workspace,"backup",path=str(backup))
     # Remove the input file, then exercise restore into an unused application data root.
     attachment.unlink()
-    phase={"phase":"candidate-clean-install-restore","package":str(pkg),"version":info["version"],"sha256":info["sha256"]}
+    phase={"phase":"candidate-clean-install-restore","package":str(pkg),"version":info["version"],
+           "sha256":info["sha256"],"source_revision":info["git_head"]}
     receipt["stages"].append(phase)
     exe=fresh_install(pkg,info,tmp,phase)
     phase["installed_executable"]=str(exe)
@@ -402,7 +404,7 @@ def main():
     if SYSTEM!="Darwin" and not args.allow_system_install:
         parser.error("DEB/NSIS install and upgrade the system-registered ListCove package; pass --allow-system-install on a test machine")
     receipt = {"platform":platform.platform(),"machine":platform.machine(),"stages":[],
-               "upgrade_scope":"same source and schema, lower package version to current version"}
+               "upgrade_scope":"lower package version replaced by the candidate, reusing the same workspace"}
     try:
         with tempfile.TemporaryDirectory(prefix="listcove-install-") as work:
             root=Path(work).resolve()

@@ -1,16 +1,77 @@
 use anyhow::Result;
 
 #[cfg(windows)]
-fn windows_permission() -> Result<&'static str> {
+const WINDOWS_APP_ID: &str = "org.listcove.desktop";
+
+#[cfg(windows)]
+fn register_windows_notifier(notifier: &windows::UI::Notifications::ToastNotifier) -> Result<()> {
+    use windows::{
+        Data::Xml::Dom::XmlDocument,
+        Foundation::{DateTime, IReference, PropertyValue},
+        UI::Notifications::{ToastNotification, ToastNotificationManager},
+        core::{HSTRING, Interface},
+    };
+    // Unpackaged Win32 notifiers may return ERROR_NOT_FOUND for Setting until
+    // their first Show. The CommunityToolkit preregisters with a suppressed,
+    // short-lived toast and removes only its own tag before reading Setting.
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(r#"<toast><visual><binding template="ToastGeneric"><text>ListCove</text></binding></visual><audio silent="true"/></toast>"#))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    let group = HSTRING::from("setup");
+    let tag = HSTRING::from("registration");
+    toast.SetTag(&tag)?;
+    toast.SetGroup(&group)?;
+    toast.SetSuppressPopup(true)?;
+    // WinRT uses 100 ns ticks since 1601-01-01 UTC.
+    let expiry = DateTime {
+        UniversalTime: (chrono::Utc::now().timestamp_millis() + 15_000 + 11_644_473_600_000)
+            * 10_000,
+    };
+    let expiry: IReference<DateTime> = PropertyValue::CreateDateTime(expiry)?.cast()?;
+    toast.SetExpirationTime(&expiry)?;
+    notifier.Show(&toast)?;
+    ToastNotificationManager::History()?.RemoveGroupedTagWithId(
+        &tag,
+        &group,
+        &HSTRING::from(WINDOWS_APP_ID),
+    )?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn windows_permission(register: bool) -> Result<&'static str> {
     use anyhow::Context;
+    use std::sync::Mutex;
     use windows::{
         UI::Notifications::{NotificationSetting, ToastNotificationManager},
         core::HSTRING,
     };
+    static REGISTRATION: Mutex<()> = Mutex::new(());
+    const NOT_FOUND: i32 = 0x80070490u32 as i32;
     let notifier =
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from("org.listcove.desktop"))
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(WINDOWS_APP_ID))
             .context("CreateToastNotifierWithId(org.listcove.desktop)")?;
-    Ok(match notifier.Setting().context("ToastNotifier.Setting")? {
+    let setting = match notifier.Setting() {
+        Err(e) if e.code().0 == NOT_FOUND => {
+            if !register {
+                return Ok("not-registered");
+            }
+            let _guard = REGISTRATION
+                .lock()
+                .map_err(|_| anyhow::anyhow!("notification registration lock unavailable"))?;
+            match notifier.Setting() {
+                Err(e) if e.code().0 == NOT_FOUND => {
+                    register_windows_notifier(&notifier)
+                        .context("register ListCove for Windows notifications")?;
+                    notifier.Setting()
+                }
+                current => current,
+            }
+        }
+        current => current,
+    }
+    .context("ToastNotifier.Setting")?;
+    Ok(match setting {
         NotificationSetting::Enabled => "authorized",
         NotificationSetting::DisabledForApplication => "disabled-by-application",
         NotificationSetting::DisabledForUser => "disabled-by-user",
@@ -59,10 +120,18 @@ pub fn permission() -> &'static str {
     }
     #[cfg(windows)]
     {
-        windows_permission().unwrap_or("unavailable")
+        windows_permission(false).unwrap_or("unavailable")
     }
 }
 pub fn authorize() -> Result<()> {
+    #[cfg(windows)]
+    {
+        let state = windows_permission(true)?;
+        anyhow::ensure!(
+            state == "authorized",
+            "Windows notification setting: {state}"
+        );
+    }
     #[cfg(target_os = "macos")]
     {
         if permission() == "not-determined" && unsafe { lc_notification_authorize() } != 1 {
@@ -107,7 +176,7 @@ pub fn deliver(titles: &[String]) -> Result<()> {
     {
         #[cfg(windows)]
         {
-            let permission = windows_permission()?;
+            let permission = windows_permission(true)?;
             anyhow::ensure!(
                 permission == "authorized",
                 "Windows notification setting: {permission}"
@@ -116,7 +185,7 @@ pub fn deliver(titles: &[String]) -> Result<()> {
         let mut notice = notify_rust::Notification::new();
         notice.summary("ListCove").body(&body);
         #[cfg(windows)]
-        notice.app_id("org.listcove.desktop");
+        notice.app_id(WINDOWS_APP_ID);
         #[cfg(target_os = "linux")]
         notice.appname("ListCove");
         notice.show()?;

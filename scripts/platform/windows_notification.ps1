@@ -17,15 +17,24 @@ if ($History) {
 }
 
 $identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+function ReadRegistryValue($Path, $Name) {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($key) { return $key.GetValue($Name) }
+}
 $evidence = [ordered]@{
     session_id = [Diagnostics.Process]::GetCurrentProcess().SessionId
     user_interactive = [Environment]::UserInteractive
     administrator = $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    toast_enabled_preference = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' -ErrorAction SilentlyContinue
-    user_no_toast_policy = Get-ItemPropertyValue 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification' -ErrorAction SilentlyContinue
-    computer_no_toast_policy = Get-ItemPropertyValue 'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification' -ErrorAction SilentlyContinue
-    services = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'Wpn%'" | Select-Object Name,State,StartMode)
+    registered_display_name = ReadRegistryValue "HKCU:\Software\Classes\AppUserModelId\$appId" 'DisplayName'
+    uac_enabled = ReadRegistryValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA'
+    toast_enabled_preference = ReadRegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled'
+    user_no_toast_policy = ReadRegistryValue 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification'
+    computer_no_toast_policy = ReadRegistryValue 'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification'
+    shell_sessions = @(Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Id,SessionId)
 }
+try {
+    $evidence.services = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'Wpn%'" | Select-Object Name,State,StartMode)
+} catch { $evidence.services_error = $_.Exception.GetBaseException().Message }
 try {
     $programs = [Environment]::GetFolderPath('Programs')
     $link = Get-ChildItem -LiteralPath $programs -Recurse -Filter ListCove.lnk | Select-Object -First 1

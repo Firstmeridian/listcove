@@ -182,6 +182,9 @@ def mcp(exe, env, name, arguments, *, expect_denied=False):
 
 
 def verify_notification(exe, env, phase):
+    if SYSTEM == "Windows":
+        phase["permission_before_first_reminder"] = command(exe, "--notification-status", env=env,
+                                      capture_output=True, encoding="utf-8", timeout=15).stdout.strip()
     marker = f"ListCove notification {uuid.uuid4()}"
     when = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat()
     saved = mcp(exe,env,"create_tasks",{"tasks":[{"title":marker,"list_id":"inbox",
@@ -201,10 +204,13 @@ def verify_notification(exe, env, phase):
         raise RuntimeError("Runtime reminder did not reach the notification daemon")
     probe = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
              str(ROOT/"scripts/platform/windows_notification.ps1")]
-    phase["windows_notification_environment"] = json.loads(command(*probe, capture_output=True,
-                                   encoding="utf-8", timeout=30).stdout)
     phase["native_notification_permission"] = command(exe, "--notification-status", env=env,
                                    capture_output=True, encoding="utf-8", timeout=15).stdout.strip()
+    diagnostics = subprocess.run(probe, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+    if diagnostics.returncode:
+        phase["windows_notification_environment_error"] = diagnostics.stderr.strip()[:2000]
+    else:
+        phase["windows_notification_environment"] = json.loads(diagnostics.stdout)
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         check = subprocess.run([*probe,"-History"],capture_output=True,
@@ -304,9 +310,12 @@ def run_smoke(args, tmp, receipt):
             issued = driver_input(driver,workspace,{"op":"test_delivery_receipt","input":{"id":notification_id}})["issued"]
             phase["native_notification_accepted_calls"] = issued
             if SYSTEM == "Windows":
+                phase["native_notification_permission"] = command(exe, "--notification-status", env=env,
+                                     capture_output=True, encoding="utf-8", timeout=15).stdout.strip()
                 print("Windows notification verification", json.dumps({key:value for key,value in
-                    phase.items() if key in ("native_notification_permission","native_notification_accepted_calls",
-                    "windows_notification_environment","runtime_reminder_errors","toast_history_error","toast_observed")}), flush=True)
+                    phase.items() if key in ("permission_before_first_reminder","native_notification_permission","native_notification_accepted_calls",
+                    "windows_notification_environment","windows_notification_environment_error","runtime_reminder_errors",
+                    "toast_history_error","toast_observed")}), flush=True)
             if SYSTEM == "Windows" and (issued != 1 or not phase.get("toast_observed")):
                 windows_notification_issue = (f"Windows notification: {issued} confirmed submissions, "
                                                f"history observed={phase.get('toast_observed')}")

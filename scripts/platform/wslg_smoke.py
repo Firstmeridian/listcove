@@ -19,6 +19,11 @@ def main():
     if (platform.system()!="Linux" or "microsoft" not in platform.release().lower()
             or not Path("/mnt/wslg/versions.txt").is_file() or not os.environ.get("DISPLAY")):
         parser.error("Run this command in a WSL distribution with WSLg and its exported DISPLAY")
+    display_socket=Path("/tmp/.X11-unix/X0")
+    wslg_socket=Path("/mnt/wslg/.X11-unix/X0")
+    if (os.environ["DISPLAY"] not in (":0",":0.0") or not display_socket.is_socket()
+            or not wslg_socket.is_socket() or not display_socket.samefile(wslg_socket)):
+        parser.error("The inherited DISPLAY must use the socket exported by WSLg")
     xdotool=shutil.which("xdotool")
     if not xdotool:
         parser.error("Install xdotool in the test distribution to verify the process window")
@@ -29,7 +34,8 @@ def main():
             digest.update(block)
     checksum=digest.hexdigest()
     receipt={"platform":platform.platform(),"distribution":os.environ.get("WSL_DISTRO_NAME"),
-             "display":os.environ["DISPLAY"],"wslg":Path("/mnt/wslg/versions.txt").read_text(),
+             "display":os.environ["DISPLAY"],"wslg_socket":str(wslg_socket),
+             "wslg":Path("/mnt/wslg/versions.txt").read_text(),
              "binary":str(exe),"sha256":checksum}
     try:
         with tempfile.TemporaryDirectory(prefix="listcove-wslg-") as root:

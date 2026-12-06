@@ -1,0 +1,274 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
+import { labelOf, useLanguage, useText, type Category } from "./model";
+
+export function Modal({
+  title,
+  close,
+  children,
+  fallback,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  fallback?: () => HTMLElement | null;
+}) {
+  const el = useRef<HTMLDialogElement>(null),
+    titleId = useId(),
+    fallbackRef = useRef(fallback);
+  fallbackRef.current = fallback;
+  useEffect(() => {
+    const trigger = document.activeElement as HTMLElement | null;
+    const dialog = el.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    return () => {
+      dialog.close();
+      requestAnimationFrame(() => {
+        const focused = document.activeElement;
+        if (
+          focused !== document.body &&
+          focused !== trigger &&
+          focused &&
+          !dialog.contains(focused)
+        )
+          return;
+        (trigger?.isConnected ? trigger : fallbackRef.current?.())?.focus();
+        if (!trigger?.isConnected || !fallbackRef.current) return;
+        // A committed date edit may remove the opener on the next async projection.
+        const observer = new MutationObserver(() => {
+          if (trigger.isConnected) return;
+          observer.disconnect();
+          if (document.activeElement === document.body)
+            fallbackRef.current?.()?.focus();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        window.setTimeout(() => observer.disconnect(), 2500);
+      });
+    };
+  }, []);
+  const t = useText();
+  return (
+    <dialog
+      ref={el}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <div className="dialog-title">
+        <h2 id={titleId}>{title}</h2>
+        <button
+          type="button"
+          className="icon"
+          onClick={close}
+          aria-label={t("关闭", "Close")}
+        >
+          <X />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+type PickerProps = {
+  label: string;
+  items: Category[];
+  selected: string[];
+  multiple?: boolean;
+  change: (ids: string[]) => void;
+  create?: (name: string) => void;
+  createLabel?: string;
+  clearLabel?: string;
+  children?: ReactNode;
+  empty?: string;
+};
+export function Picker({
+  label,
+  items,
+  selected,
+  multiple,
+  change,
+  create,
+  createLabel,
+  clearLabel,
+  children,
+  empty,
+}: PickerProps) {
+  const t = useText(),
+    lang = useLanguage(),
+    id = useId(),
+    root = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false),
+    [search, setSearch] = useState(""),
+    [adding, setAdding] = useState(false),
+    [name, setName] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null),
+    addRef = useRef<HTMLInputElement>(null);
+  const close = () => {
+    setOpen(false);
+    setAdding(false);
+    setSearch("");
+  };
+  useEffect(() => {
+    if (!open) return;
+    searchRef.current?.focus();
+    const outside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  useEffect(() => {
+    if (adding) addRef.current?.focus();
+  }, [adding]);
+  const names = items
+    .filter((x) => selected.includes(x.id))
+    .map((x) => labelOf(x, lang));
+  const add = () => {
+    if (!name.trim()) return;
+    create?.(name.trim());
+    setName("");
+    setAdding(false);
+    trigger.current?.focus();
+    close();
+  };
+  return (
+    <div
+      className="picker"
+      ref={root}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        ref={trigger}
+        className="pick-trigger"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <span title={names.join(", ")}>
+          {names.length
+            ? names.slice(0, 2).join(", ") +
+              (names.length > 2 ? " +" + (names.length - 2) : "")
+            : empty || label}
+        </span>
+        <ChevronDown size={15} />
+      </button>
+      {open && (
+        <div className="popover" id={id} role="group" aria-label={label}>
+          <div className="search-box">
+            <Search size={15} />
+            <input
+              ref={searchRef}
+              value={search}
+              aria-label={t("搜索选项", "Search options")}
+              placeholder={t("搜索…", "Search…")}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+            />
+          </div>
+          {clearLabel && (
+            <button
+              type="button"
+              className="pick-option"
+              onClick={() => change([])}
+            >
+              {clearLabel}
+              {!selected.length && <Check size={14} />}
+            </button>
+          )}
+          <div className="pick-options">
+            {items
+              .filter((x) =>
+                labelOf(x, lang)
+                  .toLocaleLowerCase()
+                  .includes(search.toLocaleLowerCase()),
+              )
+              .map((x) => (
+                <label className="pick-option" key={x.id}>
+                  <input
+                    type={multiple ? "checkbox" : "radio"}
+                    name={id}
+                    checked={selected.includes(x.id)}
+                    onChange={() => {
+                      change(
+                        multiple
+                          ? selected.includes(x.id)
+                            ? selected.filter((v) => v !== x.id)
+                            : [...selected, x.id]
+                          : [x.id],
+                      );
+                      if (!multiple) {
+                        close();
+                        trigger.current?.focus();
+                      }
+                    }}
+                  />
+                  {labelOf(x, lang)}
+                </label>
+              ))}
+          </div>
+          {children}
+          {create &&
+            (adding ? (
+              <div className="inline">
+                <input
+                  ref={addRef}
+                  aria-label={createLabel}
+                  placeholder={createLabel}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (
+                        !e.nativeEvent.isComposing &&
+                        e.nativeEvent.keyCode !== 229
+                      )
+                        add();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={t("确认名称", "Confirm name")}
+                  onClick={add}
+                >
+                  <Check size={16} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setAdding(true)}
+              >
+                <Plus size={15} />
+                {createLabel}
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,423 @@
+use crate::schema::{READ, TOOLS, WRITE};
+use anyhow::{Context, Result, bail, ensure};
+use listcove_core::Workspace;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+pub fn init(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS mcp_client(
+        id TEXT PRIMARY KEY,workspace TEXT NOT NULL,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
+        tools TEXT NOT NULL,lists TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mcp_log(seq INTEGER PRIMARY KEY,workspace TEXT NOT NULL,at TEXT NOT NULL,
+        client TEXT NOT NULL,tool TEXT NOT NULL,result TEXT NOT NULL,objects TEXT NOT NULL);")?;
+    Ok(())
+}
+#[derive(Serialize, Deserialize)]
+struct Client {
+    id: String,
+    name: String,
+    tools: Vec<String>,
+    list_ids: Option<Vec<String>>,
+}
+impl Client {
+    fn grants(&self, tool: &str) -> bool {
+        READ.contains(&tool) || self.tools.iter().any(|t| t == tool)
+    }
+    fn list(&self, id: &str) -> bool {
+        self.list_ids
+            .as_ref()
+            .is_none_or(|ids| ids.iter().any(|s| s == id))
+    }
+}
+fn decode(row: &rusqlite::Row) -> rusqlite::Result<Client> {
+    let tools: String = row.get(2)?;
+    let lists: String = row.get(3)?;
+    let invalid =
+        |e| rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e));
+    Ok(Client {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        tools: serde_json::from_str(&tools).map_err(invalid)?,
+        list_ids: serde_json::from_str(&lists).map_err(invalid)?,
+    })
+}
+fn hash(token: &str) -> String {
+    format!("{:x}", Sha256::digest(token.as_bytes()))
+}
+pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
+    let wid = ws.workspace_id()?;
+    let db = ws.connection();
+    let path = std::env::current_exe()?;
+    match op {
+        "ai_state" => {
+            let clients = db
+                .prepare(
+                    "SELECT id,name,tools,lists FROM mcp_client WHERE workspace=? ORDER BY name,id",
+                )?
+                .query_map([&wid], decode)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let calls=db.prepare("SELECT at,client,tool,result,objects FROM mcp_log WHERE workspace=? ORDER BY seq DESC LIMIT 100")?.query_map([wid],|r| {
+                let raw:String=r.get(4)?;
+                Ok(json!({"at":r.get::<_,String>(0)?,"client":r.get::<_,String>(1)?,"tool":r.get::<_,String>(2)?,
+                    "result":r.get::<_,String>(3)?,"object_ids":serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null)}))
+            })?.collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(
+                json!({"clients":clients,"calls":calls,"tools":TOOLS.keys().collect::<Vec<_>>(),"executable":path}),
+            )
+        }
+        "ai_create" => {
+            let name = args["name"].as_str().unwrap_or("").trim();
+            ensure!(!name.is_empty() && name.len() <= 256, "invalid client name");
+            let id = Uuid::new_v4().to_string();
+            let token = format!("lc_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+            db.execute(
+                "INSERT INTO mcp_client VALUES(?,?,?,?,?,?)",
+                params![id, wid, name, hash(&token), "[]", "null"],
+            )?;
+            Ok(json!({"id":id,"token":token,"executable":path}))
+        }
+        "ai_grant" => {
+            let id = args["id"].as_str().context("missing client")?;
+            let tools: Vec<String> = serde_json::from_value(args["tools"].clone())?;
+            let lists: Option<Vec<String>> = serde_json::from_value(
+                args.get("list_ids").context("missing list scope")?.clone(),
+            )?;
+            ensure!(
+                tools
+                    .iter()
+                    .all(|s| WRITE.contains(&s.as_str()) || READ.contains(&s.as_str())),
+                "unknown tool"
+            );
+            if let Some(ids) = &lists {
+                ensure!(
+                    !tools
+                        .iter()
+                        .any(|s| matches!(s.as_str(), "create_list" | "create_tag")),
+                    "category creation requires workspace scope"
+                );
+                for id in ids {
+                    ensure!(
+                        entity(db, "list", id)?.is_some_and(|v| v["deleted"] != true),
+                        "list unavailable"
+                    );
+                }
+            }
+            ensure!(
+                db.execute(
+                    "UPDATE mcp_client SET tools=?,lists=? WHERE workspace=? AND id=?",
+                    params![json!(tools).to_string(), json!(lists).to_string(), wid, id]
+                )? == 1,
+                "client unavailable"
+            );
+            Ok(json!({}))
+        }
+        "ai_revoke" => {
+            ensure!(
+                db.execute(
+                    "DELETE FROM mcp_client WHERE workspace=? AND id=?",
+                    params![wid, args["id"].as_str()]
+                )? == 1,
+                "client unavailable"
+            );
+            Ok(json!({}))
+        }
+        _ => bail!("unknown settings command"),
+    }
+}
+fn entity(db: &Connection, kind: &str, id: &str) -> Result<Option<Value>> {
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT body FROM object WHERE kind=? AND id=?",
+            params![kind, id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+fn check_task(ws: &Workspace, client: &Client, id: &str) -> Result<()> {
+    let list_id: Option<String> = ws
+        .connection()
+        .query_row(
+            "SELECT json_extract(body,'$.list_id') FROM object WHERE kind='task' AND id=?",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    ensure!(
+        list_id.as_deref().is_some_and(|list| client.list(list)),
+        "object_unavailable"
+    );
+    Ok(())
+}
+fn scoped_tags(
+    db: &Connection,
+    client: &Client,
+) -> Result<Option<std::collections::HashSet<String>>> {
+    let Some(lists) = &client.list_ids else {
+        return Ok(None);
+    };
+    let mut stmt = db.prepare(
+        "SELECT DISTINCT tags.value FROM object o, json_each(o.body,'$.tag_ids') tags
+        WHERE o.kind='task' AND json_extract(o.body,'$.deleted')=0
+        AND json_extract(o.body,'$.list_id') IN (SELECT value FROM json_each(?))",
+    )?;
+    let rows = stmt.query_map([serde_json::to_string(lists)?], |r| r.get::<_, String>(0))?;
+    Ok(Some(rows.collect::<rusqlite::Result<_>>()?))
+}
+fn task_info(task: &Value, detail: bool) -> Value {
+    let mut out = json!({});
+    for field in [
+        "id",
+        "title",
+        "list_id",
+        "tag_ids",
+        "state",
+        "priority",
+        "due",
+        "planned_date",
+        "version",
+    ] {
+        out[field] = task[field].clone();
+    }
+    if detail {
+        for field in [
+            "notes",
+            "reminder",
+            "deleted",
+            "created_at",
+            "updated_at",
+            "completed_at",
+            "steps",
+        ] {
+            out[field] = task[field].clone();
+        }
+    }
+    out
+}
+fn page(items: Vec<Value>, args: &Value, key: &str) -> Value {
+    let total = items.len();
+    json!({(key):items.into_iter().skip(args["offset"].as_u64().unwrap_or(0) as usize).take(args["limit"].as_u64().unwrap_or(50) as usize).collect::<Vec<_>>(),"total":total})
+}
+fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> Result<Value> {
+    ensure!(client.grants(tool), "permission_denied");
+    let def = TOOLS.get(tool).context("unknown_tool")?;
+    if let Err(e) = def.validator.validate(&args) {
+        bail!("invalid_input {}", e.instance_path);
+    }
+    let db = ws.connection();
+    match tool {
+        "list_lists" | "list_tags" => {
+            let kind = if tool == "list_tags" { "tag" } else { "list" };
+            let mut items = Vec::new();
+            let tags = if kind == "tag" {
+                scoped_tags(db, client)?
+            } else {
+                None
+            };
+            let mut query=db.prepare("SELECT id,body FROM object WHERE kind=? AND json_extract(body,'$.deleted') IS NOT 1 ORDER BY id")?;
+            let mut rows = query.query([kind])?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                if (kind == "list" && client.list(&id))
+                    || (kind == "tag" && tags.as_ref().is_none_or(|set| set.contains(&id)))
+                {
+                    let data: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+                    items.push(json!({"id":id,"name":data["name"]}));
+                }
+            }
+            return Ok(page(
+                items,
+                &args,
+                if kind == "tag" { "tags" } else { "lists" },
+            ));
+        }
+        "search_tasks" => {
+            if let Some(allowed) = &client.list_ids {
+                let requested = args["list_ids"].as_array().filter(|a| !a.is_empty());
+                let ids = allowed
+                    .iter()
+                    .filter(|id| requested.is_none_or(|r| r.iter().any(|x| x == id.as_str())))
+                    .collect::<Vec<_>>();
+                if ids.is_empty() {
+                    return Ok(json!({"tasks":[],"total":0}));
+                }
+                args["list_ids"] = json!(ids);
+            }
+            if args.get("limit").is_none() {
+                args["limit"] = json!(50);
+            }
+            let mut output = ws.command("search_tasks", args)?;
+            if let Some(tasks) = output["tasks"].as_array_mut() {
+                for t in tasks {
+                    *t = task_info(t, false);
+                }
+            }
+            return Ok(output);
+        }
+        "get_task" => {
+            check_task(ws, client, args["id"].as_str().unwrap())?;
+            return Ok(task_info(&ws.command("get_task", args)?, true));
+        }
+        "create_tasks" => {
+            let tags = scoped_tags(db, client)?;
+            for (i, task) in args["tasks"].as_array().unwrap().iter().enumerate() {
+                ensure!(
+                    client.list(task["list_id"].as_str().unwrap()),
+                    "object_unavailable /tasks/{i}/list_id"
+                );
+                for tag in task["tag_ids"].as_array().into_iter().flatten() {
+                    ensure!(
+                        tags.as_ref()
+                            .is_none_or(|set| set.contains(tag.as_str().unwrap())),
+                        "object_unavailable /tasks/{i}/tag_ids"
+                    );
+                }
+            }
+        }
+        "update_task" | "set_task_completed" => {
+            check_task(ws, client, args["id"].as_str().unwrap())?;
+            if let Some(dest) = args["list_id"].as_str() {
+                ensure!(client.list(dest), "object_unavailable");
+            }
+            let tags = scoped_tags(db, client)?;
+            for tag in ["add_tags", "remove_tags"]
+                .iter()
+                .flat_map(|k| args[*k].as_array().into_iter().flatten())
+            {
+                ensure!(
+                    tags.as_ref()
+                        .is_none_or(|set| set.contains(tag.as_str().unwrap())),
+                    "object_unavailable"
+                );
+            }
+        }
+        "create_tag" | "create_list" => ensure!(client.list_ids.is_none(), "permission_denied"),
+        _ => bail!("unknown_tool"),
+    }
+    let key = args
+        .as_object_mut()
+        .unwrap()
+        .remove("idempotency_key")
+        .unwrap();
+    let result = ws.command_idempotent(tool, args, &client.id, key.as_str().unwrap())?;
+    let ids = if tool == "create_tasks" {
+        result["tasks"]
+            .as_array()
+            .context("invalid_result")?
+            .iter()
+            .map(|t| t["id"].clone())
+            .collect()
+    } else {
+        vec![result["id"].clone()]
+    };
+    if !matches!(tool, "create_tag" | "create_list") {
+        for id in &ids {
+            check_task(ws, client, id.as_str().context("invalid_result")?)?;
+        }
+    }
+    Ok(json!({"object_ids":ids,"saved":"local"}))
+}
+pub fn mcp(ws: &mut Workspace, token: &str, method: &str, params: &Value) -> Result<Value> {
+    let wid = ws.workspace_id()?;
+    let client = ws
+        .connection()
+        .query_row(
+            "SELECT id,name,tools,lists FROM mcp_client WHERE workspace=? AND token_hash=?",
+            params![wid, hash(token)],
+            decode,
+        )
+        .optional()?
+        .context("credential_denied")?;
+    if method == "tools/list" {
+        return Ok(
+            json!({"tools":TOOLS.iter().filter(|(k,_)|client.grants(k)).map(|(_,t)|&t.descriptor).collect::<Vec<_>>() }),
+        );
+    }
+    ensure!(method == "tools/call", "method_not_found");
+    let tool = params["name"].as_str().unwrap_or("");
+    let result = invoke(
+        ws,
+        &client,
+        tool,
+        params.get("arguments").cloned().unwrap_or(json!({})),
+    );
+    let error = result.as_ref().err().map(public_error);
+    let ids = match &result {
+        Ok(v) if v.get("object_ids").is_some() => v["object_ids"].clone(),
+        Ok(v) if v.get("id").is_some() => json!([v["id"]]),
+        Ok(v) => json!(
+            ["tasks", "lists", "tags"]
+                .iter()
+                .filter_map(|k| v[*k].as_array())
+                .flatten()
+                .map(|e| &e["id"])
+                .collect::<Vec<_>>()
+        ),
+        Err(_) => json!([]),
+    };
+    let status = error
+        .as_ref()
+        .and_then(|e| e["code"].as_str())
+        .unwrap_or("ok");
+    ws.connection().execute(
+        "INSERT INTO mcp_log(workspace,at,client,tool,result,objects) VALUES(?,?,?,?,?,?)",
+        params![
+            wid,
+            chrono::Utc::now().to_rfc3339(),
+            client.id,
+            if TOOLS.contains_key(tool) {
+                tool
+            } else {
+                "unknown"
+            },
+            status,
+            ids.to_string()
+        ],
+    )?;
+    match result {
+        Ok(r) => Ok(
+            json!({"content":[{"type":"text","text":r.to_string()}],"structuredContent":r,"isError":false}),
+        ),
+        Err(_) => Ok(
+            json!({"content":[{"type":"text","text":error.unwrap().to_string()}],"isError":true}),
+        ),
+    }
+}
+
+fn public_error(err: &anyhow::Error) -> Value {
+    let mut detail = json!({"code":"command_rejected"});
+    for cause in err.chain() {
+        let raw = cause.to_string();
+        if let Some(index) = raw
+            .strip_prefix("item ")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            detail["item_index"] = json!(index);
+        }
+        if let Some(field) = raw.strip_prefix("invalid_field: ") {
+            if field
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                detail["field"] = json!(field);
+            }
+            detail["code"] = json!("invalid_input");
+        } else if raw.starts_with("invalid_input") || raw.starts_with("object_unavailable") {
+            let (code, field) = raw.split_once(' ').unwrap_or((&raw, ""));
+            detail["code"] = json!(code);
+            if !field.is_empty() {
+                detail["field"] = json!(field);
+            }
+        } else if raw.contains("permission_denied") {
+            detail["code"] = json!("permission_denied");
+        } else if raw.contains("idempotency_key_reused") {
+            detail["code"] = json!("idempotency_conflict");
+        } else if raw.contains("version") {
+            detail["code"] = json!("version_conflict");
+        }
+    }
+    detail
+}

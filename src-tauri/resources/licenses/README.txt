@@ -1,0 +1,1 @@
+ListCove is licensed under the MIT License. The distribution includes the project license in this directory and dependency versions, licenses and notices in Third-party.txt. The release build generates the notice collection from the packages resolved by Cargo.lock and package-lock.json.

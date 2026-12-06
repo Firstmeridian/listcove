@@ -1,0 +1,373 @@
+use crate::model::*;
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+
+const CONTENT: &[&str] = &[
+    "title",
+    "notes",
+    "priority",
+    "list_id",
+    "planned_date",
+    "due",
+    "reminder",
+];
+fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<()> {
+    let normalized = match k {
+        "list_id" => {
+            e.reference("list", v.as_str().context("list_id")?)?;
+            v.clone()
+        }
+        "title" => json!(title(&json!({"title":v}), "title")?),
+        "notes" => {
+            ensure!(
+                v.as_str().is_some_and(|s| s.len() <= 262144),
+                "invalid_field: notes"
+            );
+            v.clone()
+        }
+        "priority" => {
+            ensure!(v == "normal" || v == "important", "invalid_field: priority");
+            v.clone()
+        }
+        "planned_date" | "due" | "reminder" => {
+            date_fields(k, v)?;
+            v.clone()
+        }
+        _ => bail!("unknown_field: {k}"),
+    };
+    field(e.doc, "task", task, k, &normalized)
+}
+fn tags(e: &mut Edit, task: &str, v: &Value, add: bool) -> Result<()> {
+    let mut seen = std::collections::BTreeSet::new();
+    for t in strings(v)? {
+        ensure!(seen.insert(t.clone()), "duplicate_tag");
+        if add {
+            e.reference("tag", &t)?;
+        } else if read(e.doc, &format!("o|task|{task}|tag.{t}"))?.is_none() {
+            e.reference("tag", &t)?;
+            continue;
+        }
+        field(
+            e.doc,
+            "task",
+            task,
+            &format!("tag.{t}"),
+            &if add { json!(uid()) } else { Value::Null },
+        )?;
+    }
+    Ok(())
+}
+pub(crate) fn check_version(v: &Value, row: &Value) -> Result<()> {
+    if let Some(expected) = v.get("expected_version") {
+        ensure!(expected == &row["version"], "stale_version");
+    }
+    Ok(())
+}
+pub(crate) fn category(e: &mut Edit, kind: &str, v: &Value) -> Result<Value> {
+    if kind == "list" {
+        keys(v, &["name", "group_id"])?;
+    } else {
+        keys(v, &["name"])?;
+    }
+    let id = uid();
+    let mut body = json!({"name":title(v,"name")?});
+    if kind == "list" {
+        if !v["group_id"].is_null() {
+            e.reference("group", string(v, "group_id")?)?;
+        }
+        body["group_id"] = v["group_id"].clone();
+    }
+    field(e.doc, kind, &id, "base", &body)?;
+    e.touch(kind, &id);
+    e.result(kind, &id)
+}
+pub(crate) fn create(e: &mut Edit, v: &Value) -> Result<Value> {
+    let id = uid();
+    create_at(e, v, &id)?;
+    e.result("task", &id)
+}
+pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<()> {
+    keys(
+        v,
+        &[
+            "title",
+            "notes",
+            "priority",
+            "list_id",
+            "planned_date",
+            "due",
+            "reminder",
+            "tag_ids",
+        ],
+    )?;
+    let mut record = json!({"title":title(v,"title")?,"notes":"","list_id":"inbox","priority":"normal",
+        "planned_date":null,"due":null,"reminder":null,"created_at":e.at,"updated_at":e.at,"state":"open","completed_at":null});
+    field(e.doc, "task", id, "base", &record)?;
+    for k in CONTENT {
+        if let Some(val) = v.get(k) {
+            assign(e, id, k, val)?;
+            record[k] = val.clone();
+        }
+    }
+    if let Some(t) = v.get("tag_ids") {
+        tags(e, id, t, true)?;
+        record["tag_ids"] = t.clone();
+    }
+    record["decision"] = json!({"state":"open","completed_at":null});
+    if record.get("tag_ids").is_none() {
+        record["tag_ids"] = json!([]);
+    }
+    e.add_event(id, "create_task", record)
+}
+fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
+    let mut changes = json!({});
+    let mut changed_tags = false;
+    if let (Some(add), Some(remove)) = (v.get("add_tags"), v.get("remove_tags")) {
+        let added = std::collections::BTreeSet::from_iter(strings(add)?);
+        ensure!(
+            strings(remove)?.iter().all(|t| !added.contains(t)),
+            "overlapping_tag_changes"
+        );
+    }
+    for (k, val) in v.as_object().context("invalid_task")? {
+        match k.as_str() {
+            "add_tags" | "remove_tags" => {
+                tags(e, task, val, k == "add_tags")?;
+                changed_tags |= val.as_array().is_some_and(|x| !x.is_empty());
+            }
+            "id" | "expected_version" => {}
+            _ => {
+                assign(e, task, k, val)?;
+                changes[k] = val.clone();
+            }
+        }
+    }
+    if changed_tags {
+        changes["tag_ids"] = project(e.doc, "task", task)?["tag_ids"].clone();
+    }
+    if changes.as_object().is_some_and(|v| !v.is_empty()) {
+        e.add_event(task, "update_task", changes)?;
+    }
+    e.result("task", task)
+}
+pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
+    match op {
+        "create_tasks" => {
+            keys(v, &["tasks"])?;
+            let batch = v["tasks"].as_array().context("invalid_tasks")?;
+            ensure!((1..=50).contains(&batch.len()), "batch_size");
+            let rows = batch
+                .iter()
+                .enumerate()
+                .map(|(i, raw)| create(e, raw).with_context(|| format!("item {i}")))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(json!({"tasks":rows}));
+        }
+        "save_task" => {
+            keys(
+                v,
+                &["id", "expected_version", "task", "new_list", "new_tags"],
+            )?;
+            let mut raw = v["task"].clone();
+            ensure!(raw.is_object(), "invalid_task");
+            if let Some(l) = v.get("new_list").filter(|x| !x.is_null()) {
+                raw["list_id"] = category(e, "list", l)?["id"].clone();
+            }
+            let mut additions = raw
+                .get("add_tags")
+                .map(strings)
+                .transpose()?
+                .unwrap_or_default();
+            if let Some(new) = v.get("new_tags") {
+                for tag in new.as_array().context("new_tags")? {
+                    additions.push(string(&category(e, "tag", tag)?, "id")?.to_owned());
+                }
+            }
+            raw["add_tags"] = json!(additions);
+            if !v["id"].is_null() {
+                let tid = id(v, "id")?;
+                check_version(v, &e.require("task", tid)?)?;
+                return update(e, tid, &raw);
+            }
+            raw.as_object_mut().unwrap().remove("remove_tags");
+            let added = raw.as_object_mut().unwrap().remove("add_tags").unwrap();
+            let mut all = raw
+                .get("tag_ids")
+                .map(strings)
+                .transpose()?
+                .unwrap_or_default();
+            all.extend(strings(&added)?);
+            raw["tag_ids"] = json!(all);
+            return create(e, &raw);
+        }
+        "create_group" | "create_list" | "create_tag" => return category(e, &op[7..], v),
+        "rename_tag" | "rename_list" | "rename_group" | "delete_tag" | "delete_list"
+        | "delete_group" => {
+            let (action, kind) = op.split_once('_').unwrap();
+            let obj = id(v, "id")?;
+            e.require(kind, obj)?;
+            if action == "delete" {
+                keys(v, &["id"])?;
+                ensure!(obj != "inbox", "protected_inbox");
+                field(e.doc, kind, obj, "deleted", &json!(uid()))?;
+            } else {
+                if kind == "list" {
+                    keys(v, &["id", "name", "group_id"])?;
+                } else {
+                    keys(v, &["id", "name"])?;
+                }
+                field(e.doc, kind, obj, "name", &json!(title(v, "name")?))?;
+                if let Some(group) = v.get("group_id") {
+                    if !group.is_null() {
+                        e.require("group", group.as_str().context("group_id")?)?;
+                    }
+                    field(e.doc, kind, obj, "group_id", group)?;
+                }
+            }
+            e.touch(kind, obj);
+            return e.result(kind, obj);
+        }
+        "reorder" | "save_view" => {
+            if op == "reorder" {
+                keys(v, &["list_id", "order", "expected_version"])?;
+            } else {
+                keys(v, &["list_id", "sort", "expected_version"])?;
+            }
+            let list = id(v, "list_id")?;
+            e.require("list", list)?;
+            if read(e.doc, &format!("o|view|{list}|base"))?.is_none() {
+                field(
+                    e.doc,
+                    "view",
+                    list,
+                    "base",
+                    &json!({"list_id":list,"sort":"manual"}),
+                )?;
+            }
+            let current = project(e.doc, "view", list)?;
+            check_version(v, &current)?;
+            if op == "save_view" {
+                let sort = string(v, "sort")?;
+                ensure!(matches!(sort, "manual" | "created" | "due"), "invalid sort");
+                field(e.doc, "view", list, "sort", &json!(sort))?;
+                e.touch("view", list);
+                return e.result("view", list);
+            }
+            ensure!(current["sort"] == "manual", "manual_sort_required");
+            let ids = strings(&v["order"])?;
+            let mut seen = std::collections::BTreeSet::new();
+            for tid in &ids {
+                ensure!(seen.insert(tid), "duplicate_task");
+                ensure!(e.require("task", tid)?["list_id"] == list, "wrong_list");
+            }
+            let old = read(e.doc, &format!("o|view|{list}|order"))?;
+            let mut order = ids.clone();
+            if let Some(old) = old {
+                for x in strings(&old)? {
+                    if !seen.contains(&x) {
+                        order.push(x);
+                    }
+                }
+            }
+            field(e.doc, "view", list, "order", &json!(order))?;
+            e.touch("view", list);
+            return e.result("view", list);
+        }
+        _ => {}
+    }
+    let tid = id(v, "id")?;
+    let row = project(e.doc, "task", tid)?;
+    check_version(v, &row)?;
+    if op != "restore_task" && op != "delete_task" {
+        ensure!(row["deleted"] != true, "deleted_task");
+    }
+    let mut changed = json!({});
+    match op {
+        "update_task" => return update(e, tid, v),
+        "delete_task" | "restore_task" => {
+            keys(v, &["id", "expected_version"])?;
+            let deleted = op == "delete_task";
+            field(
+                e.doc,
+                "task",
+                tid,
+                "deleted",
+                &if deleted { json!(uid()) } else { Value::Null },
+            )?;
+            changed["deleted"] = json!(deleted);
+        }
+        "set_task_completed" => {
+            keys(v, &["id", "expected_version", "completed"])?;
+            let completed = v["completed"]
+                .as_bool()
+                .context("invalid_field: completed")?;
+            if completed && row["state"] == "completed" && row["conflicts"]["decision"].is_null() {
+                return Ok(row);
+            }
+            let decision = json!({"state":if completed{"completed"}else{"open"},"completed_at":if completed{json!(e.at)}else{Value::Null},"choice":uid()});
+            field(e.doc, "task", tid, "decision", &decision)?;
+            changed["decision"] = decision;
+        }
+        "restore_field" => {
+            keys(v, &["id", "field", "event_id", "expected_version"])?;
+            let event = read(e.doc, &format!("h|{tid}|{}", id(v, "event_id")?))?
+                .context("event_not_found")?;
+            let k = string(v, "field")?;
+            let val = event["fields"].get(k).context("field_not_in_event")?;
+            if k == "tag_ids" {
+                let desired = std::collections::BTreeSet::from_iter(strings(val)?);
+                let current = std::collections::BTreeSet::from_iter(strings(&row["tag_ids"])?);
+                tags(
+                    e,
+                    tid,
+                    &json!(current.difference(&desired).collect::<Vec<_>>()),
+                    false,
+                )?;
+                tags(
+                    e,
+                    tid,
+                    &json!(desired.difference(&current).collect::<Vec<_>>()),
+                    true,
+                )?;
+            } else if matches!(k, "decision" | "recurrence") {
+                field(e.doc, "task", tid, k, val)?;
+            } else {
+                assign(e, tid, k, val)?;
+            }
+            changed[k] = val.clone();
+        }
+        "add_step" | "set_step" | "remove_step" => {
+            let (sid, step) = if op == "add_step" {
+                keys(v, &["id", "title", "expected_version"])?;
+                (uid(), json!({"title":title(v,"title")?,"completed":false}))
+            } else {
+                let sid = id(v, "step_id")?;
+                let mut step = read(e.doc, &format!("o|task|{tid}|step.{sid}"))?
+                    .filter(|s| s.is_object())
+                    .context("step_not_found")?;
+                if op == "remove_step" {
+                    keys(v, &["id", "step_id", "expected_version"])?;
+                    step = Value::Null;
+                } else {
+                    keys(
+                        v,
+                        &["id", "step_id", "expected_version", "title", "completed"],
+                    )?;
+                    if v.get("title").is_some() {
+                        step["title"] = json!(title(v, "title")?);
+                    }
+                    if let Some(c) = v.get("completed") {
+                        step["completed"] = json!(c.as_bool().context("completed")?);
+                    }
+                }
+                (sid.to_owned(), step)
+            };
+            let key = format!("step.{sid}");
+            field(e.doc, "task", tid, &key, &step)?;
+            changed[key] = step;
+        }
+        _ => bail!("unknown_command: {op}"),
+    }
+    e.add_event(tid, op, changed)?;
+    e.result("task", tid)
+}

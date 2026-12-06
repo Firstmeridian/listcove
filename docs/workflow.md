@@ -35,15 +35,18 @@
 
 ## 开发命令与环境
 
-下表集中维护已验证的开发入口。首次跑通一项命令时写入工作目录、命令及适用环境。工具链、脚本或构建方式改变时，重新运行受影响的入口，并在同一变更中更新本表。待建立的入口在实际验证后补齐。
+各命令从仓库根执行。项目固定 Node.js 24.23.0、npm 11.21.3、Rust 1.100.1。macOS 26.1 arm64、SDK 26.2 和 Apple CLT 版本见[环境回执](verification/environment.md)。初次构建需要从 npm 与 crates.io 获取依赖。本次构建使用 `export CARGO_HOME="$PWD/.cargo-cache"` 将下载缓存保存在可识别的工作目录中。
 
-| 入口 | 应记录的可复现信息 | 已验证入口 |
+| 入口 | 命令 | 验证状态 |
 | --- | --- | --- |
-| 环境和依赖 | Rust、Node、包管理器、Linux 系统依赖、锁文件及程序实际使用的 SQLite 版本 | 待建立 |
-| 桌面开发启动 | 工作目录、命令、WSLg 启动结果及日期 | 待建立 |
-| 核心验证 | 脱离窗口的 Rust 验证命令、测试数据位置 | 待建立 |
-| 前端检查与构建 | 实际的类型、格式及构建脚本 | 待建立 |
-| 安装包与发布验收 | 目标平台、构建命令、产物类型、安装/升级验证位置 | 按平台补齐 |
+| 前端依赖 | `npm ci` | 锁文件为 `package-lock.json` |
+| 类型、格式与静态构建 | `npm run check`、`npm run format:check`、`npm run build` | macOS 已通过，产物为 `dist/` |
+| 独立 Rust 检查 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan` | 实测结果随[当前任务表](status.md)记录 |
+| SQLite 运行时版本 | `cargo test --locked -p listcove-core actual_sqlite_version_reopen_and_atomic_receipts -- --nocapture` | 使用真实临时工作区连接，断言 3.54.1 |
+| 原生开发窗口 | `npm run tauri -- dev` | macOS 首验；WSLg 在 T-009 单独实测 |
+| 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
+
+Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 WebKitGTK 4.1、GTK 等 Tauri 系统依赖；CI 中的完整安装命令随[平台工作流](../.github/workflows)维护。WSLg 使用发行版内的 Linux 二进制，在 Windows 用户会话已开启 WSLg 且 DISPLAY 可用时启动。对原生能力应分别记录安装包、窗口系统和实收结果。
 
 ## 仓库维护与发布
 

@@ -39,6 +39,10 @@ def main():
         existing = {p: p.stat().st_mtime_ns for p in (target/"release"/"bundle"/bundle).glob(pattern)}
         env = os.environ.copy()
         if system == "Darwin":
+            # Tauri's noninteractive DMG path skips the optional Finder layout
+            # AppleScript. Attaching, signing and creating the image still run.
+            env["CI"] = "true"
+            env.pop("TAURI_BUNDLER_DMG_IGNORE_CI", None)
             # This build recipe produces explicitly ad-hoc local candidates.
             for key in ("APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID", "APPLE_API_ISSUER",
                         "APPLE_API_KEY", "APPLE_API_KEY_PATH", "APPLE_SIGNING_IDENTITY",

@@ -151,7 +151,7 @@ def visible_window(pid, helper):
 
 def driver_input(driver, workspace, request):
     response = command(driver, workspace, input=json.dumps(request)+"\n",
-                       text=True, capture_output=True, timeout=30)
+                       encoding="utf-8", capture_output=True, timeout=30)
     result = json.loads(response.stdout)
     if "error" in result:
         raise RuntimeError("Workspace fixture setup failed: "+result["error"])
@@ -166,7 +166,7 @@ def mcp(exe, env, name, arguments, *, expect_denied=False):
         {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":arguments}},
     ]
     result = command(exe, "--mcp", env=env, input="".join(json.dumps(m)+"\n" for m in messages),
-                     text=True, capture_output=True, timeout=30)
+                     encoding="utf-8", capture_output=True, timeout=30)
     replies = [json.loads(row) for row in result.stdout.splitlines() if row]
     if [v.get("id") for v in replies] != [1,2] or replies[0]["result"]["serverInfo"]["name"] != "ListCove":
         raise RuntimeError("Installed adapter did not initialize")
@@ -251,7 +251,7 @@ def run_smoke(args, tmp, receipt):
     client = driver_input(driver, workspace, {"op":"ai_create","input":{"name":"package acceptance"}})
     driver_input(driver, workspace, {"op":"ai_grant","input":{"id":client["id"],"tools":["create_tasks","get_task"],"list_ids":["inbox"]}})
     env = dict(os.environ, LISTCOVE_WORKSPACE=str(workspace), LISTCOVE_TOKEN=client["token"])
-    task_id, marker = None, f"Upgrade {uuid.uuid4()}"
+    task_id, marker = None, f"Upgrade 验收 {uuid.uuid4()}"
     for stage in ("fixture","candidate"):
         notification_id = None
         if args.native_notification and stage=="candidate":
@@ -262,6 +262,11 @@ def run_smoke(args, tmp, receipt):
         exe = install(pkg, info, tmp, phase)
         phase["installed_executable"] = str(exe)
         phase["installed_sha256"] = file_sha256(exe)
+        if SYSTEM == "Darwin":
+            permission = command(exe, "--notification-status", capture_output=True, text=True, timeout=12).stdout.strip()
+            if permission not in ("authorized", "provisional", "not-determined", "denied"):
+                raise RuntimeError(f"Installed bundle could not read macOS notification permission: {permission}")
+            phase["native_notification_permission"] = permission
         with installed_window(exe,env,workspace,helper,phase):
             if stage == "fixture":
                 saved = mcp(exe,env,"create_tasks",{"tasks":[{"title":marker,"list_id":"inbox"}],"idempotency_key":str(uuid.uuid4())})

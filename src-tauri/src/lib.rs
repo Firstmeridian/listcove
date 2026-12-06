@@ -10,6 +10,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 mod notifications;
+pub use notifications::permission as notification_permission;
 
 struct Local {
     db: Mutex<Workspace>,

@@ -3,7 +3,12 @@
     windows_subsystem = "windows"
 )]
 fn main() {
-    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+    let mode = std::env::args_os().nth(1);
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--notification-status")) {
+        println!("{}", listcove::notification_permission());
+        return;
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
         if let Err(e) = listcove_host::directory().and_then(|root| listcove_host::ipc::stdio(&root))
         {
             eprintln!("ListCove MCP: {e:#}");

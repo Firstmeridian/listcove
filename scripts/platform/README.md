@@ -23,6 +23,10 @@ python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg
 
 ## 平台命令核对
 
+`Inventory existing WSLg and test available display` 是独立的 Windows runner 检查。它枚举已有发行版并记录内核、`/mnt/wslg/versions.txt`、继承的 `DISPLAY` 与 WSLg 的实际 X11 套接字。找到可安装 DEB 的 WSLg 发行版时，下载同轮 Ubuntu 的候选包，验证摘要及提交，安装后执行 `wslg_smoke.py` 并记录 PID 和可见窗口。只有 `wslg.json` 中的 `result=passed` 计入 WSLg 启动通过。缺少环境时回执记录 `unavailable` 和具体原因。[微软 WSLg 显示诊断](https://github.com/microsoft/wslg/wiki/Diagnosing-%22cannot-open-display%22-type-issues-with-WSLg)
+
+Windows 通知回执同时记录安装快捷方式上的 AppUserModelID、WinRT 权限、通知服务状态、桌面会话、实际投递错误和历史观察。即使通知检查失败，仍会执行候选包全新安装和备份恢复，并分别记录结果。
+
 - **Windows**。验收让 MCP 客户端以显式标准输入、输出管道启动安装目录的 `listcove.exe --mcp`。GUI 子系统支持父进程传入的标准句柄。脚本按 UTF-8 收发协议，升级标记含中文，可检出依赖 Windows 本地代码页造成的解码错误。NSIS 的 `/D=` 放在参数末尾，升级沿用同一安装目录。Tauri CLI 2.13.0 的内置 NSIS 模板把 bundle identifier 写入开始菜单快捷方式，当前通知适配器和历史探针都使用 `org.listcove.desktop`。实际安装回执仍需同时给出产品版本、可见窗口与 MCP 结果。[Windows 标准句柄](https://learn.microsoft.com/en-us/windows/console/getstdhandle) · [NSIS 安装参数](https://nsis.sourceforge.io/Docs/Chapter3.html)
 - **Ubuntu 24.04**。在测试显示上用 `xvfb-run -a dbus-run-session -- python …` 启动验收。先创建显示，再创建私有会话总线，以便应用和总线激活的 dunst 继承同一组 `DISPLAY`、`XAUTHORITY`。安装脚本从 DEB 读取包名，由 dpkg 核对已安装版本和 `/usr/bin/listcove`。Ubuntu 24.04 的 dunst 1.9.2 支持脚本使用的 `close-all` 与 `history`。[Tauri Linux 依赖](https://v2.tauri.app/start/prerequisites/#linux) · [dbus-run-session](https://manpages.ubuntu.com/manpages/noble/man1/dbus-run-session.1.html) · [dunstctl 1.9.2](https://github.com/dunst-project/dunst/blob/v1.9.2/dunstctl)
 - **本机可复验部分**。2026-12-06 在 macOS 26.1 使用 Python 3.14.2 编译检查三个脚本。在 `LC_ALL=C`、`PYTHONUTF8=0` 的 US-ASCII 环境中，安装脚本通过实际 Rust `form_driver` 保存并读回了中文标题。摘要函数对字节 `abc` 得到标准 SHA-256 `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`。CI 选用的 Python 3.12 支持 `hashlib.file_digest`。Windows 与 Ubuntu 的端到端结果以各自的 `install.json` 为准。[Python 文件摘要](https://docs.python.org/3.12/library/hashlib.html#file-hashing)

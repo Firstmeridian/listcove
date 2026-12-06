@@ -185,7 +185,13 @@ fn start(app: &mut tauri::App) -> Result<()> {
                 reminders::next_deadline(db, &wid)
             })();
             if let Ok(mut status) = timer.reminder_error.lock() {
-                *status = next.as_ref().err().map(ToString::to_string);
+                let error = next.as_ref().err().map(|error| format!("{error:#}"));
+                if error != *status
+                    && let Some(message) = &error
+                {
+                    eprintln!("ListCove reminder: {message}");
+                }
+                *status = error;
             }
             let next =
                 next.unwrap_or_else(|_| Some(chrono::Utc::now().timestamp_millis() + 60_000));

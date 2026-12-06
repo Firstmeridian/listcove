@@ -23,8 +23,11 @@ def main():
     if not xdotool:
         parser.error("Install xdotool in the test distribution to verify the process window")
     exe=args.binary.resolve(strict=True)
+    digest=hashlib.sha256()
     with exe.open("rb") as source:
-        checksum=hashlib.file_digest(source,"sha256").hexdigest()
+        for block in iter(lambda: source.read(1024*1024),b""):
+            digest.update(block)
+    checksum=digest.hexdigest()
     receipt={"platform":platform.platform(),"distribution":os.environ.get("WSL_DISTRO_NAME"),
              "display":os.environ["DISPLAY"],"wslg":Path("/mnt/wslg/versions.txt").read_text(),
              "binary":str(exe),"sha256":checksum}

@@ -199,18 +199,25 @@ def verify_notification(exe, env, phase):
                 return task_id
             time.sleep(.5)
         raise RuntimeError("Runtime reminder did not reach the notification daemon")
-    ps = ("[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] > $null; "
-          "$items = [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('org.listcove.desktop'); "
-          "foreach ($n in $items) { if ($n.Content.GetXml().Contains($env:LISTCOVE_TEST_TOAST)) { exit 0 } }; exit 1")
+    probe = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             str(ROOT/"scripts/platform/windows_notification.ps1")]
+    phase["windows_notification_environment"] = json.loads(command(*probe, capture_output=True,
+                                   encoding="utf-8", timeout=30).stdout)
+    phase["native_notification_permission"] = command(exe, "--notification-status", env=env,
+                                   capture_output=True, encoding="utf-8", timeout=15).stdout.strip()
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
-        check = subprocess.run(["powershell","-NoProfile","-Command",ps],capture_output=True,
+        check = subprocess.run([*probe,"-History"],capture_output=True,
                                env=dict(env, LISTCOVE_TEST_TOAST=marker),timeout=10)
         if check.returncode==0:
             phase["native_notification"] = "Unique task title observed in Windows toast history"
+            phase["toast_observed"] = True
             return task_id
+        if check.returncode == 2:
+            phase["toast_history_error"] = check.stderr.decode("utf-8", errors="replace").strip()[:2000]
         time.sleep(1)
     phase["native_notification"] = "Windows toast history unavailable or no matching toast observed"
+    phase["toast_observed"] = False
     return task_id
 
 
@@ -219,7 +226,8 @@ def installed_window(exe, env, workspace, helper, phase):
     discovery = workspace/"mcp-endpoint.json"
     previous_endpoint = discovery.read_bytes() if discovery.is_file() else None
     started = time.monotonic()
-    with subprocess.Popen([str(exe)], env=env, stdin=subprocess.DEVNULL) as app:
+    with tempfile.TemporaryFile() as stderr, subprocess.Popen([str(exe)], env=env,
+            stdin=subprocess.DEVNULL, stderr=stderr if SYSTEM=="Windows" else None) as app:
         try:
             while time.monotonic()-started < 60:
                 if app.poll() is not None:
@@ -240,6 +248,11 @@ def installed_window(exe, env, workspace, helper, phase):
             except subprocess.TimeoutExpired:
                 app.kill()
                 app.wait()
+            if SYSTEM=="Windows":
+                stderr.seek(0)
+                phase["runtime_reminder_errors"] = [line[:2000] for line in
+                    stderr.read().decode("utf-8", errors="replace").splitlines()
+                    if line.startswith("ListCove reminder:")][-5:]
 
 
 def run_smoke(args, tmp, receipt):
@@ -252,6 +265,7 @@ def run_smoke(args, tmp, receipt):
     driver_input(driver, workspace, {"op":"ai_grant","input":{"id":client["id"],"tools":["create_tasks","get_task"],"list_ids":["inbox"]}})
     env = dict(os.environ, LISTCOVE_WORKSPACE=str(workspace), LISTCOVE_TOKEN=client["token"])
     task_id, marker = None, f"Upgrade 验收 {uuid.uuid4()}"
+    windows_notification_issue = None
     for stage in ("fixture","candidate"):
         notification_id = None
         if args.native_notification and stage=="candidate":
@@ -279,14 +293,30 @@ def run_smoke(args, tmp, receipt):
             if stage=="fixture":
                 phase["mcp"] += "; created via installed adapter"
             elif args.native_notification:
-                notification_id = verify_notification(exe,env,phase)
+                if SYSTEM == "Windows":
+                    try:
+                        notification_id = verify_notification(exe,env,phase)
+                    except (RuntimeError, subprocess.SubprocessError, ValueError) as error:
+                        windows_notification_issue = f"Windows notification probe failed: {error}"
+                else:
+                    notification_id = verify_notification(exe,env,phase)
         if notification_id is not None:
             issued = driver_input(driver,workspace,{"op":"test_delivery_receipt","input":{"id":notification_id}})["issued"]
             phase["native_notification_accepted_calls"] = issued
-            if issued != 1:
+            if SYSTEM == "Windows":
+                print("Windows notification verification", json.dumps({key:value for key,value in
+                    phase.items() if key in ("native_notification_permission","native_notification_accepted_calls",
+                    "windows_notification_environment","runtime_reminder_errors","toast_history_error","toast_observed")}), flush=True)
+            if SYSTEM == "Windows" and (issued != 1 or not phase.get("toast_observed")):
+                windows_notification_issue = (f"Windows notification: {issued} confirmed submissions, "
+                                               f"history observed={phase.get('toast_observed')}")
+            elif issued != 1:
                 raise RuntimeError("Desktop did not record exactly one successful native notification submission")
 
     verify_restore(pkg,info,env,driver,workspace,tmp,helper,task_id,marker,receipt)
+    receipt["package_lifecycle"] = "passed"
+    if windows_notification_issue:
+        raise RuntimeError(windows_notification_issue)
 
 
 def verify_restore(pkg, info, old_env, driver, workspace, tmp, helper, task_id, title, receipt):

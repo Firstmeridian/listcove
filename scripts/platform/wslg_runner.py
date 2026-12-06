@@ -96,7 +96,9 @@ def windows_visible_titles():
 
 def exercise(name, path, record, image, local_packages):
     command = ["wsl.exe", "-d", name]
-    root = [*command, "-u", "root", "--exec"]
+    # wsl.exe --exec starts without a login shell; dpkg and useradd need sbin.
+    root = [*command, "-u", "root", "--exec", "/usr/bin/env",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
 
     registered = False
     try:
@@ -109,8 +111,12 @@ def exercise(name, path, record, image, local_packages):
         record["kernel"] = capture(*root, "uname", "-r", timeout=180)
         if "microsoft" not in record["kernel"].lower():
             raise RuntimeError("Guest did not report a Microsoft WSL kernel")
+        record["stage"] = "install guest dependencies"
+        apt = [*root, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "Acquire::Retries=3"]
+        capture(*apt, "update", timeout=300)
+        capture(*apt, "install", "-y", "passwd", "python3", "xdotool", "dbus-x11", timeout=400)
+        capture(*root, "/usr/sbin/useradd", "-m", "-s", "/bin/bash", "lcprobe")
         record["stage"] = "WSLg compositor and display"
-        capture(*root, "useradd", "-m", "-s", "/bin/bash", "lcprobe")
         guest = [*command, "-u", "lcprobe", "--exec"]
         record["wslg_versions"] = capture(*guest, "cat", "/mnt/wslg/versions.txt")
         if not record["wslg_versions"]:
@@ -127,10 +133,6 @@ def exercise(name, path, record, image, local_packages):
             raise RuntimeError(f"WSLg did not supply DISPLAY :0 ({record['display']!r})")
         record["wslg_x11_socket"] = True
 
-        record["stage"] = "install guest dependencies"
-        apt = [*root, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "Acquire::Retries=3"]
-        capture(*apt, "update", timeout=300)
-        capture(*apt, "install", "-y", "python3", "xdotool", "dbus-x11", timeout=400)
         record["stage"] = "download same-run Ubuntu DEB"
         packages = local_packages or workflow_package(path / "package")
         deb, info = metadata(packages)

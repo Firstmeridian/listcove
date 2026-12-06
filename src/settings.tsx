@@ -74,6 +74,10 @@ export function Settings({
       "Notification service unavailable",
     ),
     "system-managed": t("系统管理", "Managed by the system"),
+    "not-registered": t(
+      "启用提醒后向 Windows 登记",
+      "Registers with Windows when reminders are enabled",
+    ),
     "disabled-by-application": t("此应用的通知已关闭", "Disabled for this app"),
     "disabled-by-user": t("用户已关闭通知", "Disabled by the user"),
     "disabled-by-policy": t("组策略已禁用通知", "Disabled by group policy"),

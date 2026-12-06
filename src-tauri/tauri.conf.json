@@ -36,6 +36,11 @@
       "icons/icon.ico"
     ],
     "copyright": "ListCove contributors",
+    "windows": {
+      "nsis": {
+        "installerHooks": "native/notifications.nsh"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0"
     },

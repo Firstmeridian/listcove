@@ -13,6 +13,7 @@ use std::{
 
 // Each resolved device can advertise both Wi-Fi and Ethernet addresses.
 pub type Discovered = Arc<Mutex<BTreeMap<String, Vec<SocketAddr>>>>;
+pub const MAX_ADDRESSES_PER_DEVICE: usize = 8;
 
 const SERVICE: &str = "_listcove._tcp.local.";
 // Discovery carries only public identity and port. Its output can propose an address;
@@ -60,7 +61,7 @@ pub fn start(
                             .map(|ip| SocketAddr::new(*ip, info.get_port()))
                             .collect();
                         addresses.sort_unstable();
-                        addresses.truncate(8);
+                        addresses.truncate(MAX_ADDRESSES_PER_DEVICE);
                         let mut table = table.lock().unwrap();
                         if !addresses.is_empty() && (table.len() < 128 || table.contains_key(id)) {
                             table.insert(id.to_owned(), addresses);

@@ -1,0 +1,32 @@
+[package]
+name = "listcove-host"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+listcove-core = { path = "../core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+sha2 = "0.10"
+directories = "6"
+
+[dev-dependencies]
+tempfile = "3"
+
+[dependencies.jsonschema]
+version = "0.33"
+default-features = false
+
+[dependencies.rusqlite]
+version = "=0.43.0"
+features = ["bundled"]
+
+[dependencies.hmac]
+version = "0.12"
+
+[dependencies.tempfile]
+version = "3"

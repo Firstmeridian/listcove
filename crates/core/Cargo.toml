@@ -1,0 +1,21 @@
+[package]
+name = "listcove-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+uuid.workspace = true
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+# This release ships SQLite 3.54.1; Workspace::open also verifies the live connection.
+libsqlite3-sys = "=0.40.0"
+automerge = "=0.12.0"
+sha2 = "0.10"
+base64 = "0.22"
+tempfile = "3"
+fs2 = "0.4"

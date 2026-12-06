@@ -1,0 +1,428 @@
+//! The sole writer owns the native document and its local SQLite projections.
+mod commands;
+mod exchange;
+mod model;
+pub mod query;
+mod recurrence;
+mod transfer;
+
+use anyhow::{Context, Result, ensure};
+use automerge::{ActorId, AutoCommit, ROOT, ReadDoc};
+use fs2::FileExt;
+use model::*;
+pub use rusqlite;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use uuid::Uuid;
+
+const PROJECTION_VERSION: i64 = 2;
+const SCHEMA:&str="
+CREATE TABLE IF NOT EXISTS native(singleton INTEGER PRIMARY KEY CHECK(singleton=1), blob BLOB NOT NULL, heads TEXT NOT NULL, projection_heads TEXT NOT NULL, projection_version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS local_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), writer TEXT NOT NULL, author TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS object(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id));
+CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY,task_id TEXT NOT NULL,body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id);
+CREATE TABLE IF NOT EXISTS conflict(kind TEXT NOT NULL,id TEXT NOT NULL,field TEXT NOT NULL,candidates TEXT NOT NULL,PRIMARY KEY(kind,id,field));
+CREATE TABLE IF NOT EXISTS command_receipt(client TEXT NOT NULL,op TEXT NOT NULL,key TEXT NOT NULL,input TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(client,op,key));";
+
+pub struct Workspace {
+    conn: Connection,
+    doc: AutoCommit,
+    root: PathBuf,
+    writer: String,
+    author: String,
+    _lock: File,
+}
+fn heads(d: &mut AutoCommit) -> String {
+    let mut h: Vec<_> = d.get_heads().iter().map(ToString::to_string).collect();
+    h.sort();
+    h.join(",")
+}
+fn actor(writer: &str) -> Result<ActorId> {
+    Ok(ActorId::from(
+        Uuid::parse_str(writer)?.as_bytes().as_slice(),
+    ))
+}
+fn write_projection(tx: &Transaction, kind: &str, id: &str, row: &Value) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO object VALUES(?,?,?)",
+        params![kind, id, row.to_string()],
+    )?;
+    tx.execute("DELETE FROM conflict WHERE kind=? AND id=?", (kind, id))?;
+    for (k, c) in row["conflicts"].as_object().context("invalid conflicts")? {
+        tx.execute(
+            "INSERT INTO conflict VALUES(?,?,?,?)",
+            params![kind, id, k, c.to_string()],
+        )?;
+    }
+    Ok(())
+}
+fn index_event(tx: &Transaction, e: &Value) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO activity VALUES(?,?,?)",
+        params![id(e, "id")?, id(e, "task_id")?, e.to_string()],
+    )?;
+    Ok(())
+}
+struct ProjectionUpdates {
+    objects: BTreeSet<(String, String)>,
+    events: Vec<Value>,
+    finished: BTreeMap<(String, String), Value>,
+}
+fn persist(
+    tx: &Transaction,
+    d: &mut AutoCommit,
+    updates: Option<&ProjectionUpdates>,
+) -> Result<()> {
+    let all;
+    let ids = if let Some(delta) = updates {
+        for e in &delta.events {
+            index_event(tx, e)?;
+        }
+        &delta.objects
+    } else {
+        tx.execute_batch("DELETE FROM object; DELETE FROM activity; DELETE FROM conflict;")?;
+        all = all_ids(d)?;
+        for item in d.map_range(ROOT, "h|".to_owned().."i".to_owned()) {
+            let event = read(d, item.key.as_ref())?.context("missing event")?;
+            ensure!(
+                item.key == format!("h|{}|{}", id(&event, "task_id")?, id(&event, "id")?),
+                "incompatible activity key"
+            );
+            chrono::DateTime::parse_from_rfc3339(string(&event, "at")?)?;
+            ensure!(
+                event["fields"].is_object()
+                    && event["op"].is_string()
+                    && event["author"].is_string(),
+                "incompatible activity"
+            );
+            index_event(tx, &event)?;
+        }
+        &all
+    };
+    for key in ids {
+        let (kind, id) = key;
+        if let Some(row) = updates.and_then(|delta| delta.finished.get(key)) {
+            write_projection(tx, kind, id, row)?;
+        } else {
+            let row = project(d, kind, id)?;
+            if updates.is_none() {
+                validate_row(kind, &row)?;
+            }
+            write_projection(tx, kind, id, &row)?;
+        }
+    }
+    let h = heads(d);
+    tx.execute(
+        "INSERT OR REPLACE INTO native VALUES(1,?1,?2,?2,?3)",
+        params![d.save(), h, PROJECTION_VERSION],
+    )?;
+    Ok(())
+}
+impl Workspace {
+    pub fn open(root: &Path) -> Result<Self> {
+        fs::create_dir_all(root)?;
+        let lock = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join("core.lock"))?;
+        lock.try_lock_exclusive().context("workspace_in_use")?;
+        let mut conn = Connection::open(root.join("workspace.sqlite3"))?;
+        let ver: String = conn.query_row("SELECT sqlite_version()", [], |r| r.get(0))?;
+        ensure!(ver == "3.54.1", "incompatible SQLite {ver}");
+        let storage: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        ensure!(
+            (0..=1).contains(&storage),
+            "incompatible storage version {storage}"
+        );
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
+        )?;
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA)?;
+        let identities: Option<(String, String)> = tx
+            .query_row(
+                "SELECT writer,author FROM local_identity WHERE singleton=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (writer, author) = if let Some(v) = identities {
+            v
+        } else {
+            let ids = (uid(), uid());
+            tx.execute("INSERT INTO local_identity VALUES(1,?,?)", (&ids.0, &ids.1))?;
+            ids
+        };
+        let loaded:Option<(Vec<u8>,String,String,i64)>=tx.query_row("SELECT blob,heads,projection_heads,projection_version FROM native WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+        let doc = if let Some((bytes, stored, projection, version)) = loaded {
+            let mut d = AutoCommit::load(&bytes)
+                .context("native_load_failed; original retained")?
+                .with_actor(actor(&writer)?);
+            check_native(&d)?;
+            let actual = heads(&mut d);
+            if actual != stored || actual != projection || version != PROJECTION_VERSION {
+                persist(&tx, &mut d, None)?;
+            }
+            d
+        } else {
+            ensure!(storage == 0, "missing_native_document");
+            let mut d = AutoCommit::new().with_actor(actor(&writer)?);
+            put(&mut d, "workspace", &json!(uid()))?;
+            put(&mut d, "schema", &json!(1))?;
+            field(
+                &mut d,
+                "list",
+                "inbox",
+                "base",
+                &json!({"name":"Inbox","group_id":null}),
+            )?;
+            persist(&tx, &mut d, None)?;
+            d
+        };
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+        Ok(Self {
+            conn,
+            doc,
+            root: root.to_owned(),
+            writer,
+            author,
+            _lock: lock,
+        })
+    }
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+    pub fn workspace_id(&self) -> Result<String> {
+        Ok(read(&self.doc, "workspace")?
+            .context("missing workspace")?
+            .as_str()
+            .context("workspace id")?
+            .to_owned())
+    }
+    pub fn sync_heads(&self) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row("SELECT heads FROM native WHERE singleton=1", [], |r| {
+                r.get(0)
+            })?)
+    }
+    pub fn command_idempotent(
+        &mut self,
+        op: &str,
+        input: Value,
+        client_id: &str,
+        key: &str,
+    ) -> Result<Value> {
+        ensure!(
+            !client_id.is_empty() && !key.is_empty() && key.len() <= 256,
+            "invalid_idempotency_key"
+        );
+        self.change(op, input, Some((client_id, key)))
+    }
+    fn rows(&self, kind: &str) -> Result<Vec<Value>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT body FROM object WHERE kind=? ORDER BY id")?;
+        stmt.query_map([kind], |r| r.get::<_, String>(0))?
+            .map(|x| Ok(serde_json::from_str(&x?)?))
+            .collect()
+    }
+    fn tasks(&self) -> Result<Vec<Value>> {
+        self.tasks_with(&self.rows("list")?, &self.rows("tag")?)
+    }
+    fn tasks_with(&self, lists: &[Value], tags: &[Value]) -> Result<Vec<Value>> {
+        let active = |categories: &[Value]| {
+            categories
+                .iter()
+                .filter(|v| v["deleted"] != true)
+                .map(|v| v["id"].as_str().unwrap().to_owned())
+                .collect::<BTreeSet<_>>()
+        };
+        let lists = active(lists);
+        let tags = active(tags);
+        let mut rows = self.rows("task")?;
+        for row in &mut rows {
+            row["unassigned"] = json!(!lists.contains(row["list_id"].as_str().unwrap_or("")));
+            if let Some(members) = row["tag_ids"].as_array_mut() {
+                members.retain(|t| t.as_str().is_some_and(|s| tags.contains(s)));
+            }
+        }
+        Ok(rows)
+    }
+    pub fn command(&mut self, op: &str, mut v: Value) -> Result<Value> {
+        match op {
+            "save_task" if v.get("idempotency_key").is_some() => {
+                let key = v
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("idempotency_key")
+                    .unwrap();
+                self.command_idempotent(
+                    op,
+                    v,
+                    "ui/save",
+                    key.as_str().context("invalid idempotency_key")?,
+                )
+            }
+            "workspace_meta" => Ok(
+                json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"revision":self.sync_heads()?,"lists":self.rows("list")?,"groups":self.rows("group")?,"tags":self.rows("tag")?,"views":self.rows("view")?}),
+            ),
+            "snapshot" => {
+                let lists = self.rows("list")?;
+                let tags = self.rows("tag")?;
+                let tasks = self.tasks_with(&lists, &tags)?;
+                Ok(
+                    json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"tasks":tasks,"lists":lists,"groups":self.rows("group")?,"tags":tags,"views":self.rows("view")?}),
+                )
+            }
+            "list_lists" | "list_tags" => {
+                let key = &op[5..];
+                let rows: Vec<_> = self
+                    .rows(&key[..key.len() - 1])?
+                    .into_iter()
+                    .filter(|r| r["deleted"] != true)
+                    .collect();
+                Ok(json!({key:rows}))
+            }
+            "get_task" => {
+                let (body,assigned,tags):(String,bool,String)=self.conn.query_row(
+                    "SELECT t.body, EXISTS(SELECT 1 FROM object l WHERE l.kind='list' AND l.id=json_extract(t.body,'$.list_id') AND json_extract(l.body,'$.deleted')=0),
+                    (SELECT json_group_array(j.value ORDER BY j.key) FROM json_each(t.body,'$.tag_ids') j JOIN object g ON g.kind='tag' AND g.id=j.value WHERE json_extract(g.body,'$.deleted')=0)
+                    FROM object t WHERE t.kind='task' AND t.id=?", [id(&v,"id")?], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("not_found")?;
+                let mut task: Value = serde_json::from_str(&body)?;
+                if !assigned {
+                    task["unassigned"] = json!(true);
+                }
+                task["tag_ids"] = serde_json::from_str(&tags)?;
+                Ok(task)
+            }
+            "search_tasks" => {
+                let mut rows = query::search(&self.tasks()?, &v)?;
+                if v["sort"] == "manual" && v["list_ids"].as_array().is_some_and(|a| a.len() == 1) {
+                    let list = v["list_ids"][0].as_str().context("list_id")?;
+                    if let Some(order) = read(&self.doc, &format!("o|view|{list}|order"))? {
+                        let ranked: BTreeMap<_, _> = strings(&order)?
+                            .into_iter()
+                            .enumerate()
+                            .map(|(n, k)| (k, n))
+                            .collect();
+                        rows.sort_by_key(|r| {
+                            ranked
+                                .get(r["id"].as_str().unwrap())
+                                .copied()
+                                .unwrap_or(usize::MAX)
+                        });
+                    }
+                }
+                let total = rows.len();
+                let offset = v["offset"].as_u64().unwrap_or(0) as usize;
+                let limit = v["limit"].as_u64().unwrap_or(total as u64) as usize;
+                Ok(
+                    json!({"tasks":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":total}),
+                )
+            }
+            "history" => {
+                let mut stmt=self.conn.prepare("SELECT body FROM activity WHERE task_id=? ORDER BY json_extract(body,'$.at') DESC,id DESC")?;
+                let rows = stmt
+                    .query_map([id(&v, "id")?], |r| r.get::<_, String>(0))?
+                    .map(|x| Ok(serde_json::from_str::<Value>(&x?)?))
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(json!({"events":rows}))
+            }
+            "export_json" | "preview_export" => self.export_json(&v, op == "preview_export"),
+            "preview_import" => self.preview_import(&v["document"]),
+            "import_json" => {
+                let job = string(&v, "job_id")?.to_owned();
+                self.command_idempotent(op, v, "ui/import", &job)
+            }
+            "backup" | "restore_backup" | "read_attachment" => self.file_command(op, &v),
+            _ => self.change(op, v, None),
+        }
+    }
+    fn change(
+        &mut self,
+        op: &str,
+        mut input: Value,
+        receipt: Option<(&str, &str)>,
+    ) -> Result<Value> {
+        if receipt.is_some() {
+            input.sort_all_objects();
+        }
+        let fingerprint = receipt
+            .map(|_| serde_json::to_vec(&input).map(|bytes| digest(&bytes)))
+            .transpose()?;
+        if let Some((client, key)) = receipt
+            && let Some((saved, result)) = self
+                .conn
+                .query_row(
+                    "SELECT input,result FROM command_receipt WHERE client=? AND op=? AND key=?",
+                    (client, op, key),
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()?
+        {
+            ensure!(
+                Some(saved.as_str()) == fingerprint.as_deref(),
+                "idempotency_key_reused"
+            );
+            return Ok(serde_json::from_str(&result)?);
+        }
+        let mut batch = transfer::BlobBatch::default();
+        let mut d = self.doc.clone();
+        let mut edit = Edit::new(
+            &mut d,
+            &self.author,
+            receipt.map(|r| r.0).unwrap_or("desktop"),
+        );
+        let result = match op {
+            "set_recurrence" | "generate_occurrences" => recurrence::run(&mut edit, op, &input)?,
+            "add_attachment" | "remove_attachment" => {
+                self.edit_attachment(&mut edit, op, &input, &mut batch)?
+            }
+            "import_json" => self.import_document(&mut edit, &input["document"], &mut batch)?,
+            _ => commands::run(&mut edit, op, &input)?,
+        };
+        let delta = ProjectionUpdates {
+            objects: edit.touched,
+            events: edit.events,
+            finished: edit.finished,
+        };
+        let tx = self.conn.transaction()?;
+        if !delta.objects.is_empty() {
+            persist(&tx, &mut d, Some(&delta))?;
+        }
+        if let Some((client, key)) = receipt {
+            tx.execute(
+                "INSERT INTO command_receipt VALUES(?,?,?,?,?)",
+                params![client, op, key, fingerprint, result.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        batch.committed();
+        self.doc = d;
+        Ok(result)
+    }
+}
+fn check_native(d: &AutoCommit) -> Result<()> {
+    ensure!(
+        read(d, "schema")? == Some(json!(1)) && d.get_all(ROOT, "schema")?.len() == 1,
+        "incompatible native version"
+    );
+    let wid = read(d, "workspace")?.context("missing_workspace")?;
+    Uuid::parse_str(wid.as_str().context("workspace id")?)?;
+    ensure!(
+        d.get_all(ROOT, "workspace")?.len() == 1,
+        "incompatible workspace roots"
+    );
+    Ok(())
+}

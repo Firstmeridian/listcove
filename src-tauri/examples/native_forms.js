@@ -1,0 +1,38 @@
+// Fixed acceptance actions in the real desktop webview. Compiled only into the test example.
+(async () => {
+  const wait = async (read) => {
+    const end = Date.now() + 15000;
+    do {
+      const result = await read();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    } while (Date.now() < end);
+    throw Error("Timed out waiting for " + read.toString().slice(0, 120));
+  };
+  await wait(() => window.__TAURI_INTERNALS__?.invoke);
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  const emit = (event, payload) => invoke("plugin:event|emit", { event, payload });
+  try {
+    const findTask = (title) => [...document.querySelectorAll(".task-content")].find((node) => node.textContent.includes(title));
+    const title = "ListCove from native window";
+    // Return to the unfiltered built-in view. The example uses a dedicated test workspace.
+    (await wait(() => document.querySelector('[data-nav="all"]'))).click();
+    const field = await wait(() => document.querySelector("#quick-title"));
+    field.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, title);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    (await wait(() => document.querySelector('.composer button[type="submit"]'))).click();
+    await wait(() => findTask(title));
+    const snapshot = await invoke("dispatch", {op:"snapshot",input:{}});
+    const task = snapshot.tasks.find(t => t.title === title);
+    if (!task) throw Error("Form result absent in the native workspace");
+    await emit("qc-form-created",task.id);
+    (await wait(() => findTask("ListCove MCP to window"))).click();
+    const detail = await wait(() => document.querySelector("#detail-title"));
+    if (detail.value !== "ListCove MCP to window") throw Error("Wrong task in detail form");
+    await emit("qc-native-result", {passed:true, window_title:document.title, form_task_id:task.id,
+      mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
+  } catch (error) {
+    await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});
+  }
+})();

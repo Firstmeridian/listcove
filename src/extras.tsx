@@ -1,0 +1,496 @@
+import { useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import {
+  Paperclip,
+  History,
+  ListChecks,
+  Repeat,
+  Trash2,
+  RotateCcw,
+  Download,
+} from "lucide-react";
+import {
+  call,
+  errorMessage,
+  localDay,
+  timezone,
+  useDate,
+  useText,
+  type Task,
+} from "./model";
+
+type EventRecord = {
+  id: string;
+  at: string;
+  op: string;
+  author: string;
+  fields: Record<string, unknown>;
+};
+export function TaskExtras({
+  task,
+  refresh,
+  close,
+}: {
+  task: Task;
+  refresh: () => void;
+  close: () => void;
+}) {
+  const t = useText(),
+    formatDate = useDate();
+  const [step, setStep] = useState(""),
+    [err, setErr] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [freq, setFreq] = useState(task.recurrence?.frequency || "weekly"),
+    [start, setStart] = useState(
+      task.recurrence?.start || task.planned_date || localDay(),
+    ),
+    [through, setThrough] = useState(localDay());
+  const [interval, setIntervalValue] = useState(task.recurrence?.interval ?? 1),
+    [until, setUntil] = useState(task.recurrence?.until ?? "");
+  const [zone, setZone] = useState(task.recurrence?.timezone || timezone());
+  const [events, setEvents] = useState<EventRecord[]>([]),
+    [eventId, setEventId] = useState(""),
+    [field, setField] = useState("");
+  const [confirmation, setConfirmation] = useState(false),
+    [notice, setNotice] = useState("");
+  const labels: Record<string, string> = {
+    create_task: t("创建任务", "Created task"),
+    update_task: t("编辑任务", "Edited task"),
+    import_copy: t("导入副本", "Imported copy"),
+    delete_task: t("删除任务", "Deleted task"),
+    restore_task: t("恢复任务", "Restored task"),
+    set_task_completed: t("更新完成状态", "Changed completion state"),
+    restore_field: t("恢复字段", "Restored field"),
+    add_step: t("新增步骤", "Added step"),
+    set_step: t("更新步骤", "Updated step"),
+    remove_step: t("移除步骤", "Removed step"),
+    add_attachment: t("新增附件", "Added attachment"),
+    remove_attachment: t("移除附件", "Removed attachment"),
+    set_recurrence: t("设置重复规则", "Set recurrence rule"),
+    generate_occurrence: t("生成重复实例", "Generated occurrence"),
+    title: t("标题", "Title"),
+    notes: t("备注", "Notes"),
+    priority: t("重要程度", "Priority"),
+    list_id: t("所属清单", "List"),
+    planned_date: t("计划日期", "Planned date"),
+    due: t("截止要求", "Due"),
+    reminder: t("提醒", "Reminder"),
+    decision: t("完成状态", "Completion"),
+    recurrence: t("重复规则", "Recurrence"),
+    tag_ids: t("标签", "Tags"),
+    deleted: t("删除状态", "Deletion"),
+  };
+  function displayValue(field: string, value: unknown): string {
+    if (value === null) return t("未设置", "Unset");
+    if (field === "priority")
+      return value === "important"
+        ? t("重要", "Important")
+        : t("普通", "Normal");
+    if (
+      field === "decision" &&
+      typeof value === "object" &&
+      value &&
+      "state" in value
+    ) {
+      return value.state === "completed"
+        ? t("已完成", "Completed")
+        : t("待完成", "Open");
+    }
+    return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  }
+  const selected = events.find((e) => e.id === eventId);
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (error) {
+      setErr(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mutate = async (op: string, input: Record<string, unknown>) => {
+    await call(op, { id: task.id, ...input });
+    refresh();
+    setNotice(t("本机已保存", "Saved on this device"));
+  };
+  const loadHistory = async () => {
+    try {
+      const r = await call<{ events: EventRecord[] }>("history", {
+        id: task.id,
+      });
+      setEvents(r.events);
+      setEventId("");
+      setField("");
+    } catch (e) {
+      setErr(errorMessage(e));
+    }
+  };
+  return (
+    <fieldset
+      className="extras"
+      disabled={busy}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+    >
+      <legend className="meta">
+        {t("以下操作单独保存", "These actions save immediately")}
+      </legend>
+      <details>
+        <summary>
+          <ListChecks size={17} />
+          {t("任务步骤", "Steps")} <small>{task.steps?.length || 0}</small>
+        </summary>
+        <div className="section-body">
+          {task.steps?.map((s) => (
+            <div className="line" key={s.id}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={s.completed}
+                  onChange={(e) =>
+                    void run(() =>
+                      mutate("set_step", {
+                        step_id: s.id,
+                        completed: e.target.checked,
+                      }),
+                    )
+                  }
+                />
+                {s.title}
+              </label>
+              <button
+                type="button"
+                className="icon"
+                aria-label={t("移除步骤", "Remove step")}
+                onClick={() =>
+                  void run(() => mutate("remove_step", { step_id: s.id }))
+                }
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <div className="inline">
+            <input
+              aria-label={t("步骤名称", "Step title")}
+              value={step}
+              onChange={(e) => setStep(e.target.value)}
+              placeholder={t("添加一个步骤…", "Add a step…")}
+            />
+            <button
+              type="button"
+              disabled={!step.trim()}
+              onClick={() =>
+                void run(async () => {
+                  await mutate("add_step", { title: step });
+                  setStep("");
+                })
+              }
+            >
+              {t("添加", "Add")}
+            </button>
+          </div>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <Paperclip size={17} />
+          {t("附件", "Attachments")}{" "}
+          <small>{task.attachments?.length || 0}</small>
+        </summary>
+        <div className="section-body">
+          {task.attachments?.map((a) => (
+            <div className="line" key={a.id}>
+              <span>
+                {a.name} <small>{a.size.toLocaleString()} B</small>
+              </span>
+              <div className="inline">
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={t("保存附件副本", "Save attachment copy")}
+                  onClick={() =>
+                    void run(async () => {
+                      const path = await save({ defaultPath: a.name });
+                      if (!path) return;
+                      await call("file_attachment", {
+                        id: task.id,
+                        attachment_id: a.id,
+                        path,
+                      });
+                      setNotice(t("文件已保存", "File saved"));
+                    })
+                  }
+                >
+                  <Download size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={t("移除附件", "Remove attachment")}
+                  onClick={() =>
+                    void run(() =>
+                      mutate("remove_attachment", { attachment_id: a.id }),
+                    )
+                  }
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              void run(async () => {
+                const path = await open({ multiple: false });
+                if (path) await mutate("add_attachment", { path });
+              })
+            }
+          >
+            {t("选择文件…", "Choose file…")}
+          </button>
+        </div>
+      </details>
+      {task.series_id ? (
+        <p className="meta">
+          {t("重复实例的原计划日期", "Original occurrence date")} ·{" "}
+          {task.original_date}
+        </p>
+      ) : (
+        <details>
+          <summary>
+            <Repeat size={17} />
+            {t("重复任务", "Recurrence")}
+          </summary>
+          <div className="section-body">
+            <div className="columns">
+              <label>
+                {t("频率", "Frequency")}
+                <select value={freq} onChange={(e) => setFreq(e.target.value)}>
+                  {[
+                    ["daily", "每天", "Daily"],
+                    ["weekly", "每周", "Weekly"],
+                    ["monthly", "每月", "Monthly"],
+                    ["yearly", "每年", "Yearly"],
+                  ].map(([id, zh, en]) => (
+                    <option key={id} value={id}>
+                      {t(zh, en)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t("起始日期", "Starts on")}
+                <input
+                  type="date"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="columns">
+              <label>
+                {t("间隔", "Interval")}
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={interval}
+                  onChange={(e) => setIntervalValue(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                {t("结束日期（可选）", "End date (optional)")}
+                <input
+                  type="date"
+                  value={until}
+                  onChange={(e) => setUntil(e.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              {t("规则时区", "Rule timezone")}
+              <input value={zone} onChange={(e) => setZone(e.target.value)} />
+            </label>
+            {task.conflicts?.recurrence && (
+              <p role="status">
+                {t(
+                  "规则有并发版本。请确认并保存一条规则后再生成。",
+                  "Concurrent rules require a decision. Save the intended rule before generating occurrences.",
+                )}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                void run(() =>
+                  mutate("set_recurrence", {
+                    frequency: freq,
+                    start,
+                    timezone: zone,
+                    interval,
+                    ...(until ? { until } : {}),
+                  }),
+                )
+              }
+            >
+              {t("保存重复规则", "Save recurrence rule")}
+            </button>
+            <label>
+              {t("生成实例至", "Generate occurrences through")}
+              <input
+                type="date"
+                value={through}
+                onChange={(e) => setThrough(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!task.recurrence || !!task.conflicts?.recurrence}
+              onClick={() =>
+                void run(() => mutate("generate_occurrences", { through }))
+              }
+            >
+              {t("生成实例", "Generate occurrences")}
+            </button>
+          </div>
+        </details>
+      )}
+      <details
+        onToggle={(e) => {
+          if (e.currentTarget.open) void loadHistory();
+        }}
+      >
+        <summary>
+          <History size={17} />
+          {t("历史与字段恢复", "History and field recovery")}
+        </summary>
+        <div className="section-body">
+          {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
+            <div key={k} className="conflict">
+              {t("并发候选", "Concurrent values")} · {labels[k] || k}
+              <ul>
+                {v.map((val, i) => (
+                  <li key={i}>{displayValue(k, val)}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <label>
+            {t("变更记录", "Activity")}
+            <select
+              value={eventId}
+              onChange={(e) => {
+                setEventId(e.target.value);
+                setField("");
+              }}
+            >
+              <option value="">{t("选择变更", "Choose a change")}</option>
+              {events.map((ev) => (
+                <option key={ev.id} value={ev.id} data-op={ev.op}>
+                  {formatDate(ev.at)} · {labels[ev.op] || ev.op} · {ev.author}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selected && (
+            <>
+              <label>
+                {t("字段", "Field")}
+                <select
+                  value={field}
+                  onChange={(e) => setField(e.target.value)}
+                >
+                  <option value="">{t("选择字段", "Choose a field")}</option>
+                  {Object.keys(selected.fields ?? {})
+                    .filter((k) =>
+                      [
+                        "title",
+                        "notes",
+                        "priority",
+                        "list_id",
+                        "planned_date",
+                        "due",
+                        "reminder",
+                        "decision",
+                        "tag_ids",
+                        "recurrence",
+                      ].includes(k),
+                    )
+                    .map((k) => (
+                      <option key={k} value={k}>
+                        {labels[k] || k}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {field && (
+                <>
+                  <pre>{displayValue(field, selected.fields[field])}</pre>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void run(async () => {
+                        await mutate("restore_field", {
+                          event_id: eventId,
+                          field,
+                        });
+                        close();
+                      })
+                    }
+                  >
+                    <RotateCcw size={15} />
+                    {t("恢复此字段", "Restore this field")}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </details>
+      {notice && <p role="status">{notice}</p>}
+      {err && (
+        <p role="alert" className="error">
+          {err}
+        </p>
+      )}
+      {confirmation ? (
+        <div className="actions">
+          <button type="button" onClick={() => setConfirmation(false)}>
+            {t("取消", "Cancel")}
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() =>
+              void run(async () => {
+                await mutate("delete_task", {});
+                close();
+              })
+            }
+          >
+            {t("移至回收站", "Move to trash")}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="danger"
+          onClick={() => setConfirmation(true)}
+        >
+          <Trash2 size={15} />
+          {t("删除任务", "Delete task")}
+        </button>
+      )}
+    </fieldset>
+  );
+}

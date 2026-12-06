@@ -1,24 +1,24 @@
 # ListCove · 当前任务表
 
-更新于 2026-12-03
+更新于 2026-12-06
 
 | 编号 | 工作包 | 状态 | 进度/子任务摘要 | 证据/链接 |
 | --- | --- | --- | --- | --- |
-| [T-001](implementation/01-implementation-guide.md#t-001) | M0 · 建立可运行的桌面应用与 Rust 核心骨架 | planned | — | — |
-| [T-002](implementation/01-implementation-guide.md#t-002) | M1 · 保存任务、清单和标签，支持重启读取 | planned | — | — |
-| [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | planned | — | — |
-| [T-004](implementation/01-implementation-guide.md#t-004) | M2 · 验证离线合并、字段恢复和共享排序 | planned | — | — |
-| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | planned | — | — |
-| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | planned | — | — |
-| [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | planned | — | — |
-| [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | planned | — | — |
-| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | planned | — | — |
+| [T-001](implementation/01-implementation-guide.md#t-001) | M0 · 建立可运行的桌面应用与 Rust 核心骨架 | in-progress | Rust 核心已脱离窗口通过，Rust/npm 锁文件就绪。待本机原生窗口启动。 | [核心回执](verification/core.md) |
+| [T-002](implementation/01-implementation-guide.md#t-002) | M1 · 保存任务、清单和标签，支持重启读取 | done | 正式锁下工作区连接实测 SQLite 3.54.1；通过重启、事务回滚、单写宿主、批量幂等及并发分支检查。 | [核心回执](verification/core.md) |
+| [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | in-progress | 权限、事务、范围迁移和原生恢复已过核心检查。真实回环连接丢失响应后以原键重试仅有一个任务，正在验证表单与安装包。 | [宿主实测](verification/host.md) |
+| [T-004](implementation/01-implementation-guide.md#t-004) | M2 · 验证离线合并、字段恢复和共享排序 | done | 两端交换及重复应用后投影和候选收敛；恢复标题保留后改字段。并发重排后任务版本不变，索引可从原生数据重建。 | [核心回执](verification/core.md) |
+| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | in-progress | 已实现配对与同步协议，待同机双实例和两台真实设备实测。 | [实现与检查](../crates/lan) |
+| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | in-progress | 统一查询、日历与双语界面已接线，待交互及可访问性验收。 | [实现与检查](../src) |
+| [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | in-progress | 权限检视、统计、运行期提醒已接入，正在验证系统与领域投递边界。 | [宿主实测](verification/host.md) |
+| [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | in-progress | 受约束重复、步骤、附件与原生恢复已接线，待实测。 | [实现与检查](../crates/core/tests) |
+| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | in-progress | 正在准备分平台安装包、同数据结构升级夹具和本机验证。 | [实现与检查](../scripts/platform) |
 
 ## 当前交接
 
-- **基线**　2026-12-03 核对了公开仓库的 `main`，该提交的文件树只有 `LICENSE`。[仓库快照 89ebf27](https://github.com/Firstmeridian/listcove/tree/89ebf27ffc070fb3a6d0cab932486531009ee161)
-- **本轮结果**　v4 已更新长期开发工作流。表中产品工作包仍待实施和验证。
-- **下一动作**　从 T-001 接手。先核对本地分支、提交、未提交改动和 WSLg 环境，再启动并记录第一个可运行的桌面骨架。
+- **基线**　2026-12-06，干净的 `main@146de0e` 只有实施包和 MIT 许可证。本次在该基线上新增桌面、核心、宿主、同步和验收代码。
+- **本轮结果**　本机环境和依赖锁已核对。T-002、T-004 核心退出条件已验收，MCP 权限和丢失响应后的重试通过，前端已构建。独立证据见上表。
+- **下一动作**　在固定工具链上运行真实工作区与宿主测试，再做 macOS 安装升级、附件恢复和目标平台验收。
 
 ## 当前待明确项
 
@@ -44,6 +44,6 @@
 
 ```md
 - **基线**　〈日期、工作包或任务主题、分支/提交、本地未提交范围〉
-- **本轮结果**　〈实际变化、检查及结果、未验证范围〉
+- **本轮结果**　本机环境和依赖锁已核对。T-002、T-004 核心退出条件已验收，MCP 权限和丢失响应后的重试通过，前端已构建。独立证据见上表。
 - **下一动作**　〈第一步可执行操作、必要的阻塞或缺陷链接〉
 ```

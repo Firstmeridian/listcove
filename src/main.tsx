@@ -1,0 +1,614 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+} from "react";
+import { createRoot } from "react-dom/client";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  Layers3,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  CalendarDays,
+  Sun,
+  Star,
+  ListTodo,
+  Inbox,
+  Trash2,
+  Tags,
+  Settings2,
+  ChartNoAxesCombined,
+  Waypoints,
+  Database,
+  KeyRound,
+  CalendarClock,
+  FolderInput,
+  Folder,
+  Check,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import {
+  Language,
+  Preferences,
+  available,
+  call,
+  errorMessage,
+  labelOf,
+  localDay,
+  localRead,
+  localWrite,
+  timezone,
+  useDate,
+  useText,
+  type Query,
+  type Task,
+  type WorkspaceMeta,
+  type Prefs,
+} from "./model";
+import { Modal } from "./controls";
+import { Editor } from "./editor";
+import { Filters, TaskList } from "./task-list";
+import { Catalog } from "./catalog";
+import { Calendar } from "./calendar";
+import { Settings } from "./settings";
+import { AiAccess, Statistics } from "./insights";
+import { Devices } from "./devices";
+import { DataSettings } from "./data-settings";
+import "./style.css";
+
+type RouteEntry = [string, string, string, ComponentType<{ size?: number }>];
+const tasks: RouteEntry[] = [
+  ["all", "全部任务", "All tasks", ListTodo],
+  ["today", "今天", "Today", Sun],
+  ["planned", "已计划", "Planned", CalendarClock],
+  ["important", "重要", "Important", Star],
+  ["calendar", "日历", "Calendar", CalendarDays],
+];
+const tools: RouteEntry[] = [
+  ["catalog", "分类管理", "Categories", Tags],
+  ["ai", "AI 访问", "AI access", KeyRound],
+  ["stats", "统计", "Statistics", ChartNoAxesCombined],
+  ["devices", "设备与同步", "Devices and sync", Waypoints],
+  ["data", "数据与备份", "Data and backup", Database],
+  ["settings", "设置", "Settings", Settings2],
+];
+const recovery: RouteEntry[] = [
+  ["unassigned", "待归置", "Unassigned", FolderInput],
+  ["trash", "回收站", "Trash", Trash2],
+];
+const allRoutes = [...tasks, ...tools, ...recovery];
+function App() {
+  const [prefs, setPrefs] = useState<Prefs>(() =>
+    localRead("preferences", {
+      lang: navigator.language.startsWith("en") ? "en" : "zh-CN",
+      appearance: "system",
+      week: 1,
+      dates: "localized",
+    }),
+  );
+  useEffect(() => {
+    localWrite("preferences", prefs);
+    document.documentElement.lang = prefs.lang;
+    document.documentElement.dataset.appearance = prefs.appearance;
+  }, [prefs]);
+  return (
+    <Preferences.Provider value={prefs}>
+      <Language.Provider value={prefs.lang}>
+        <Workspace prefs={prefs} setPrefs={setPrefs} />
+      </Language.Provider>
+    </Preferences.Provider>
+  );
+}
+type Draft = { id?: string; task?: Task; planned?: string; due?: string };
+function Workspace({
+  prefs,
+  setPrefs,
+}: {
+  prefs: Prefs;
+  setPrefs: (p: Prefs) => void;
+}) {
+  const t = useText(),
+    formatDate = useDate(),
+    lang = prefs.lang;
+  const [page, setPage] = useState(() => localRead("page", "all")),
+    [compact, setCompact] = useState(() => localRead("compact", false));
+  const [drawer, setDrawer] = useState(false),
+    [narrow, setNarrow] = useState(
+      () => matchMedia("(max-width: 720px)").matches,
+    );
+  const [data, setData] = useState<WorkspaceMeta | null>(null),
+    [revision, setRevision] = useState(0),
+    [error, setError] = useState(""),
+    [message, setMessage] = useState("");
+  const [filters, setFilters] = useState<Query>(() => localRead("filters", {})),
+    [sortChoice, setSort] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState<Task[]>([]),
+    [ready, setReady] = useState(false),
+    [selection, setSelection] = useState<string[]>([]);
+  const [detail, setDetail] = useState<Draft | null>(null),
+    [quickId, setQuickId] = useState(0),
+    [day, setDay] = useState(localDay()),
+    [zone, setZone] = useState(timezone);
+  const main = useRef<HTMLElement>(null),
+    scroll = useRef<Record<string, number>>(localRead("scroll", {}));
+  const [scope, setScope] = useState<Query>(() =>
+    localRead("scope", { view: "all", timezone: timezone() }),
+  );
+  const list = page.startsWith("list/") ? page.slice(5) : undefined,
+    calendar = page === "calendar";
+  const taskPage =
+    !!list ||
+    ["all", "today", "planned", "important", "unassigned", "trash"].includes(
+      page,
+    );
+  const shared = data?.views.find((v) => v.id === list),
+    sort = sortChoice[page] || shared?.sort || shared?.base?.sort || "created";
+  const query: Query = {
+    ...filters,
+    view: list || calendar ? "all" : page,
+    ...(list ? { list_ids: [list] } : {}),
+    sort,
+    today: day,
+    timezone: zone,
+  };
+  const key = JSON.stringify(query);
+  const currentIdentity = useRef(""),
+    requested = useRef(0),
+    timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const load = useCallback(async () => {
+    const n = ++requested.current;
+    try {
+      const result = await call<WorkspaceMeta>("workspace_meta");
+      const identity = JSON.stringify([
+        result.workspace_id,
+        result.writer_id,
+        result.revision,
+      ]);
+      if (n === requested.current && identity !== currentIdentity.current) {
+        currentIdentity.current = identity;
+        setData(result);
+        setRevision((x) => x + 1);
+      }
+    } catch (e) {
+      if (n === requested.current) setError(errorMessage(e));
+    }
+  }, []);
+  const refresh = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void load();
+    }, 30);
+  }, [load]);
+  useEffect(() => {
+    void load();
+    let off: UnlistenFn | undefined,
+      active = true;
+    void listen("workspace-changed", refresh)
+      .then((fn) => {
+        if (active) off = fn;
+        else fn();
+      })
+      .catch(() => {});
+    const onFocus = () => {
+      setDay(localDay());
+      setZone(timezone());
+      refresh();
+    };
+    window.addEventListener("focus", onFocus);
+    const tick = setInterval(() => setDay(localDay()), 60000);
+    return () => {
+      active = false;
+      off?.();
+      window.removeEventListener("focus", onFocus);
+      clearInterval(tick);
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [load, refresh]);
+  useEffect(() => {
+    const m = matchMedia("(max-width: 720px)");
+    const change = () => {
+      setNarrow(m.matches);
+      setDrawer(false);
+    };
+    m.addEventListener("change", change);
+    return () => m.removeEventListener("change", change);
+  }, []);
+  useEffect(() => {
+    localWrite("compact", compact);
+  }, [compact]);
+  useEffect(() => {
+    localWrite("filters", filters);
+  }, [filters]);
+  useEffect(() => {
+    localWrite("scope", scope);
+  }, [scope]);
+  useEffect(() => {
+    if (taskPage) setScope(query);
+  }, [key, taskPage]);
+  useEffect(() => {
+    if (!taskPage || !data) return;
+    let alive = true;
+    setReady(false);
+    const timeout = setTimeout(() => {
+      void call<{ tasks: Task[] }>("search_tasks", query)
+        .then((r) => {
+          if (alive) {
+            setRows(r.tasks);
+            setReady(true);
+          }
+        })
+        .catch((e) => {
+          if (alive) {
+            setRows([]);
+            setError(errorMessage(e));
+          }
+        });
+    }, 60);
+    return () => {
+      alive = false;
+      clearTimeout(timeout);
+    };
+  }, [key, taskPage, revision]);
+  useEffect(() => {
+    if (main.current) main.current.scrollTop = scroll.current[page] || 0;
+  }, [page]);
+  useEffect(() => {
+    if (!message) return;
+    const tick = setTimeout(() => setMessage(""), 3500);
+    return () => clearTimeout(tick);
+  }, [message]);
+  function go(next: string) {
+    if (main.current) {
+      scroll.current[page] = main.current.scrollTop;
+      localWrite("scroll", scroll.current);
+    }
+    setPage(next);
+    localWrite("page", next);
+    setDrawer(false);
+    setError("");
+  }
+  const saved = () => {
+    refresh();
+    setMessage(t("本机已保存", "Saved on this device"));
+  };
+  const write = async (op: string, input: Record<string, unknown>) => {
+    setError("");
+    try {
+      await call(op, input);
+      if (op === "save_view")
+        setSort((current) => {
+          const next = { ...current };
+          delete next["list/" + input.list_id];
+          return next;
+        });
+      saved();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const nav = (id: string, label: string, Icon: RouteEntry[3]) => (
+    <button
+      key={id}
+      data-nav={id}
+      title={label}
+      aria-label={label}
+      aria-current={page === id ? "page" : undefined}
+      onClick={() => go(id)}
+    >
+      <Icon size={18} />
+      <span>{label}</span>
+    </button>
+  );
+  const navRows = (items: RouteEntry[]) =>
+    items.map(([id, zh, en, Icon]) => nav(id, t(zh, en), Icon));
+  const title = list ? data?.lists.find((l) => l.id === list) : null,
+    route = allRoutes.find((r) => r[0] === page);
+  const name = title
+    ? labelOf(title, lang)
+    : route
+      ? t(route[1], route[2])
+      : t("清单", "List");
+  const canMove =
+    !!list &&
+    sort === "manual" &&
+    (!shared?.sort || shared.sort === "manual") &&
+    !filters.text &&
+    !filters.from &&
+    !filters.to &&
+    !filters.tag_ids?.length &&
+    (!filters.state || filters.state === "all");
+  const closeDetail = () => setDetail(null);
+  useEffect(() => {
+    const id = detail?.id;
+    if (!id) return;
+    let active = true;
+    void call<Task>("get_task", { id })
+      .then((row) => {
+        if (active)
+          setDetail((d) =>
+            d?.id === id && d.task?.version !== row.version
+              ? { ...d, task: row }
+              : d,
+          );
+      })
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail?.id, revision]);
+  const openTask = (task: Task) => setDetail({ id: task.id, task });
+  const lists = available(data?.lists || []),
+    groups = available(data?.groups || []),
+    byGroup = new Map<string, typeof lists>();
+  const groupIds = new Set(groups.map((g) => g.id));
+  for (const item of lists) {
+    const id =
+      item.group_id && groupIds.has(item.group_id) ? item.group_id : "";
+    const group = byGroup.get(id) || [];
+    group.push(item);
+    byGroup.set(id, group);
+  }
+  const listNav = (id: string) =>
+    (byGroup.get(id) || []).map((l) =>
+      nav("list/" + l.id, labelOf(l, lang), l.id === "inbox" ? Inbox : Folder),
+    );
+  const sidebar = (
+    <>
+      <header className="brand">
+        <div className="brand-mark">
+          <Layers3 size={21} />
+        </div>
+        <b>ListCove</b>
+        {narrow && (
+          <button
+            className="icon"
+            aria-label={t("关闭导航", "Close navigation")}
+            onClick={() => setDrawer(false)}
+          >
+            <X size={17} />
+          </button>
+        )}
+      </header>
+      <nav className="nav-scroll">
+        <section>
+          <h3>{t("工作区", "Workspace")}</h3>
+          {navRows(tasks)}
+        </section>
+        <section>
+          <h3>{t("我的清单", "My lists")}</h3>
+          {listNav("")}
+          {groups.map((g) => (
+            <div key={g.id}>
+              <p className="group-label" title={g.name}>
+                {g.name}
+              </p>
+              {listNav(g.id)}
+            </div>
+          ))}
+        </section>
+        <section>
+          <h3>{t("管理", "Manage")}</h3>
+          {navRows(tools)}
+          {navRows(recovery)}
+        </section>
+      </nav>
+      <footer className="rail-bottom">
+        {!narrow && (
+          <button
+            className="subtle"
+            aria-label={t("展开或折叠侧栏", "Expand or collapse sidebar")}
+            onClick={() => setCompact(!compact)}
+          >
+            {compact ? (
+              <PanelLeftOpen size={18} />
+            ) : (
+              <PanelLeftClose size={18} />
+            )}
+            <span>{t("折叠侧栏", "Collapse sidebar")}</span>
+          </button>
+        )}
+      </footer>
+    </>
+  );
+  return (
+    <div
+      className={
+        "shell " +
+        (compact && !narrow ? "compact " : "") +
+        (drawer ? "drawer-open" : "")
+      }
+    >
+      {!narrow && <aside className="sidebar">{sidebar}</aside>}
+      {narrow && drawer && (
+        <Modal title={t("导航", "Navigation")} close={() => setDrawer(false)}>
+          <aside className="mobile-sidebar">{sidebar}</aside>
+        </Modal>
+      )}
+      <div className="main-shell">
+        <div className="top-bar">
+          <div className="inline">
+            {narrow && (
+              <button
+                className="icon"
+                aria-label={t("打开导航", "Open navigation")}
+                onClick={() => setDrawer(true)}
+              >
+                <Menu size={18} />
+              </button>
+            )}
+            <span>{t("个人工作区", "Personal workspace")}</span>
+            <i>/</i>
+            <b>{name}</b>
+          </div>
+          <button className="subtle status" onClick={() => go("devices")}>
+            <span className="online-dot" />
+            {t("本机工作区", "On this device")}
+          </button>
+        </div>
+        <main ref={main}>
+          <div className="page">
+            <header className="page-heading">
+              <div>
+                <div className="eyeline">{formatDate(day)}</div>
+                <h1>{name}</h1>
+              </div>
+              {!taskPage && (
+                <button
+                  className="icon"
+                  aria-label={t("刷新工作区", "Refresh workspace")}
+                  onClick={refresh}
+                >
+                  <RefreshCw size={17} />
+                </button>
+              )}
+            </header>
+            {error && (
+              <div role="alert" className="error line">
+                <span>{error}</span>
+                <div className="inline">
+                  <button
+                    onClick={() => {
+                      setError("");
+                      refresh();
+                    }}
+                  >
+                    {t("重试", "Retry")}
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label={t("关闭错误", "Dismiss error")}
+                    onClick={() => setError("")}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+            {!data && !error && (
+              <p role="status">{t("正在打开工作区…", "Opening workspace…")}</p>
+            )}
+            {data && (
+              <>
+                <div
+                  hidden={
+                    !taskPage || page === "trash" || page === "unassigned"
+                  }
+                >
+                  <Editor
+                    key={quickId}
+                    snapshot={data}
+                    defaultList={list}
+                    quick
+                    close={() => setQuickId((x) => x + 1)}
+                    refresh={refresh}
+                    saved={() => {
+                      setQuickId((x) => x + 1);
+                      saved();
+                    }}
+                  />
+                </div>
+                {(taskPage || calendar) && (
+                  <Filters
+                    data={data}
+                    filters={filters}
+                    set={setFilters}
+                    list={list}
+                    calendar={calendar}
+                  />
+                )}
+                {taskPage && (
+                  <TaskList
+                    rows={rows}
+                    data={data}
+                    view={page}
+                    list={list}
+                    sort={sort}
+                    setSort={(s) => setSort({ ...sortChoice, [page]: s })}
+                    canMove={canMove && ready}
+                    selected={selection}
+                    select={setSelection}
+                    open={openTask}
+                    write={write}
+                    ready={ready}
+                  />
+                )}
+                {calendar && (
+                  <Calendar
+                    base={query}
+                    revision={revision}
+                    open={openTask}
+                    create={(planned, due) => setDetail({ planned, due })}
+                    error={setError}
+                    scope={setScope}
+                  />
+                )}
+                {page === "catalog" && <Catalog data={data} updated={saved} />}
+                {page === "settings" && (
+                  <Settings prefs={prefs} change={setPrefs} />
+                )}
+                {page === "ai" && <AiAccess data={data} />}
+                {page === "stats" && (
+                  <Statistics data={data} scope={scope} revision={revision} />
+                )}
+                {page === "devices" && <Devices refresh={refresh} />}
+                {page === "data" && (
+                  <DataSettings
+                    data={data}
+                    query={scope}
+                    selected={selection}
+                    refresh={refresh}
+                  />
+                )}
+                {detail && (
+                  <Modal
+                    title={
+                      detail.id
+                        ? t("任务详情", "Task details")
+                        : t("新增任务", "New task")
+                    }
+                    close={closeDetail}
+                    fallback={() =>
+                      calendar
+                        ? document.querySelector(
+                            ".day[aria-pressed=true], #day-undated[aria-pressed=true]",
+                          )
+                        : document.querySelector("input[type=search]")
+                    }
+                  >
+                    <Editor
+                      snapshot={data}
+                      task={detail.task}
+                      defaultList={list}
+                      planned={detail.planned}
+                      due={detail.due}
+                      close={closeDetail}
+                      refresh={refresh}
+                      saved={() => {
+                        closeDetail();
+                        saved();
+                      }}
+                    />
+                  </Modal>
+                )}
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+      {message && (
+        <div className="toast" role="status">
+          <Check size={16} />
+          {message}
+        </div>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

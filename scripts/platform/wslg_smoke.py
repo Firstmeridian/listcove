@@ -15,6 +15,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary",type=Path,required=True)
     parser.add_argument("--receipt",type=Path,required=True)
+    parser.add_argument("--observe-host",action="store_true",help="Allow the CI parent to observe the Windows projection")
     args=parser.parse_args()
     if (platform.system()!="Linux" or "microsoft" not in platform.release().lower()
             or not Path("/mnt/wslg/versions.txt").is_file() or not os.environ.get("DISPLAY")):
@@ -46,8 +47,19 @@ def main():
                     while time.monotonic()<deadline and app.poll() is None:
                         result=subprocess.run([xdotool,"search","--onlyvisible","--pid",str(app.pid)],
                                               capture_output=True,text=True)
-                        if result.returncode==0 and result.stdout.strip():
-                            receipt.update(pid=app.pid,visible_windows=result.stdout.split(),result="passed")
+                        windows = {}
+                        for handle in result.stdout.split():
+                            geometry=subprocess.run([xdotool,"getwindowgeometry","--shell",handle],
+                                                    capture_output=True,text=True)
+                            values=dict(line.split("=",1) for line in geometry.stdout.splitlines() if "=" in line)
+                            if geometry.returncode or int(values.get("WIDTH",0))<300 or int(values.get("HEIGHT",0))<300:
+                                continue
+                            title=subprocess.run([xdotool,"getwindowname",handle],capture_output=True,text=True).stdout.strip()
+                            windows[handle]={"title":title,"width":int(values["WIDTH"]),"height":int(values["HEIGHT"])}
+                        if windows:
+                            receipt.update(pid=app.pid,visible_windows=list(windows),geometry=windows,result="passed")
+                            if args.observe_host:
+                                time.sleep(3)
                             break
                         time.sleep(.3)
                     else:

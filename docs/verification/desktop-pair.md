@@ -12,6 +12,19 @@
 
 本机首轮直接使用邀请里的自动选址，连接超时。macOS 路由查询显示该地址位于 `ppp0`。复验使用设备页显示的实际端口和同机 `127.0.0.1` 手工端点。两台物理设备之间的局域网寻址、系统网络权限与真实重连仍需在对应设备上核验。
 
+## 首次配对地址重试
+
+2026-12-06 修复首次配对遗漏 mDNS 备选地址后，使用同一新构建分别验证了两种入口。设备页生成邀请、核对证书指纹、确认加入、分开离线编辑并重连的步骤同上。每次实测均创建全新工作区和设备身份。[BUG-0004](../bugs.md#bug-0004)
+
+| 设备页端点选项 | 邀请内地址 | 成功配对后 B 保存的认证端点 | 重连结果 |
+| --- | --- | --- | --- |
+| 留空，使用实际 mDNS | `VPN 接口，端口 56481` | `mDNS 发现的局域网接口，端口 56481` | 两个窗口 22:24:58 均显示“双方已确认”。重开的两个工作区均只有任务 `fd906f67-132b-4db4-bcc8-45707866e0d4`，标题和备注保留两次离线编辑，任务版本与两个 heads 逐项一致。 |
+| 指定同机回环 | `VPN 接口，端口 56707` | `127.0.0.1:56707` | 两个窗口 22:31:51 均显示“双方已确认”。两边均保留同一任务 `635f723f-97fc-41a6-8022-1caa5d8aae5e`、相同版本和 heads。 |
+
+两轮使用的 example SHA-256 均为 `7f5ca7ef6c00f7abe080ec7f2d91035f917af6ae6ebacf4a8cb2e193d81d43af`。直接通过产品设备页通信的两端均在本机运行，物理跨机结果仍单独记录。
+
+LAN 默认测试 9/9 通过。三条新测试覆盖手工端点只尝试一次、只检索邀请设备的地址、重复地址及数量上限、证书不符时无法注册，以及收到应用层拒绝时不联系后续地址。另单独运行默认跳过的两项，mDNS 真实发现两个设备 ID 和监听端口，双方信任名单仍为空。25、100、250 项变化时每次同步仅发送一个快照，对端回传数为 0；随后的无变化同步均没有发送快照。[协议回归](../../crates/lan/src/protocol.rs) · [发现与传输用例](../../crates/lan/tests/workspaces.rs)
+
 ## 复验
 
 在仓库根执行。脚本逐个核对 WindowServer PID 和页面结果，按顺序关闭宿主以隔离两端编辑。临时工作区、测试邀请和工作副本随用例结束回收。机器有已准备的 Cargo 缓存时可沿用项目工作流的离线环境变量。
@@ -23,6 +36,9 @@ cargo build --locked -p listcove --features custom-protocol --example desktop_pa
 cargo build --locked -p listcove-host --example form_driver
 mkdir -p .verify
 python3 src-tauri/examples/desktop_pair.py --receipt .verify/desktop-pair.json
+python3 src-tauri/examples/desktop_pair.py --automatic-routes --receipt .verify/desktop-pair-automatic.json
+cargo test --locked -p listcove-lan
+cargo test --locked -p listcove-lan --test workspaces -- --ignored --nocapture --test-threads=1
 ```
 
-本次专用宿主可执行文件 SHA-256 为 `c207a14ae7ff48f077ef3ec6ddb0aa138c841f4241203c8608aa79fd3430011f`。本轮发现并复验了任务保存后立即重开的问题。[BUG-0003](../bugs.md#bug-0003)
+首轮验证 BUG-0003 时的专用宿主可执行文件 SHA-256 为 `c207a14ae7ff48f077ef3ec6ddb0aa138c841f4241203c8608aa79fd3430011f`。该轮发现并复验了任务保存后立即重开的问题。[BUG-0003](../bugs.md#bug-0003)

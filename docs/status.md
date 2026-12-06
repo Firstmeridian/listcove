@@ -8,17 +8,17 @@
 | [T-002](implementation/01-implementation-guide.md#t-002) | M1 · 保存任务、清单和标签，支持重启读取 | done | 工作区连接实测 bundled SQLite 3.54.1；重启、事务回滚、单写宿主、批量幂等及并发分支通过。 | [核心](verification/core.md) |
 | [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | done | 真实 WKWebView 与 stdio 双向写入并重启读回；草稿回滚、权限、幂等、五种范围及 JSON 往返通过，新安装恢复历史与关系。 | [原生双向](verification/native.md)、[界面](verification/ui.md)、[安装恢复](verification/macos-install.md) |
 | [T-004](implementation/01-implementation-guide.md#t-004) | M2 · 验证离线合并、字段恢复和共享排序 | done | 不同到达顺序及重放收敛。恢复标题保留较新的备注与标签，共享重排保持任务版本和时间。 | [核心](verification/core.md)、[历史界面](verification/ui.md) |
-| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | blocked | 同机实测真实 mDNS、TLS、确认中断、掉线重连和两份 SQLite 收敛。尚需两台实际设备在同一局域网配对并复核离线互改。 | [协议回执及两机操作](../crates/lan/README.md) |
-| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期与焦点、取消分类草稿、窄窗、双语、中文输入法组合及点击排序通过。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md) |
+| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | blocked | 同机两窗口自动切换到经验证的局域网地址，完成离线互改及重连，双方显示确认且 heads 一致。尚需两台实际设备在同一局域网配对并复核离线互改。 | [双窗口](verification/desktop-pair.md)、[协议回执及两机操作](../crates/lan/README.md) |
+| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期、分类草稿、窄窗、双语和中文输入法通过。已修复立即重开详情显示旧备注，16 项界面回归通过。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md) |
 | [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | in-progress | 提醒失效及恢复、去重、错误显示、统计和 AI 授权通过。macOS 实际许可为未决定，待用户授权后核对横幅与运行期行为。其他系统随安装包验收。 | [宿主](verification/host.md)、[设置](verification/ui.md)、[macOS 系统结果](verification/macos-install.md) |
 | [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | done | 两端同一重复实例独立生成和修改后唯一且保留双方编辑；步骤归属与真实附件在全新安装恢复，内容摘要一致。 | [重复与格式](verification/core.md)、[附件及新安装](verification/macos-install.md) |
-| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | in-progress | macOS 正式 DMG 构建、签名、安装、升级及全新恢复通过。Windows 和普通 Linux CI 已启动；WSLg 需在 Windows 设备上单列验证。 | [macOS 安装](verification/macos-install.md)、[三平台 CI](https://github.com/Firstmeridian/listcove/actions/runs/47658813070)、[LC 索引](verification/coverage.md) |
+| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | in-progress | macOS 正式 DMG 构建、签名、安装、升级及全新恢复通过。首轮普通 Linux DEB 安装、升级、恢复和真实通知通过；Windows NSIS 安装及升级通过，通知投递失败，已单独取证复验；WSLg 正在探测。 | [macOS 安装](verification/macos-install.md)、[三平台 CI](https://github.com/Firstmeridian/listcove/actions/runs/47658813070)、[LC 索引](verification/coverage.md) |
 
 ## 当前交接
 
 - **基线**　初始 `main@146de0e` 只有规格与实施参考。交付分支为 `codex/listcove-desktop`，已推送至 Firstmeridian/listcove。首次完整候选基于干净的 `b3537dc`。
-- **本轮结果**　本机 Rust 全项 26/26、浏览器 14/14、真实原生表单与 stdio 往返、macOS 安装升级和全新恢复通过。用户可安装的 DMG 在 `artifacts/packages/candidate/`。
-- **下一动作**　继续跟进远端各平台安装结果；两台实机互连、Windows 的 WSLg 窗口和 macOS 原生通知许可分别取证。
+- **本轮结果**　本机 Rust 全项 29/29、修复后的浏览器 16/16、双原生窗口配对及同步、真实原生表单与 stdio 往返、macOS 安装升级和全新恢复通过。用户可安装的 DMG 在 `artifacts/local/e824747/packages/candidate/`。
+- **下一动作**　跟进[第二轮三平台 CI](https://github.com/Firstmeridian/listcove/actions/runs/47660395915) 的 Windows 通知诊断和 WSLg 环境；两台实机互连与 macOS 原生通知许可单列。
 
 ## 当前待明确项
 

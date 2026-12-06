@@ -72,3 +72,35 @@ jobs:
             artifacts/install.json
           if-no-files-found: warn
           retention-days: 14
+
+  wslg:
+    name: Inventory existing WSLg and test available display
+    runs-on: windows-2022
+    needs: package
+    if: ${{ !cancelled() }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect registered WSL distributions and inherited WSLg display
+        id: probe
+        run: python scripts/platform/wslg_runner.py --receipt artifacts/wslg.json
+      - name: Download the Ubuntu package from this workflow run
+        if: steps.probe.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ListCove-ubuntu-24.04-${{ github.sha }}
+          path: artifacts/ubuntu
+      - name: Install the candidate and verify the window on WSLg
+        if: steps.probe.outputs.available == 'true'
+        run: python scripts/platform/wslg_runner.py --receipt artifacts/wslg.json --packages artifacts/ubuntu/packages/candidate
+      - name: Preserve WSLg availability or window evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ListCove-WSLg-${{ github.sha }}
+          path: artifacts/wslg*.json
+          if-no-files-found: error
+          retention-days: 14

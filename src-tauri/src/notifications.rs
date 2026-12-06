@@ -1,5 +1,25 @@
 use anyhow::Result;
 
+#[cfg(windows)]
+fn windows_permission() -> Result<&'static str> {
+    use anyhow::Context;
+    use windows::{
+        UI::Notifications::{NotificationSetting, ToastNotificationManager},
+        core::HSTRING,
+    };
+    let notifier =
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from("org.listcove.desktop"))
+            .context("CreateToastNotifierWithId(org.listcove.desktop)")?;
+    Ok(match notifier.Setting().context("ToastNotifier.Setting")? {
+        NotificationSetting::Enabled => "authorized",
+        NotificationSetting::DisabledForApplication => "disabled-by-application",
+        NotificationSetting::DisabledForUser => "disabled-by-user",
+        NotificationSetting::DisabledByGroupPolicy => "disabled-by-policy",
+        NotificationSetting::DisabledByManifest => "disabled-by-manifest",
+        setting => anyhow::bail!("unknown Windows notification setting {}", setting.0),
+    })
+}
+
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn lc_notification_setup();
@@ -39,22 +59,7 @@ pub fn permission() -> &'static str {
     }
     #[cfg(windows)]
     {
-        use windows::{
-            UI::Notifications::{NotificationSetting, ToastNotificationManager},
-            core::HSTRING,
-        };
-        let setting = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
-            "org.listcove.desktop",
-        ))
-        .and_then(|notifier| notifier.Setting());
-        match setting {
-            Ok(NotificationSetting::Enabled) => "authorized",
-            Ok(NotificationSetting::DisabledForApplication) => "disabled-by-application",
-            Ok(NotificationSetting::DisabledForUser) => "disabled-by-user",
-            Ok(NotificationSetting::DisabledByGroupPolicy) => "disabled-by-policy",
-            Ok(NotificationSetting::DisabledByManifest) => "disabled-by-manifest",
-            _ => "unavailable",
-        }
+        windows_permission().unwrap_or("unavailable")
     }
 }
 pub fn authorize() -> Result<()> {
@@ -101,10 +106,13 @@ pub fn deliver(titles: &[String]) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     {
         #[cfg(windows)]
-        anyhow::ensure!(
-            permission() == "authorized",
-            "Windows notifications are disabled or unavailable"
-        );
+        {
+            let permission = windows_permission()?;
+            anyhow::ensure!(
+                permission == "authorized",
+                "Windows notification setting: {permission}"
+            );
+        }
         let mut notice = notify_rust::Notification::new();
         notice.summary("ListCove").body(&body);
         #[cfg(windows)]

@@ -254,6 +254,7 @@ export function Editor({
           placeholder={t("添加待办…", "Add a task…")}
           onFocus={show}
           data-initial-focus={!quick || undefined}
+          autoFocus={!quick}
           required
           maxLength={4096}
           onKeyDown={(e) => {

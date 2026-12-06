@@ -535,3 +535,105 @@ test("五种导出范围从设置保存到真实 JSON 文件", async ({ app }) =
     expect(doc.scope.scope).toBe(mode);
   }
 });
+
+test("打开详情时以单任务最新值初始化编辑草稿", async ({ app }) => {
+  const { page, call } = app;
+  const {
+    tasks: [task],
+  } = await call("create_tasks", {
+    tasks: [{ title: "Details consistency" }],
+  });
+  await jump(page, "all");
+  const row = page.locator(".task-content").filter({ hasText: task.title });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(row).toBeVisible();
+  // Model the measured interval between a commit and the next list projection.
+  await call("update_task", {
+    id: task.id,
+    notes: "Committed after the list query",
+  });
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("备注")).toHaveValue(
+    "Committed after the list query",
+  );
+  await dialog.getByLabel("任务标题").fill("Edited from the current version");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const reopened = await call("get_task", { id: task.id });
+  expect(reopened.notes).toBe("Committed after the list query");
+  expect(reopened.title).toBe("Edited from the current version");
+});
+
+test("详情加载可关闭、旧读取隔离、失败可重试且刷新保留输入草稿", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const {
+    tasks: [first, second],
+  } = await call("create_tasks", {
+    tasks: [{ title: "First detail" }, { title: "Second detail" }],
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const row = (title) =>
+    page.locator(".task-content").filter({ hasText: title });
+  await expect(row(first.title)).toBeVisible();
+  await page.evaluate((id) => {
+    const native = window.__TAURI_INTERNALS__.invoke;
+    window.readDetailCount = 0;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "dispatch" && args.op === "get_task") {
+        window.readDetailCount++;
+        if (args.input.id === id) {
+          const result = await native(cmd, args);
+          await new Promise((resolve) => {
+            window.releaseFirstRead = resolve;
+          });
+          return result;
+        }
+        if (window.failNextDetail) {
+          window.failNextDetail = false;
+          throw Error("Cannot read this task yet");
+        }
+      }
+      return native(cmd, args);
+    };
+  }, first.id);
+  await row(first.title).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status")).toContainText("正在读取任务");
+  await expect(dialog.getByLabel("任务标题")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => !!window.releaseFirstRead))
+    .toBe(true);
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.evaluate(() => {
+    window.failNextDetail = true;
+  });
+  await row(second.title).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Cannot read this task yet",
+  );
+  await dialog.getByRole("button", { name: "重新读取" }).click();
+  await expect(dialog.getByLabel("任务标题")).toHaveValue(second.title);
+  await expect(dialog.getByLabel("任务标题")).toBeFocused();
+  await page.evaluate(() => window.releaseFirstRead());
+  await dialog.getByLabel("备注").fill("Uncommitted input");
+  const before = await page.evaluate(() => window.readDetailCount);
+  await call("update_task", {
+    id: second.id,
+    title: "Updated by another client",
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect
+    .poll(() => page.evaluate(() => window.readDetailCount))
+    .toBeGreaterThan(before);
+  await expect(dialog.getByLabel("任务标题")).toHaveValue(second.title);
+  await expect(dialog.getByLabel("备注")).toHaveValue("Uncommitted input");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByLabel("备注")).toHaveValue("Uncommitted input");
+  expect((await call("get_task", { id: second.id })).title).toBe(
+    "Updated by another client",
+  );
+});

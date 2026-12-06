@@ -103,7 +103,14 @@ function App() {
     </Preferences.Provider>
   );
 }
-type Draft = { id?: string; task?: Task; planned?: string; due?: string };
+type Draft = {
+  id?: string;
+  task?: Task;
+  planned?: string;
+  due?: string;
+  readError?: string;
+  attempt?: number;
+};
 function Workspace({
   prefs,
   setPrefs,
@@ -270,6 +277,7 @@ function Workspace({
     setPage(next);
     localWrite("page", next);
     setDrawer(false);
+    setDetail(null);
     setError("");
   }
   const saved = () => {
@@ -331,19 +339,22 @@ function Workspace({
       .then((row) => {
         if (active)
           setDetail((d) =>
-            d?.id === id && d.task?.version !== row.version
-              ? { ...d, task: row }
+            d?.id === id && (d.task?.version !== row.version || d.readError)
+              ? { ...d, task: row, readError: undefined }
               : d,
           );
       })
       .catch((e) => {
-        if (active) setError(errorMessage(e));
+        if (active)
+          setDetail((d) =>
+            d?.id === id ? { ...d, readError: errorMessage(e) } : d,
+          );
       });
     return () => {
       active = false;
     };
-  }, [detail?.id, revision]);
-  const openTask = (task: Task) => setDetail({ id: task.id, task });
+  }, [detail?.id, detail?.attempt, revision]);
+  const openTask = (task: Task) => setDetail({ id: task.id });
   const lists = available(data?.lists || []),
     groups = available(data?.groups || []),
     byGroup = new Map<string, typeof lists>();
@@ -582,19 +593,44 @@ function Workspace({
                         : document.querySelector("input[type=search]")
                     }
                   >
-                    <Editor
-                      snapshot={data}
-                      task={detail.task}
-                      defaultList={list}
-                      planned={detail.planned}
-                      due={detail.due}
-                      close={closeDetail}
-                      refresh={refresh}
-                      saved={() => {
-                        closeDetail();
-                        saved();
-                      }}
-                    />
+                    {detail.readError && (
+                      <div className="error" role="alert">
+                        {detail.readError}{" "}
+                        <button
+                          onClick={() =>
+                            setDetail(
+                              (d) =>
+                                d && {
+                                  ...d,
+                                  readError: undefined,
+                                  attempt: (d.attempt || 0) + 1,
+                                },
+                            )
+                          }
+                        >
+                          {t("重新读取", "Retry loading")}
+                        </button>
+                      </div>
+                    )}
+                    {detail.id && !detail.task && !detail.readError && (
+                      <p role="status">{t("正在读取任务…", "Loading task…")}</p>
+                    )}
+                    {(!detail.id || detail.task) && (
+                      <Editor
+                        key={detail.id}
+                        snapshot={data}
+                        task={detail.task}
+                        defaultList={list}
+                        planned={detail.planned}
+                        due={detail.due}
+                        close={closeDetail}
+                        refresh={refresh}
+                        saved={() => {
+                          closeDetail();
+                          saved();
+                        }}
+                      />
+                    )}
                   </Modal>
                 )}
               </>

@@ -14,7 +14,7 @@
 
 ## 真实工作区表单结果
 
-从仓库根编译锁定的 `form_driver` 后，整套浏览器验收通过 **13/13**，用时 14.3 秒。其中十例使用真实 Automerge/SQLite 工作区，另外三例检查布局、调用次数与 Chromium 输入法组合。对应的 `package-lock.json` SHA-256 为 `0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f`。[表单用例](../../tests/ui/forms.spec.mjs)
+从仓库根编译锁定的 `form_driver` 后，整套浏览器验收通过 **13/13**，用时 14.3 秒。其中十例使用真实 Automerge/SQLite 工作区，另外三例检查布局、调用次数与 Chromium 输入法组合。随后在最终构建上执行含新提醒用例的整套验收，**14/14** 通过，实测 35.7 秒。对应的 `package-lock.json` SHA-256 为 `0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f`。[表单用例](../../tests/ui/forms.spec.mjs)
 
 | 范围 | 实际经过的入口与结果 |
 | --- | --- |

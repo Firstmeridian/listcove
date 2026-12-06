@@ -87,9 +87,9 @@ def read_closed(driver, workspace):
             "revision":meta["revision"]}
 
 
-def run():
+def run(automatic_routes):
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-    receipt = {"platform":platform.platform(), "sessions":[]}
+    receipt = {"platform":platform.platform(), "automatic_routes":automatic_routes, "sessions":[]}
     with tempfile.TemporaryDirectory(prefix="listcove-desktop-pair-") as folder:
         tmp = Path(folder)
         (tmp/"pair-test").touch()
@@ -109,7 +109,7 @@ def run():
             return host(binary,tmp/name,probe,receipt["sessions"])
 
         def local_endpoint(device):
-            return "127.0.0.1:" + device["endpoint"].rsplit(":", 1)[1]
+            return None if automatic_routes else "127.0.0.1:" + device["endpoint"].rsplit(":", 1)[1]
 
         with open_host("A") as a, open_host("B") as b:
             a("create",title=BASE)
@@ -123,6 +123,9 @@ def run():
             receipt["paired"] = [a("peerStatus", expected="synced", id=second["id"]),b("peerStatus", expected="synced", id=first["id"])]
             assert b("read",title=BASE)=={"title":BASE,"notes":"","count":1}
 
+        trust = json.loads((tmp/"B"/"device"/"peers.json").read_text())
+        receipt["invitation_route"] = first["endpoint"]
+        receipt["authenticated_route"] = trust["peers"][first["id"]]["endpoint"]
         # A and B never overlap during the two edits. Each restarts from its own workspace.
         with open_host("A") as a:
             a("edit",title=BASE,notes="",fieldName="title",value=RENAMED)
@@ -161,10 +164,12 @@ def run():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt",type=Path)
+    parser.add_argument("--automatic-routes",action="store_true",
+                        help="Use the ticket and live mDNS routes. Leave the manual endpoint field blank.")
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("WindowServer observation requires macOS")
-    result = json.dumps(run(),ensure_ascii=False,indent=2)+"\n"
+    result = json.dumps(run(args.automatic_routes),ensure_ascii=False,indent=2)+"\n"
     if args.receipt:
         args.receipt.write_text(result)
     print(result,end="")

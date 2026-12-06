@@ -134,7 +134,7 @@
       return result;
     },
     async reconnect({ id, endpoint }) {
-      field(await manual(), endpoint);
+      if (endpoint) field(await manual(), endpoint);
       const row = await wait(() => peer(id), "direct peer");
       row.querySelector("button").click();
       await wait(

@@ -95,6 +95,47 @@ fn connect(inner: &Inner, endpoint: SocketAddr, cert: &str, mutual: bool) -> Res
 }
 
 impl Inner {
+    fn discovered_routes(&self, id: &str, tried: SocketAddr) -> Vec<SocketAddr> {
+        let table = self.discovered.lock().unwrap();
+        let mut routes = Vec::new();
+        if let Some(hints) = table.get(id) {
+            for &hint in hints {
+                if hint != tried && !routes.contains(&hint) {
+                    routes.push(hint);
+                    if routes.len() == crate::discovery::MAX_ADDRESSES_PER_DEVICE {
+                        break;
+                    }
+                }
+            }
+        }
+        routes
+    }
+
+    fn connect_peer(
+        &self,
+        id: &str,
+        cert: &str,
+        primary: SocketAddr,
+        manual: Option<SocketAddr>,
+        mutual: bool,
+    ) -> Result<(SocketAddr, Client)> {
+        let first = manual.unwrap_or(primary);
+        let mut failure = match connect(self, first, cert, mutual) {
+            Ok(tls) => return Ok((first, tls)),
+            Err(e) if manual.is_some() => return Err(e),
+            Err(e) => e,
+        };
+        // Discovery can finish during a failed handshake. It supplies addresses
+        // only. No registration, claim or exchange is sent until TLS pins cert.
+        for address in self.discovered_routes(id, first) {
+            match connect(self, address, cert, mutual) {
+                Ok(tls) => return Ok((address, tls)),
+                Err(e) => failure = e,
+            }
+        }
+        Err(failure)
+    }
+
     pub fn incoming(&self, mut socket: TcpStream) -> Result<()> {
         use std::io::Read;
         let _transport = self.track("", &socket)?;
@@ -285,13 +326,13 @@ impl Inner {
             "invalid invitation"
         );
         let id = device_id(&ticket.cert)?;
-        let endpoint = endpoint.unwrap_or(ticket.endpoint);
-        {
+        let endpoint = {
             // One-way authenticated TLS accepts only registration of a prospective
             // public certificate. It never exposes a snapshot or trust grant.
-            let mut c = connect(self, endpoint, &ticket.cert, false)?;
+            let (address, mut registration) =
+                self.connect_peer(&id, &ticket.cert, ticket.endpoint, endpoint, false)?;
             wire::send(
-                &mut c,
+                &mut registration,
                 &self.hello(
                     &ticket.workspace,
                     Action::Register {
@@ -302,10 +343,11 @@ impl Inner {
                 ),
             )?;
             ensure!(
-                matches!(read_reply(&mut c)?, Reply::Registered),
+                matches!(read_reply(&mut registration)?, Reply::Registered),
                 "registration refused"
             );
-        }
+            address
+        };
         let mut c = connect(self, endpoint, &ticket.cert, true)?;
         let _conn = self.track(&id, &c.sock)?;
         wire::send(
@@ -365,35 +407,9 @@ impl Inner {
     pub fn exchange(&self, id: &str, endpoint_override: Option<SocketAddr>) -> Result<()> {
         let workspace = self.replica.workspace_id()?;
         let peer = self.state.lock().unwrap().trusted(&workspace, id)?.clone();
-        // mDNS addresses are hints. Always keep the previously authenticated
-        // endpoint available when multicast is blocked or a stale service is seen.
-        let mut routes = Vec::new();
-        if let Some(endpoint) = endpoint_override {
-            routes.push(endpoint);
-        } else {
-            routes.push(peer.endpoint);
-            if let Some(addrs) = self.discovered.lock().unwrap().get(id) {
-                routes.extend(addrs.iter().filter(|addr| **addr != peer.endpoint).copied());
-            }
-        }
-        let mut failure = None;
-        for endpoint in routes {
-            match self.exchange_at(id, &workspace, &peer, endpoint) {
-                Ok(()) => return Ok(()),
-                Err(e) => failure = Some(e),
-            }
-        }
-        Err(failure.context("peer has no usable endpoints")?)
-    }
-
-    fn exchange_at(
-        &self,
-        id: &str,
-        workspace: &str,
-        peer: &Peer,
-        endpoint: SocketAddr,
-    ) -> Result<()> {
-        let mut c = connect(self, endpoint, &peer.cert, true)?;
+        let (endpoint, mut c) =
+            self.connect_peer(id, &peer.cert, peer.endpoint, endpoint_override, true)?;
+        let workspace = workspace.as_str();
         let _conn = self.track(id, &c.sock)?;
         let ours = self.with_trust(workspace, id, || self.committed_heads())?;
         wire::send(
@@ -482,6 +498,156 @@ mod tests {
         fn join(&self, _: &str, _: &[u8]) -> Result<()> {
             bail!("unexpected join")
         }
+    }
+
+    fn device(temp: &TempDir, name: &str) -> Result<Lan> {
+        let lan = Lan::start(
+            &temp.path().join(name),
+            "127.0.0.1:0".parse()?,
+            Arc::new(Frozen {
+                commits: AtomicUsize::new(0),
+            }),
+        )?;
+        lan.command("sync_auto", json!({"enabled":false}))?;
+        Ok(lan)
+    }
+
+    fn invitation(lan: &Lan) -> Result<Ticket> {
+        let (value, _) = lan.inner.invite()?;
+        Ok(serde_json::from_slice(&decode(
+            value.strip_prefix("listcove:1:").unwrap(),
+        )?)?)
+    }
+
+    fn invitation_text(ticket: &Ticket) -> Result<String> {
+        Ok(format!(
+            "listcove:1:{}",
+            encode(&serde_json::to_vec(ticket)?)
+        ))
+    }
+
+    #[test]
+    fn first_pair_uses_only_matching_discovery_after_tls_failure() -> Result<()> {
+        let temp = TempDir::new()?;
+        let a = device(&temp, "a")?;
+        let b = device(&temp, "b")?;
+        let other = device(&temp, "other")?;
+        let mut ticket = invitation(&a)?;
+        ticket.endpoint = other.inner.endpoint;
+        let text = invitation_text(&ticket)?;
+        let map = &b.inner.discovered;
+        map.lock()
+            .unwrap()
+            .insert(other.inner.id.clone(), vec![a.inner.endpoint]);
+        assert!(b.inner.join(&text, None).is_err());
+        assert!(
+            a.inner
+                .state
+                .lock()
+                .unwrap()
+                .offer
+                .as_ref()
+                .unwrap()
+                .candidate
+                .is_none()
+        );
+
+        map.lock().unwrap().insert(
+            a.inner.id.clone(),
+            vec![other.inner.endpoint, a.inner.endpoint, a.inner.endpoint],
+        );
+        assert!(b.inner.join(&text, Some(other.inner.endpoint)).is_err());
+        assert!(
+            a.inner
+                .state
+                .lock()
+                .unwrap()
+                .offer
+                .as_ref()
+                .unwrap()
+                .candidate
+                .is_none()
+        );
+
+        let before = other.inner.counter.load(Ordering::SeqCst);
+        assert_eq!(b.inner.join(&text, None)?, ("pending", a.inner.id.clone()));
+        assert_eq!(other.inner.counter.load(Ordering::SeqCst), before + 1);
+        let pending = a.command("sync_status", json!({}))?["pending"][0].clone();
+        assert_eq!(pending["id"], b.inner.id);
+        a.command("sync_confirm", pending)?;
+        assert_eq!(b.inner.join(&text, None)?, ("paired", a.inner.id.clone()));
+        let peer = b.command("sync_status", json!({}))?["peers"][0].clone();
+        assert_eq!(peer["endpoint"], a.inner.endpoint.to_string());
+        assert_eq!(peer["state"], "synced");
+        Ok(())
+    }
+
+    #[test]
+    fn wrong_certificate_cannot_claim_an_offer_and_authenticated_rejection_stops_retry()
+    -> Result<()> {
+        let temp = TempDir::new()?;
+        let a = device(&temp, "a")?;
+        let b = device(&temp, "b")?;
+        let other = device(&temp, "other")?;
+        let mut mismatch = invitation(&other)?;
+        mismatch.cert = a.inner.identity.cert.clone();
+        assert!(
+            b.inner
+                .join(&invitation_text(&mismatch)?, Some(other.inner.endpoint))
+                .is_err()
+        );
+        // This endpoint has the matching active session and secret, but a different
+        // certificate. Its application never registers B.
+        assert!(
+            other
+                .inner
+                .state
+                .lock()
+                .unwrap()
+                .offer
+                .as_ref()
+                .unwrap()
+                .candidate
+                .is_none()
+        );
+
+        let expired = invitation(&a)?;
+        let _new_offer = invitation(&a)?;
+        b.inner
+            .discovered
+            .lock()
+            .unwrap()
+            .insert(a.inner.id.clone(), vec![other.inner.endpoint]);
+        let before = other.inner.counter.load(Ordering::SeqCst);
+        let error = b.inner.join(&invitation_text(&expired)?, None).unwrap_err();
+        assert!(error.to_string().contains("request not accepted"));
+        assert_eq!(other.inner.counter.load(Ordering::SeqCst), before);
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_retry_addresses_are_distinct_and_bounded() -> Result<()> {
+        let temp = TempDir::new()?;
+        let host = device(&temp, "client")?;
+        let addresses: Vec<_> = (1..=20)
+            .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
+            .collect();
+        let repeated = addresses.iter().flat_map(|addr| [*addr, *addr]).collect();
+        host.inner
+            .discovered
+            .lock()
+            .unwrap()
+            .insert("peer".into(), repeated);
+        assert_eq!(
+            host.inner.discovered_routes("peer", addresses[0]),
+            addresses[1..9]
+        );
+        assert!(
+            host.inner
+                .discovered_routes("other", addresses[0])
+                .is_empty()
+        );
+        Ok(())
     }
 
     #[test]

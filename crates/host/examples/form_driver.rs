@@ -26,7 +26,11 @@ fn main() -> Result<()> {
                 reminders::state(ws.connection(), &ws.workspace_id()?, "unavailable")
             }
             "test_enable_local_reminders" => {
-                reminders::set(ws.connection(), &ws.workspace_id()?, true).map(|_| json!({}))
+                let enabled = match input.get("enabled") {
+                    Some(value) => value.as_bool().context("enabled must be a boolean")?,
+                    None => true,
+                };
+                reminders::set(ws.connection(), &ws.workspace_id()?, enabled).map(|_| json!({}))
             }
             "test_delivery_receipt" => {
                 let count: i64 = ws.connection().query_row(

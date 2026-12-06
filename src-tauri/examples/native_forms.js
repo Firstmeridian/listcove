@@ -30,7 +30,12 @@
     (await wait(() => findTask("ListCove MCP to window"))).click();
     const detail = await wait(() => document.querySelector("#detail-title"));
     if (detail.value !== "ListCove MCP to window") throw Error("Wrong task in detail form");
-    await emit("qc-native-result", {passed:true, window_title:document.title, form_task_id:task.id,
+    const notes = detail.closest("form").querySelector("textarea").value;
+    if (notes !== "MCP read native task " + task.id) throw Error("Detail form does not contain MCP-written notes");
+    const updated = await invoke("dispatch", {op:"snapshot",input:{}});
+    const mcpRows = updated.tasks.filter(t => t.title === detail.value && t.notes === notes);
+    if (mcpRows.length !== 1) throw Error("Expected one MCP-created task");
+    await emit("qc-native-result", {passed:true, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {
     await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});

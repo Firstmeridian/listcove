@@ -35,7 +35,7 @@
 
 ## 开发命令与环境
 
-各命令从仓库根执行。项目固定 Node.js 24.23.0、npm 11.21.3、Rust 1.100.1。macOS 26.1 arm64、SDK 26.2 和 Apple CLT 版本见[环境回执](verification/environment.md)。初次构建需要从 npm 与 crates.io 获取依赖。本次构建使用 `export CARGO_HOME="$PWD/.cargo-cache"` 将下载缓存保存在可识别的工作目录中。
+各命令从仓库根执行。项目固定 Node.js 24.23.0、npm 11.21.3、Rust 1.100.1。macOS 26.1 arm64、SDK 26.2 和 Apple CLT 版本见[环境回执](verification/environment.md)。初次构建需要从 npm 与 crates.io 获取依赖。本机复验使用已填充的官方包缓存 `export CARGO_HOME="$PWD/.verify/resolver-cache"` 和 `export CARGO_NET_OFFLINE=true`。新检出可使用默认 Cargo 目录，先联网执行 `cargo fetch --locked`。
 
 | 入口 | 命令 | 验证状态 |
 | --- | --- | --- |
@@ -43,8 +43,13 @@
 | 类型、格式与静态构建 | `npm run check`、`npm run format:check`、`npm run build` | macOS 已通过，产物为 `dist/` |
 | 独立 Rust 检查 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan` | 实测结果随[当前任务表](status.md)记录 |
 | SQLite 运行时版本 | `cargo test --locked -p listcove-core actual_sqlite_version_reopen_and_atomic_receipts -- --nocapture` | 使用真实临时工作区连接，断言 3.54.1 |
-| 原生开发窗口 | `npm run tauri -- dev` | macOS 首验；WSLg 在 T-009 单独实测 |
+| 原生开发窗口 | `npm run tauri -- dev` | macOS 开发入口及握手见[窗口回执](verification/dev-window.md)。WSLg 另列。 |
+| 真实宿主的界面验收 | `cargo build --locked -p listcove-host --example form_driver` 后执行 `npm run test:ui` | 浏览器安装、输入法和五类导出见[界面回执](verification/ui.md) |
+| 核心与局域网全项 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture` | 包含性能、真实回环 TLS 和实际组播，需可用的 IPv4 网络接口 |
+| Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
 | 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
+
+安装升级和全新恢复使用 `python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json`。macOS 安装后可执行 `/Applications/ListCove.app/Contents/MacOS/listcove --notification-status` 查询系统当前许可；此命令只读，不触发授权弹窗。
 
 Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 WebKitGTK 4.1、GTK 等 Tauri 系统依赖；CI 中的完整安装命令随[平台工作流](../.github/workflows)维护。WSLg 使用发行版内的 Linux 二进制，在 Windows 用户会话已开启 WSLg 且 DISPLAY 可用时启动。对原生能力应分别记录安装包、窗口系统和实收结果。
 

@@ -19,7 +19,7 @@
 - **基线**　开发分支 `codex/listcove-desktop`，初始主分支 `146de0e`。分发包取自 `6d3e219767c67cf524907665da01825c0e62605b` 干净检出；旧版安装夹具固定在 `d341568`。[分发构建与 CI](https://github.com/Firstmeridian/listcove/actions/runs/47813753996)
 - **本轮结果**　T-001～T-009 均达到约定的退出条件。本机 Rust 31/31、界面 16/16 通过。三个正式安装包、校验和、发布说明与验收凭证位于 `artifacts/release/0.1.0/`。[平台验收](verification/platforms.md) · [适用需求与证据](verification/coverage.md)
 - **现场结果**　两台实机先验证了并发改标题的两个候选，再验证了并发改不同字段。Mac、Windows 在手动同步前都显示同一标题和备注，Mac 已提交的 heads 摘要与 Windows 确认值一致。两端均从 UI 回读，移除配对后数据保留。[双机回执](verification/physical-lan.md)
-- **分支交接**　实机验收阶段继续向 `codex/listcove-desktop` 提交并推送。原分支写入结束后，保留其本地及远端引用，在 `dev/desktop-implementation` 改写独有的中文提交说明，并逐项记录原提交、新提交与相同文件树。随后独立更新 CI 分支过滤，检查新分支普通推送的 CI，以新分支到 `main` 的 PR 供维护者审查。
+- **分支交接**　原分支 `codex/listcove-desktop` 保留在 `bc27d74`，其末轮 CI 四项均通过。审查分支 `dev/desktop-implementation` 保留 20 个原提交的顺序、作者与逐条文件树，英文历史末端为 `d4c163b`。最终 PR 从该分支指向 `main`。[逐条哈希映射与复验方法](verification/branch-history.md) · [原分支 CI](https://github.com/Firstmeridian/listcove/actions/runs/47877265191)
 
 ## 当前待明确项
 

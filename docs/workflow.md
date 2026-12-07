@@ -64,6 +64,13 @@ python3 scripts/platform/macos_reminders.py \
 
 macOS 已安装版执行 `open /Applications/ListCove.app`。WSLg 在 Ubuntu 发行版内执行 `/usr/bin/listcove`。如需复验 WSLg 窗口，在已安装 DEB 和 xdotool 的发行版运行 `python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg.json`。CI 使用 Windows Server 2025 的 WSL2 与真实 WSLg，另从 Windows 会话观察桌面投影。版本、PID、窗口尺寸和包摘要见[平台验收](verification/platforms.md)。
 
+12 月 8 日的双机实测从仓库专用的 Applications 副本启动。以下为可重复的新工作区入口。在同一终端保留 `pair_workspace`，离线重启时只重跑 `open` 一行即可回到同一份数据库。Windows 的对应启动方式见[双机操作](verification/device-handoff.md)，两端实际字段、历史与确认结果见[物理设备回执](verification/physical-lan.md)。
+
+```sh
+pair_workspace=$(mktemp -d -t listcove-pair)
+open -n -a "$PWD/artifacts/mac-reminders/Applications/ListCove.app" --env "LISTCOVE_WORKSPACE=$pair_workspace"
+```
+
 Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 WebKitGTK 4.1、GTK 等 Tauri 系统依赖；CI 中的完整安装命令随[平台工作流](../.github/workflows)维护。WSLg 使用发行版内的 Linux 二进制，在 Windows 用户会话已开启 WSLg 且 DISPLAY 可用时启动。对原生能力应分别记录安装包、窗口系统和实收结果。
 
 ## 仓库维护与发布

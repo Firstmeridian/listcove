@@ -23,7 +23,7 @@
 
 分发 DMG 本体**未签名**。对该文件执行 `codesign --display --verbose=2`，退出码 1，返回 `code object is not signed at all`。DMG 内的 ListCove.app 为 **ad hoc 签名**，严格深度验签退出码 0，CDHash 为 `a56e505f8070be14455f0ec0ce33e5bb37f19866`，无 Team ID。该 CI 打包流程未向 Apple 提交公证。完整命令、退出码和输出保存在 `artifacts/ci/47813753996/macos/distribution-signatures.json`。经浏览器下载的应用是否可直接打开取决于本机 Gatekeeper 设置。
 
-已安装的同一 CI 程序使用系统 API 读得通知权限 `not-determined`。专用副本及授权后的运行期验证命令见[macOS 提醒验收](mac-reminders.md)。
+2026-12-07 安装预检时，同一 CI 程序使用系统 API 读得通知权限 `not-determined`。12 月 8 日现场获准后，权限变为 `authorized`，四项运行期检查通过。[macOS 提醒实测与复验命令](mac-reminders.md)
 
 ## 复验同一分发文件
 

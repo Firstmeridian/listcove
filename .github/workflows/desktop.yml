@@ -3,7 +3,7 @@ name: Desktop package acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [codex/listcove-desktop]
+    branches: [dev/desktop-implementation]
 
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 # ListCove · 缺陷与修复记录
 
-更新于 2026-12-06
+更新于 2026-12-07
 
 ## 登记表
 
@@ -10,6 +10,35 @@
 | [BUG-0002](#bug-0002) | 小写 RFC 3339 时刻的提醒可保存但无法到期投递 | `verified` | T-007 |
 | [BUG-0003](#bug-0003) | 保存备注后马上重开详情可能显示旧值 | `verified` | T-003、T-005 |
 | [BUG-0004](#bug-0004) | 邀请优先选到 VPN 地址时，首次配对遗漏同设备的可用局域网地址 | `verified` | T-005 |
+| [BUG-0005](#bug-0005) | Windows 首次业务提醒前无法查询 WinRT 通知设置 | `verified` | T-007、T-009 |
+| [BUG-0006](#bug-0006) | 已初始化的空工作区可再次恢复并重新启用旧的本机授权 | `verified` | T-003、T-005、T-008 |
+| [BUG-0007](#bug-0007) | Windows 和 Ubuntu 的 0.1.0 安装包打开旧库后仍为存储版本 1 | `verified` | T-009 |
+
+### BUG-0007
+
+2026-12-06，`95505b2` 的三平台升级验证在 Windows 和 Ubuntu 检出旧核心被打入候选包。两个包管理器均成功安装 0.1.0，已安装应用也能读回原任务。独立只读连接随即执行 `PRAGMA user_version`，实际仍为 1，预期为 2。Linux 构建日志显示旧源码和候选源码共用了 `target/release/listcove`。WSLg 能显示该包的窗口，数据库迁移在独立作业中验证。[Windows 失败步骤](https://github.com/Firstmeridian/listcove/actions/runs/47665976275/job/146133905954) · [Ubuntu 失败步骤](https://github.com/Firstmeridian/listcove/actions/runs/47665976275/job/146133906110)
+
+2026-12-07，`6d3e219` 为旧版夹具和候选程序分配独立的 Cargo 中间目录和打包目录。每次构建先核对 Cargo 解析的源码和输出位置，再记录可执行文件摘要。已保留从安装后的程序创建任务、升级后读回，以及四次独立读取数据库版本的验收条件。[打包修复](../scripts/platform/build.py) · [实际安装验收](../scripts/platform/install_smoke.py)
+
+同日修复后，三个系统均验证旧版写入后为 1、候选首次启动前为 1、安装版 MCP 读回时为 2、全新恢复后为 2。Windows 与 Ubuntu 的同轮安装回执都通过了原失败断言。[分发构建](https://github.com/Firstmeridian/listcove/actions/runs/47813753996) · [安装与恢复回执](verification/platforms.md)
+
+### BUG-0006
+
+2026-12-06 在核对安装版恢复边界时发现。旧核心只检查原生文档含初始修改和收集箱，曾经加入或恢复的空库也满足条件。本机 MCP 授权、提醒和设备配对按工作区身份隔离，在同一数据目录重新采用一个旧身份可能让旧记录生效。
+
+存储版本 2 在 SQLite 事务内同时采用外部文档并消耗该目录首次初始化的资格。迁移版本 1 时检查原生创建者、既有本机授权、提醒和配对数据。保留当前工作区内容及所有旧记录。已经配对的同一工作区可以正常重连、合并并重复确认。[初始化与迁移](../crates/core/src/lib.rs) · [恢复及配对入口](../crates/core/src/transfer.rs)
+
+同日在 macOS arm64 用正式 Cargo.lock 验证。宿主测试经本机备份入口与 MCP 证实同身份恢复被拒，强制 SQL 提交失败后仍可正常重试，从空的 A 恢复空的 B 并重启后无法再切回 A，A 的凭据遭拒、A 的提醒设置保留且未在 B 启用。同身份配对重试两次后读到同一份最新任务。另覆盖旧库升级、外部工作区创建者、旧授权和配对文件，以及保留 TLS 身份的目录。执行 `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan`，28 项常规测试通过，三项显式基线或组播检查独立执行。[宿主回归](../crates/host/tests/contract.rs)
+
+在设置页选择当前库的备份并尝试恢复时，界面提示使用全新安装的空工作区。随后在新工作区从同一备份恢复成功。[界面验证](verification/ui.md)
+
+### BUG-0005
+
+2026-12-06 在 Windows Server 2022 安装 0.0.9 夹具后升级到 0.1.0。首次到期提醒没有本机投递记录。增加系统调用诊断后，第二次安装实测返回 `ToastNotifier.Setting: Element not found. (0x80070490)`。两轮均进入真实 NSIS 安装的应用进程，第二轮另行通过全新安装及备份恢复。[首次作业](https://github.com/Firstmeridian/listcove/actions/runs/47658813070/job/146111372241) · [诊断作业](https://github.com/Firstmeridian/listcove/actions/runs/47660395915/job/146116363789)
+
+Windows Community Toolkit 对未打包 Win32 应用在读取设置前做首次通知身份登记。ListCove 的旧顺序在业务通知首次发送前要求读取成功，因此遇到这个 HRESULT 后无法继续。补丁在用户启用或首次投递时按需静默登记、清理登记项，再读取真实设置。安装器登记应用显示名称，卸载时清理自己的值。读权限状态与业务通知回执分别核验。[Windows 适配器](../src-tauri/src/notifications.rs) · [上游 Setting 实现](https://github.com/CommunityToolkit/WindowsCommunityToolkit/blob/main/Microsoft.Toolkit.Uwp.Notifications/Toasts/Compat/ToastNotifierCompat.cs)
+
+同日使用 `94a7f25` 的正式 NSIS 候选复验通过。安装后的开始菜单快捷方式携带 `org.listcove.desktop`，注册显示名为 ListCove。桌面会话 2 的 WpnService 和 WpnUserService 都在运行。首次业务提醒前只读查询为 `not-registered`，投递后为 `authorized`，WinRT 设置为 Enabled。同一条任务仅有一笔投递回执，其唯一标题出现在 Windows toast 历史中，运行期提醒错误为空。候选 SHA-256 为 `f67e2d2ae1f61899da5c6f2083fda94cb91e1994f511ba781000811dbc937c4b`。[复验日志](https://github.com/Firstmeridian/listcove/actions/runs/47662263384/job/146122240972) · [安装包与回执](https://github.com/Firstmeridian/listcove/actions/runs/47662263384/artifacts/15994020128)
 
 ### BUG-0001
 

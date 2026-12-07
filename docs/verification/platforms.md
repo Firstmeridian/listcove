@@ -5,7 +5,7 @@
 | 目标与安装包 | 安装版的实际结果 |
 | --- | --- |
 | Windows x64 · `ListCove_0.1.0_x64-setup.exe` | Windows Server 2022 构建 20348 的交互桌面。NSIS 安装、升级、卸载再安装及全新恢复均通过。系统记录 `Win32 windows ['0x40214']`。首次提醒前许可为 `not-registered`，投递后为 `authorized`，WinRT 报告 Enabled，系统 toast 历史有该次唯一标题，投递一次。[Windows 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530539) |
-| macOS arm64 · `ListCove_0.1.0_aarch64.dmg` | 在 macOS-15.8.2-arm64-arm-64bit 的 WindowServer 中通过只读挂载、复制安装、升级与全新安装恢复。同一 DMG 另在 Apple M4、macOS 26.1 本机完成整套安装与恢复，观察到 `WindowServer pid 55447 window 1150 x 780`。DMG 映像本体未签名，内部应用使用 ad hoc 签名、无 Team ID，未经 Apple 公证。通知授权单独记录。[M4 安装](macos-install.md) · [通知预检](mac-reminders.md) · [macOS 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530838) |
+| macOS arm64 · `ListCove_0.1.0_aarch64.dmg` | 在 macOS-15.8.2-arm64-arm-64bit 的 WindowServer 中通过只读挂载、复制安装、升级与全新安装恢复。同一 DMG 另在 Apple M4、macOS 26.1 本机完成整套安装与恢复，观察到 `WindowServer pid 55447 window 1150 x 780`。DMG 映像本体未签名，内部应用使用 ad hoc 签名、无 Team ID，未经 Apple 公证。本机系统已允许通知。窗口可见及后台分别受理一次，退出期间两项均为零，重开后同轮补发，关闭本机提醒后保持零次。[M4 安装](macos-install.md) · [通知现场回执](mac-reminders.md) · [macOS 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530838) |
 | 普通 Linux amd64 · `ListCove_0.1.0_amd64.deb` | Ubuntu 24.04、glibc 2.39，使用 X11/Xvfb 和 D-Bus。dpkg 核实两个版本，安装、升级、卸载再安装及恢复全部通过。候选生成 `X11 windows ['2097155']`，dunst 通知历史出现本轮唯一任务标题，投递一次。[Ubuntu 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530467) |
 
 ## 升级和全新恢复

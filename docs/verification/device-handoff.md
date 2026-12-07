@@ -29,17 +29,6 @@ Start-Process -FilePath $listcoveExe
 2. 断开两机间的网络。在 Mac 修改并保存标题，在 Windows 修改并保存备注。各自退出应用，在原来的终端中只重新执行启动命令（Mac 的 `"$listcove_app"`，Windows 的 `Start-Process -FilePath $listcoveExe`），先确认各自的离线修改仍在。恢复网络，观察自动同步，再各点一次“立即同步”。
 3. 回传两机的系统和应用版本、各自看到的最终标题与备注、任务数、自动及手动同步结果、是否使用手动端点。预期两端各有一项任务，保留同一标题与备注，设备状态为“双方已确认”。移除测试配对后，两端已有数据应继续可读。
 
-## macOS 系统通知
+## 已完成的 macOS 系统通知验收
 
-可请 Codex 在本机启动验收并读取回执。也可在仓库根目录执行下列命令。脚本会打开已安装的 ListCove，单独创建并回收通知测试工作区。
-
-```sh
-python3 scripts/platform/macos_reminders.py \
-  --app artifacts/mac-reminders/Applications/ListCove.app \
-  --driver target/debug/examples/form_driver \
-  --receipt artifacts/mac-reminders/authorized.json --wait-for-permission 180
-```
-
-首次授权时，在 ListCove 侧栏点“设置”，勾选“启用此设备提醒”，再在 macOS 提示中点“允许”。此前若已拒绝，可在“系统设置 → 通知 → ListCove”打开“允许通知”。已有许可时，脚本直接继续。
-
-随后脚本自动核对前台、后台、退出后重新打开及关闭本机提醒四个场景。预期 `artifacts/mac-reminders/authorized.json` 记录 `passed-submission-checks`。请同时记下实际看到哪些横幅（“打开状态”“后台状态”及汇总的“错过 A / 错过 B”），未看到也照实记录。若由 Codex 在本机启动，只需告诉它横幅观察；自行运行则连同上述 JSON 一起回传。
+2026-12-08，交付版在 M4、macOS 26.1 上取得系统许可，四个运行期场景已通过。剩余实机验收集中在上面的两机局域网。若另有现场横幅观察，可按“打开状态”“后台状态”“错过 A / 错过 B”分别记录。[macOS 回执与复验命令](mac-reminders.md)

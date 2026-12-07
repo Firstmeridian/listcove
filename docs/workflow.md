@@ -49,7 +49,11 @@
 | Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
 | 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
 
+构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `d341568e4ee1dff15c1cd4537c5b523bbd1991ac`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
+
 安装升级和全新恢复使用 `python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json`。macOS 安装后可执行 `/Applications/ListCove.app/Contents/MacOS/listcove --notification-status` 查询系统当前许可；此命令只读，不触发授权弹窗。
+
+macOS 已安装版执行 `open /Applications/ListCove.app`。WSLg 在 Ubuntu 发行版内执行 `/usr/bin/listcove`。如需复验 WSLg 窗口，在已安装 DEB 和 xdotool 的发行版运行 `python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg.json`。CI 使用 Windows Server 2025 的 WSL2 与真实 WSLg，另从 Windows 会话观察桌面投影。版本、PID、窗口尺寸和包摘要见[平台验收](verification/platforms.md)。
 
 Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 WebKitGTK 4.1、GTK 等 Tauri 系统依赖；CI 中的完整安装命令随[平台工作流](../.github/workflows)维护。WSLg 使用发行版内的 Linux 二进制，在 Windows 用户会话已开启 WSLg 且 DISPLAY 可用时启动。对原生能力应分别记录安装包、窗口系统和实收结果。
 

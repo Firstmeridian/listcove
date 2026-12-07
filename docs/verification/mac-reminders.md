@@ -4,19 +4,21 @@
 
 ## 本机权限前置结果
 
-2026-12-06 在 macOS 26.1 arm64 从干净提交 `e824747ca058b573e56c80c1eab855e616111740` 的候选 DMG 安装到仓库专用目录。该目录与系统 Applications 分开。以下值来自通过签名校验的安装副本和该副本的 `--notification-status`。完整机器回执保存在 `artifacts/mac-reminders/preflight.json`。
+2026-12-07 在 M4、macOS 26.1 arm64，从第八轮 CI 的分发候选 DMG（提交 `6d3e219767c67cf524907665da01825c0e62605b`）安装到仓库专用 Applications。专用副本的可执行文件摘要与 CI 安装及本机升级、全新恢复时一致。安装程序的 `--notification-status` 只读查询结果保存在 `artifacts/mac-reminders/preflight.json`。[安装与映像验签回执](macos-install.md)
 
 | 项目 | 实测 |
 | --- | --- |
-| DMG | `artifacts/local/e824747/packages/candidate/ListCove_0.1.0_aarch64.dmg` |
-| DMG SHA-256 | `ffb095e041ccf56163d6415860b429ac13780e6e0faa971076b93ef8aaef5315` |
+| DMG | `artifacts/ci/47813753996/macos/ListCove_0.1.0_aarch64.dmg` |
+| DMG SHA-256 | `74e42394f71bdea5dd34bf28eb30a87ce95bfa14d45f66c71e0eff37ae087eab` |
 | 已安装应用 | `artifacts/mac-reminders/Applications/ListCove.app` |
-| 已安装可执行文件 SHA-256 | `8094c8d87e75526aec4b641374de0304a3157fb2afd89fd4cb6781c4f014063b` |
-| 签名 | 本地 ad hoc，CDHash `42bcf60c904b830dc7b5a80f2668c4697627304a`，无 Team ID，未公证 |
+| 已安装可执行文件 SHA-256 | `be1b9c32b4e99d6ae0103a51ad402d68de9740ad27c5f85ba1a2444df258b379` |
+| 映像与应用签名 | DMG 本体未签名。内部 App 为 ad hoc，CDHash `a56e505f8070be14455f0ec0ce33e5bb37f19866`，无 Team ID。此分发未公证 |
 | 系统返回 | `not-determined` |
 | 验收结果 | `awaiting-permission`，退出码 3，投递场景执行数 0 |
 
-另一次运行实际打开等待授权的原生窗口。WindowServer 记录 PID 34869、1152 × 782，AppKit 报告窗口在前台。限定等待两秒后权限仍为 `not-determined`，进程退出，回执为 `artifacts/mac-reminders/preflight-window.json`。
+## 前一候选的窗口控制回执
+
+提交 `e824747` 的安装副本实际打开等待授权的原生窗口。WindowServer 记录 PID 34869、1152 × 782，AppKit 报告窗口在前台。限定等待两秒后权限仍为 `not-determined`，进程退出，回执为 `artifacts/mac-reminders/preflight-window.json`。
 
 独立的空工作区也验证了窗口切换和正常退出。ListCove PID 34951 起初在前台。打开验收辅助窗口后，AppKit 的前台 PID 变为 34958，ListCove 报告 `isActive=false`。随后 AppKit 的正常退出请求成功，回执为 `artifacts/mac-reminders/window-controls.json`。此轮没有创建提醒。
 

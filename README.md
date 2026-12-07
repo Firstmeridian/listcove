@@ -4,6 +4,8 @@ ListCove 是离线个人待办桌面应用。任务、清单、标签和活动�
 
 ## 开始使用
 
+0.1.0 候选版提供 Apple 芯片 Mac 的 DMG、Windows x64 的 NSIS 安装程序、Ubuntu 24.04 amd64 的 DEB。Mac 打开 DMG 并把 ListCove 拖进“应用程序”，Windows 运行安装程序，Ubuntu 在安装包目录执行 `sudo apt install ./ListCove_0.1.0_amd64.deb`。DMG 内的 ListCove.app 使用 ad hoc 签名，未经 Apple 公证。候选包及摘要见[平台验收](docs/verification/platforms.md)。
+
 打开 ListCove 后，在“全部任务”输入标题并按 Enter。展开表单可以选择清单、标签、计划日期和截止要求。下拉菜单中新建的分类会随任务一起保存。已有任务可在详情中编辑、查看活动、恢复字段、管理步骤及附件。删除的任务可在回收站恢复。
 
 “数据与备份”提供两种迁移方式。

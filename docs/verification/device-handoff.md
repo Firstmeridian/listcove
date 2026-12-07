@@ -1,29 +1,37 @@
 # 剩余实机验收
 
-安装包取本次交付目录 `artifacts/release/0.1.0/`，核对同目录的 `SHA256SUMS`。使用新的测试工作区，避免把测试设备加入日常工作区。桌面数据、配对邀请和 MCP 凭据都留在设备本地。回执只需要版本、状态、结果或错误文字。
+安装包取本次交付目录 `artifacts/release/0.1.0/`，核对同目录的 `SHA256SUMS`。配对邀请只在两台测试设备之间传递。回传测试结果时省略邀请、MCP 凭据和日常数据。
 
 ## 两台设备的局域网
 
-需一台 Mac 和一台能在同一局域网运行 Windows、macOS 或 Linux 安装包的独立设备。第二台可与下方的 WSLg 验收共用。
-
-1. 安装相应的包。在 Mac 创建一项测试任务。在“设置 → 设备与同步”生成邀请，在另一台粘贴，回到 Mac 确认设备，再在另一台继续。确认两边均有这项任务。
-2. 断开两机间的网络。在 Mac 改标题，在另一台改备注，各自退出并重开应用。恢复网络，观察自动同步，随后各点一次“立即同步”。
-3. 回传两机的系统和应用版本、两边的最终标题与备注、是否各只有一个任务，以及设备页的最终状态。预期两边都有两次编辑并显示“双方已确认”。若需手工端点，使用同一局域网内可达的 IP 与应用显示的端口，并说明使用了手工连接。移除测试配对后，两端已有数据应继续可读。
-
-## WSLg 窗口
-
-在有 WSLg 的 Windows 用户会话打开 Ubuntu。在源码根目录运行以下命令，将安装包路径换成实际位置。此包为 amd64。脚本核对 WSLg 自身的 XWayland socket、窗口 PID 与可见窗口 ID，结束时关闭测试应用。
+将 Windows x64 安装包 `ListCove_0.1.0_x64-setup.exe` 拷到同一局域网的第二台设备并安装。本机 Mac 使用从 `ListCove_0.1.0_aarch64.dmg` 安装的专用副本。从仓库根目录的终端执行一次下列命令。
 
 ```sh
-sudo apt install ./artifacts/release/0.1.0/ListCove_0.1.0_amd64.deb xdotool
-python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg.json
+export LISTCOVE_WORKSPACE="$(mktemp -d -t listcove-pair)"
+listcove_app="$PWD/artifacts/mac-reminders/Applications/ListCove.app/Contents/MacOS/listcove"
+"$listcove_app"
 ```
 
-回传 `wslg.json`。预期为 `result=passed` 并含可见窗口 ID。日常从 WSLg 终端执行 `/usr/bin/listcove` 即可启动。普通 Ubuntu 的 CI 使用 X11/Xvfb，记录单独保留。
+Windows 安装后，若安装器打开了 ListCove，先退出该窗口。在 PowerShell 执行以下命令。它从开始菜单的快捷方式取得实际安装路径，测试使用单独的工作区。若未创建快捷方式，按提示输入安装目录中 `listcove.exe` 的完整路径。
+
+```powershell
+$env:LISTCOVE_WORKSPACE = Join-Path $env:TEMP ("listcove-pair-" + [guid]::NewGuid().ToString())
+$link = Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Programs')) -Recurse -Filter ListCove.lnk | Select-Object -First 1
+$listcoveExe = if ($link) {
+    (New-Object -ComObject WScript.Shell).CreateShortcut($link.FullName).TargetPath
+} else {
+    (Read-Host 'listcove.exe 的完整安装路径').Trim('"')
+}
+Start-Process -FilePath $listcoveExe
+```
+
+1. 在 Mac 创建一项测试任务。两端打开侧栏“设备与同步”，确认“自动同步”已勾选。Mac 点“创建限时邀请”并复制邀请，Windows 粘贴后点“请求加入”，Mac 点“确认此设备”，Windows 点“完成配对”。确认两边都有这项任务。若不能自动发现，Windows 可在“手动端点”填入 Mac 当前可达的局域网 IP 与“本机端点”显示的端口。
+2. 断开两机间的网络。在 Mac 修改并保存标题，在 Windows 修改并保存备注。各自退出应用，在原来的终端中只重新执行启动命令（Mac 的 `"$listcove_app"`，Windows 的 `Start-Process -FilePath $listcoveExe`），先确认各自的离线修改仍在。恢复网络，观察自动同步，再各点一次“立即同步”。
+3. 回传两机的系统和应用版本、各自看到的最终标题与备注、任务数、自动及手动同步结果、是否使用手动端点。预期两端各有一项任务，保留同一标题与备注，设备状态为“双方已确认”。移除测试配对后，两端已有数据应继续可读。
 
 ## macOS 系统通知
 
-本机已备好通过验签的安装副本和隔离测试入口。该步骤需要设备持有人批准系统通知。准备好时，在仓库根目录运行下列命令；也可以让 Codex 启动，然后只在窗口里操作。
+可请 Codex 在本机启动验收并读取回执。也可在仓库根目录执行下列命令。脚本会打开已安装的 ListCove，单独创建并回收通知测试工作区。
 
 ```sh
 python3 scripts/platform/macos_reminders.py \
@@ -32,5 +40,6 @@ python3 scripts/platform/macos_reminders.py \
   --receipt artifacts/mac-reminders/authorized.json --wait-for-permission 180
 ```
 
-在打开的 ListCove 设置中启用本机提醒，在 macOS 提示中选择“允许”。测试随后自动核对运行、后台、退出后重新打开和关闭本机提醒。回传 `authorized.json` 和实际看到的横幅情况。系统接受请求与屏幕出现横幅分别记录。
+首次授权时，在 ListCove 侧栏点“设置”，勾选“启用此设备提醒”，再在 macOS 提示中点“允许”。此前若已拒绝，可在“系统设置 → 通知 → ListCove”打开“允许通知”。已有许可时，脚本直接继续。
 
+随后脚本自动核对前台、后台、退出后重新打开及关闭本机提醒四个场景。预期 `artifacts/mac-reminders/authorized.json` 记录 `passed-submission-checks`。请同时记下实际看到哪些横幅（“打开状态”“后台状态”及汇总的“错过 A / 错过 B”），未看到也照实记录。若由 Codex 在本机启动，只需告诉它横幅观察；自行运行则连同上述 JSON 一起回传。

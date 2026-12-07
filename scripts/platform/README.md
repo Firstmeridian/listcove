@@ -25,6 +25,8 @@ python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg
 
 ## 平台命令核对
 
+2026-12-08，Mac 与 Windows 安装版在两台物理设备间完成局域网配对、离线编辑与重启、自动重连和手动同步。双方在手动同步前已核对到同一任务的 Windows 标题和 Mac 备注。[跨机验收](../../docs/verification/physical-lan.md)
+
 WSLg 使用单独的 Windows Server 2025 CI 作业。脚本在该临时 runner 中从微软发行清单取得 Ubuntu 24.04 官方映像，核对 SHA-256 后导入 WSL2。它用普通用户检查内核、WSLg 版本、DISPLAY 和 XWayland 套接字是否确实来自 WSLg，再安装当轮普通 Ubuntu 构建的同一 DEB，记录可见窗口的 PID、标题和尺寸。执行后注销本轮创建的临时发行版。各环境的实测记录见[平台验收](../../docs/verification/platforms.md)。[微软 WSLg 显示诊断](https://github.com/microsoft/wslg/wiki/Diagnosing-%22cannot-open-display%22-type-issues-with-WSLg)
 
 Windows 通知回执同时记录安装快捷方式上的 AppUserModelID、WinRT 权限、通知服务状态、桌面会话、实际投递错误和历史观察。即使通知检查失败，仍会执行候选包全新安装和备份恢复，并分别记录结果。

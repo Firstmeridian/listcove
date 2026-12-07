@@ -8,6 +8,8 @@
 | macOS arm64 · `ListCove_0.1.0_aarch64.dmg` | 在 macOS-15.8.2-arm64-arm-64bit 的 WindowServer 中通过只读挂载、复制安装、升级与全新安装恢复。同一 DMG 另在 Apple M4、macOS 26.1 本机完成整套安装与恢复，观察到 `WindowServer pid 55447 window 1150 x 780`。DMG 映像本体未签名，内部应用使用 ad hoc 签名、无 Team ID，未经 Apple 公证。本机系统已允许通知。窗口可见及后台分别受理一次，退出期间两项均为零，重开后同轮补发，关闭本机提醒后保持零次。[M4 安装](macos-install.md) · [通知现场回执](mac-reminders.md) · [macOS 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530838) |
 | 普通 Linux amd64 · `ListCove_0.1.0_amd64.deb` | Ubuntu 24.04、glibc 2.39，使用 X11/Xvfb 和 D-Bus。dpkg 核实两个版本，安装、升级、卸载再安装及恢复全部通过。候选生成 `X11 windows ['2097155']`，dunst 通知历史出现本轮唯一任务标题，投递一次。[Ubuntu 作业](https://github.com/Firstmeridian/listcove/actions/runs/47813753996/job/146610530467) |
 
+2026-12-08，安装版在 Apple M4 Mac 与独立 Windows 设备之间完成局域网配对和离线重启。重连后两边自动显示 Windows 编辑的标题和 Mac 编辑的备注，手动同步前后各保留同一项任务。此次 Windows 界面值来自设备使用者回读，Mac 另核对了落盘投影、heads 及对端确认摘要。[双机实测与脱敏回执](physical-lan.md)
+
 ## 升级和全新恢复
 
 0.0.9 夹具由固定的旧源 `d341568` 生成。先由该安装版通过 stdio 创建中文标题的任务。三个操作系统均在旧版写入后及新版启动前读得 SQLite `user_version=1`，0.1.0 安装版首次打开原工作区后读得 2。原凭据仍能读回同一任务 ID 和标题。三个安装包均核对了实际安装目录内的 MIT 正文与第三方声明。

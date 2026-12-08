@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE_REVISION = "d341568e4ee1dff15c1cd4537c5b523bbd1991ac"
+FIXTURE_REVISION = "c2d79009c6a3c2ff9e4cdc51ad568f799503625c"
 BUNDLES = {"Darwin": ("dmg", "*.dmg"), "Windows": ("nsis", "*-setup.exe"), "Linux": ("deb", "*.deb")}
 
 

@@ -49,7 +49,7 @@
 | Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
 | 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
 
-构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `d341568e4ee1dff15c1cd4537c5b523bbd1991ac`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
+构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
 
 安装升级和全新恢复使用 `python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json`。macOS 安装后可执行 `/Applications/ListCove.app/Contents/MacOS/listcove --notification-status` 查询系统当前许可；此命令只读，不触发授权弹窗。
 

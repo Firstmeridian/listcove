@@ -34,4 +34,4 @@ git diff --exit-code bc27d740d15363f1b0149a213cc394560cab3bd0 d4c163bf2c970a86eb
 git show --no-patch --format=raw bc27d740d15363f1b0149a213cc394560cab3bd0 d4c163bf2c970a86eb7fc5b2f5ac25c0b628c8e4
 ```
 
-安装升级用的 v1 夹具继续固定在原提交 `d341568e4ee1dff15c1cd4537c5b523bbd1991ac`。其英文对应提交为 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`，共用同一文件树。GitHub 原开发分支保留了当时的夹具和正式分发包来源。[安装升级证据](platforms.md)
+迁移前的安装升级验收使用原提交 `d341568e4ee1dff15c1cd4537c5b523bbd1991ac`。其英文对应提交为 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`，共用同一文件树。现行构建从审查分支的对应提交检出夹具，完整的单分支克隆也可以复验。GitHub 原开发分支保留了当时的夹具和正式分发包来源。[安装升级证据](platforms.md)

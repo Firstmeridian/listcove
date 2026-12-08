@@ -11,7 +11,7 @@ python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver
 
 最后一条可在有桌面会话的 Mac 上执行，安装目标是测试临时目录内的 Applications。DEB 和 NSIS 会在测试机注册应用，请在专用测试环境增加 `--allow-system-install`。Windows 会清理临时安装位置的卸载登记，普通 Linux 测试机会保留已安装的候选包。Windows 的驱动路径带 `.exe` 后缀。普通 Linux 的 CI 在使用 D-Bus 的 Xvfb 显示上运行并安装 dunst、xdotool。Linux 和 Windows 的 CI 传入 `--native-notification`，分别核查通知历史及适配器成功返回后的投递记录。
 
-- **安装和升级**。构建脚本从本机 Git 对象临时检出固定提交 `d341568e4ee1dff15c1cd4537c5b523bbd1991ac`，用该版本的锁文件单独执行 `npm ci`，生成 0.0.9 安装夹具和旧版测试驱动。候选来自当前检出。夹具在临时目录内完成编译和打包，结束后回收。候选使用 `target/listcove-package-candidate`。指定 `CARGO_TARGET_DIR` 时，候选子目录位于该路径下。两者各自生成界面和许可清单。构建回执记录 Cargo 确认的源码根、产物及中间文件目录，以及打包时可执行文件的 SHA-256。两端共用锁定的依赖下载缓存。浅克隆须先取回固定提交。只构建候选可传 `--candidate-only`。
+- **安装和升级**。构建脚本从本机 Git 对象临时检出固定提交 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`，用该版本的锁文件单独执行 `npm ci`，生成 0.0.9 安装夹具和旧版测试驱动。候选来自当前检出。夹具在临时目录内完成编译和打包，结束后回收。候选使用 `target/listcove-package-candidate`。指定 `CARGO_TARGET_DIR` 时，候选子目录位于该路径下。两者各自生成界面和许可清单。构建回执记录 Cargo 确认的源码根、产物及中间文件目录，以及打包时可执行文件的 SHA-256。两端共用锁定的依赖下载缓存。浅克隆须先取回固定提交。只构建候选可传 `--candidate-only`。
 - **数据库迁移**。旧版驱动在隔离目录创建工作区、授予 MCP 凭据。0.0.9 安装程序通过 stdio 创建任务后只读执行 `PRAGMA user_version`，要求为 1。替换安装包后再次核对版本仍为 1。安装的候选程序首次打开原库、用旧凭据读回原任务后必须为 2。全新安装恢复后再核对为 2。每阶段回执包含来源提交、实际数据库版本和文件 SHA-256。CI 工件中的 `packages/fixture` 保留旧安装包、驱动和 `build.json`，`packages/candidate` 保存分发候选。macOS 验签和检查安装后版本，Windows 读取已安装产品版本，Linux 查询 dpkg。
 - **产品进程**。调用已安装的桌面可执行文件，按 PID 查原生可见窗口。运行同一可执行文件的 `--mcp`，通过桌面宿主先写入再查回任务，升级后再次核对 ID 和标题。窗口可见性检查只覆盖窗口出现，控件与焦点另见前端验收。
 - **安装后的许可**。三平台的每次安装均从实际安装目录读取 MIT 全文和第三方声明，核对 MIT 与仓库原文一致，检查 Rust、npm 组件及授权正文，并记录两份文件的 SHA-256。macOS 从 App 资源读取，Windows 从已安装 `listcove.exe` 同目录的 `licenses` 子目录读取，Linux 由 `dpkg -L` 查出该包拥有的文件路径。

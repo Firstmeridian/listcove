@@ -109,14 +109,18 @@ impl Identity {
         let config = ClientConfig::builder_with_provider(Arc::clone(&PROVIDER))
             .with_protocol_versions(&[&TLS13])?
             .with_root_certificates(roots);
-        Ok(if mutual {
+        let mut config = if mutual {
             config.with_client_auth_cert(
                 vec![CertificateDer::from(decode(&self.cert)?)],
                 self.key()?,
             )?
         } else {
             config.with_no_client_auth()
-        })
+        };
+        config
+            .alpn_protocols
+            .push(crate::wire::ARCHIVE_ALPN.to_vec());
+        Ok(config)
     }
 
     pub fn server(&self, cert: Option<&str>) -> Result<ServerConfig> {
@@ -134,10 +138,12 @@ impl Identity {
             }
             None => config.with_no_client_auth(),
         };
-        Ok(
-            config
-                .with_single_cert(vec![CertificateDer::from(decode(&self.cert)?)], self.key()?)?,
-        )
+        let mut config = config
+            .with_single_cert(vec![CertificateDer::from(decode(&self.cert)?)], self.key()?)?;
+        config
+            .alpn_protocols
+            .push(crate::wire::ARCHIVE_ALPN.to_vec());
+        Ok(config)
     }
 }
 

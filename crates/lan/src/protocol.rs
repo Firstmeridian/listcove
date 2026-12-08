@@ -2,7 +2,7 @@ use crate::{
     Inner,
     identity::{SERVER_NAME, decode, device_id, encode, hash},
     state::{Peer, Ticket},
-    wire::{self, MAX_SNAPSHOT, VERSION},
+    wire::{self, SnapshotFormat, VERSION},
 };
 use anyhow::{Context, Result, bail, ensure};
 use rustls::{ClientConnection, ServerConnection, StreamOwned, pki_types::ServerName};
@@ -183,7 +183,9 @@ impl Inner {
                 &mut stream,
                 &Reply::Rejected(format!(
                     "request not accepted ({})",
-                    if e.is::<std::io::Error>() {
+                    if e.is::<crate::SnapshotRequiresUpgrade>() {
+                        "upgrade both ListCove devices to sync this workspace"
+                    } else if e.is::<std::io::Error>() {
                         "transport"
                     } else {
                         "pairing, version or storage"
@@ -201,6 +203,7 @@ impl Inner {
         sender: Option<&str>,
         addr: SocketAddr,
     ) -> Result<()> {
+        let format = SnapshotFormat::negotiated(stream.conn.alpn_protocol());
         let hello: Hello = wire::receive(stream)?;
         ensure!(
             hello.name.len() <= 200
@@ -247,10 +250,10 @@ impl Inner {
                         return wire::send(stream, &Reply::Pending);
                     }
                 }
-                let (heads, bytes) =
-                    self.with_trust(workspace, id, || self.committed_snapshot())?;
+                let (heads, snapshot) =
+                    self.with_trust(workspace, id, || self.committed_snapshot(format))?;
                 wire::send(stream, &Reply::Accepted(heads.clone()))?;
-                wire::write_frame(stream, &bytes, MAX_SNAPSHOT)?;
+                format.send(stream, snapshot)?;
                 self.finish_received(stream, id, workspace, endpoint, &heads)
             }
             (Some(id), Action::Exchange { heads }) => {
@@ -260,21 +263,25 @@ impl Inner {
                     wire::send(stream, &Reply::Equal(ours.clone()))?;
                     self.finish_received(stream, id, workspace, endpoint, &ours)
                 } else {
+                    // The authenticated sender must first stage a consistent snapshot on disk.
+                    stream
+                        .sock
+                        .set_read_timeout(Some(Duration::from_secs(120)))?;
                     wire::send(stream, &Reply::NeedSnapshot)?;
-                    let bytes = wire::read_frame(stream, MAX_SNAPSHOT)?;
+                    let mut snapshot = format.receive(stream, &self.dir)?;
                     // A transport frame is one complete causal closure, never a bare change.
                     // A truncated frame is discarded, with the full closure requested on retry.
-                    self.with_trust(workspace, id, || self.replica.merge(&bytes))?;
+                    self.with_trust(workspace, id, || self.replica.merge(&mut snapshot))?;
                     let merged = self.with_trust(workspace, id, || self.committed_heads())?;
                     if merged == heads {
                         // Sender already has exactly our committed result.
                         wire::send(stream, &Reply::Equal(merged.clone()))?;
                         return self.finish_received(stream, id, workspace, endpoint, &merged);
                     }
-                    let (heads, bytes) =
-                        self.with_trust(workspace, id, || self.committed_snapshot())?;
+                    let (heads, snapshot) =
+                        self.with_trust(workspace, id, || self.committed_snapshot(format))?;
                     wire::send(stream, &Reply::Merged(heads.clone()))?;
-                    wire::write_frame(stream, &bytes, MAX_SNAPSHOT)?;
+                    format.send(stream, snapshot)?;
                     self.finish_received(stream, id, workspace, endpoint, &heads)
                 }
             }
@@ -360,16 +367,18 @@ impl Inner {
                 },
             ),
         )?;
+        let format = SnapshotFormat::negotiated(c.conn.alpn_protocol());
+        c.sock.set_read_timeout(Some(Duration::from_secs(120)))?;
         match read_reply(&mut c)? {
             Reply::Pending => Ok(("pending", id)),
             Reply::Accepted(heads) => {
-                let bytes = wire::read_frame(&mut c, MAX_SNAPSHOT)?;
+                let mut snapshot = format.receive(&mut c, &self.dir)?;
                 {
                     let mut state = self.state.lock().unwrap();
                     if self.replica.workspace_id()? != ticket.workspace {
-                        self.replica.join(&ticket.workspace, &bytes)?;
+                        self.replica.join(&ticket.workspace, &mut snapshot)?;
                     } else {
-                        self.replica.merge(&bytes)?;
+                        self.replica.merge(&mut snapshot)?;
                     }
                     state.edit(&self.dir, |s| {
                         s.peers.retain(|_, p| p.workspace == ticket.workspace);
@@ -421,17 +430,19 @@ impl Inner {
                 },
             ),
         )?;
+        let format = SnapshotFormat::negotiated(c.conn.alpn_protocol());
         let ack = match read_reply(&mut c)? {
             Reply::Equal(heads) if heads == ours => heads,
             Reply::NeedSnapshot => {
-                let (_, bytes) = self.with_trust(workspace, id, || self.committed_snapshot())?;
-                wire::write_frame(&mut c, &bytes, MAX_SNAPSHOT)?;
+                let (_, snapshot) =
+                    self.with_trust(workspace, id, || self.committed_snapshot(format))?;
+                format.send(&mut c, snapshot)?;
                 c.sock.set_read_timeout(Some(Duration::from_secs(120)))?;
                 match read_reply(&mut c)? {
                     Reply::Equal(heads) if heads == ours => heads,
                     Reply::Merged(heads) => {
-                        let bytes = wire::read_frame(&mut c, MAX_SNAPSHOT)?;
-                        self.with_trust(workspace, id, || self.replica.merge(&bytes))?;
+                        let mut snapshot = format.receive(&mut c, &self.dir)?;
+                        self.with_trust(workspace, id, || self.replica.merge(&mut snapshot))?;
                         heads
                     }
                     _ => bail!("remote commit not acknowledged"),
@@ -475,11 +486,14 @@ mod tests {
     use super::*;
     use crate::{Lan, Replica};
     use serde_json::json;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::io::Read;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use tempfile::TempDir;
 
+    #[derive(Default)]
     struct Frozen {
         commits: AtomicUsize,
+        legacy_too_large: AtomicBool,
     }
     impl Replica for Frozen {
         fn workspace_id(&self) -> Result<String> {
@@ -488,14 +502,24 @@ mod tests {
         fn heads(&self) -> Result<String> {
             Ok("head".into())
         }
-        fn snapshot(&self) -> Result<(String, Vec<u8>)> {
-            Ok(("head".into(), vec![1]))
+        fn snapshot(&self, format: SnapshotFormat, output: &mut std::fs::File) -> Result<String> {
+            match format {
+                SnapshotFormat::Legacy => {
+                    ensure!(
+                        !self.legacy_too_large.load(Ordering::SeqCst),
+                        "snapshot size_limit: upgrade the peer for streamed sync"
+                    );
+                    output.write_all(b"legacy payload")?;
+                }
+                SnapshotFormat::Archive => output.write_all(&[1])?,
+            }
+            Ok("head".into())
         }
-        fn merge(&self, _: &[u8]) -> Result<()> {
+        fn merge(&self, _: &mut dyn std::io::Read) -> Result<()> {
             self.commits.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
-        fn join(&self, _: &str, _: &[u8]) -> Result<()> {
+        fn join(&self, _: &str, _: &mut dyn std::io::Read) -> Result<()> {
             bail!("unexpected join")
         }
     }
@@ -504,9 +528,7 @@ mod tests {
         let lan = Lan::start(
             &temp.path().join(name),
             "127.0.0.1:0".parse()?,
-            Arc::new(Frozen {
-                commits: AtomicUsize::new(0),
-            }),
+            Arc::new(Frozen::default()),
         )?;
         lan.command("sync_auto", json!({"enabled":false}))?;
         Ok(lan)
@@ -524,6 +546,107 @@ mod tests {
             "listcove:1:{}",
             encode(&serde_json::to_vec(ticket)?)
         ))
+    }
+
+    // A pre-archive client offers no ALPN. Its only snapshot framing is the
+    // original four-byte length, independent of the new SnapshotFormat codec.
+    fn legacy_client(sender: &Lan, server: &Lan) -> Result<Client> {
+        let mut socket = TcpStream::connect(server.inner.endpoint)?;
+        configure(&socket)?;
+        socket.write_all(b"M")?;
+        socket.write_all(sender.inner.id.as_bytes())?;
+        let mut config = sender
+            .inner
+            .identity
+            .client(&server.inner.identity.cert, true)?;
+        config.alpn_protocols.clear();
+        let conn = ClientConnection::new(Arc::new(config), ServerName::try_from(SERVER_NAME)?)?;
+        Ok(StreamOwned::new(conn, socket))
+    }
+
+    #[test]
+    fn mixed_version_tls_preserves_v1_frames_and_remote_upgrade_message() -> Result<()> {
+        let tmp = TempDir::new()?;
+        let replica = Arc::new(Frozen::default());
+        let a = Lan::start(
+            &tmp.path().join("a"),
+            "127.0.0.1:0".parse()?,
+            replica.clone(),
+        )?;
+        a.command("sync_auto", json!({"enabled":false}))?;
+        let b = device(&tmp, "b")?;
+        let ticket = invitation(&a)?;
+        let args = json!({"invitation":invitation_text(&ticket)?});
+        assert_eq!(b.command("sync_join", args.clone())?["status"], "pending");
+        a.command(
+            "sync_confirm",
+            a.command("sync_status", json!({}))?["pending"][0].clone(),
+        )?;
+        assert_eq!(b.command("sync_join", args)?["status"], "paired");
+
+        for oversized in [false, true] {
+            replica.legacy_too_large.store(oversized, Ordering::SeqCst);
+            let mut stream = legacy_client(&b, &a)?;
+            wire::send(
+                &mut stream,
+                &b.inner.hello(
+                    "workspace",
+                    Action::Exchange {
+                        heads: "old".into(),
+                    },
+                ),
+            )?;
+            assert!(matches!(read_reply(&mut stream)?, Reply::NeedSnapshot));
+            assert_eq!(stream.conn.alpn_protocol(), None);
+            wire::write_frame(&mut stream, b"old input", wire::MAX_SNAPSHOT)?;
+            if oversized {
+                // The old client is still expecting a control frame. The server
+                // must reject before announcing or writing a snapshot.
+                let error = read_reply(&mut stream).unwrap_err();
+                assert!(error.to_string().contains("upgrade both ListCove devices"));
+            } else {
+                let Reply::Merged(heads) = read_reply(&mut stream)? else {
+                    bail!("expected merged heads")
+                };
+                assert_eq!(
+                    wire::read_frame(&mut stream, wire::MAX_SNAPSHOT)?,
+                    b"legacy payload"
+                );
+                b.inner.ack(&mut stream, &heads)?;
+            }
+        }
+
+        // Reverse roles. An old server requires a four-byte snapshot from a
+        // current initiating client, then exchanges the original durable ACKs.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = listener.local_addr()?;
+        let mut cfg = a.inner.identity.server(Some(&b.inner.identity.cert))?;
+        cfg.alpn_protocols.clear();
+        let expected_id = b.inner.id.clone();
+        let server = std::thread::spawn(move || -> Result<()> {
+            let (mut socket, _) = listener.accept()?;
+            configure(&socket)?;
+            let mut preface = [0; 44];
+            socket.read_exact(&mut preface)?;
+            ensure!(preface[0] == b'M' && preface[1..] == *expected_id.as_bytes());
+            let mut stream = StreamOwned::new(ServerConnection::new(Arc::new(cfg))?, socket);
+            let hello: Hello = wire::receive(&mut stream)?;
+            let Action::Exchange { heads } = hello.action else {
+                bail!("expected exchange")
+            };
+            assert_eq!(stream.conn.alpn_protocol(), None);
+            wire::send(&mut stream, &Reply::NeedSnapshot)?;
+            assert_eq!(
+                wire::read_frame(&mut stream, wire::MAX_SNAPSHOT)?,
+                b"legacy payload"
+            );
+            wire::send(&mut stream, &Reply::Equal(heads.clone()))?;
+            assert!(matches!(read_reply(&mut stream)?, Reply::Ack(h) if h == heads));
+            wire::send(&mut stream, &Reply::Ack(heads))
+        });
+        let result = b.inner.exchange(&a.inner.id, Some(endpoint));
+        server.join().unwrap()?;
+        result
     }
 
     #[test]
@@ -653,12 +776,8 @@ mod tests {
     #[test]
     fn removal_cancels_already_authenticated_connection_awaiting_causal_data() -> Result<()> {
         let temp = TempDir::new()?;
-        let first = Arc::new(Frozen {
-            commits: AtomicUsize::new(0),
-        });
-        let second = Arc::new(Frozen {
-            commits: AtomicUsize::new(0),
-        });
+        let first = Arc::new(Frozen::default());
+        let second = Arc::new(Frozen::default());
         let a = Lan::start(
             &temp.path().join("a"),
             "127.0.0.1:0".parse()?,
@@ -683,7 +802,7 @@ mod tests {
         assert!(matches!(read_reply(&mut connection)?, Reply::NeedSnapshot));
         let before = first.commits.load(Ordering::SeqCst);
         a.command("sync_remove", json!({"id":b.inner.id}))?;
-        let flushed = wire::write_frame(&mut connection, &[1], MAX_SNAPSHOT);
+        let flushed = wire::write_frame(&mut connection, &[1], wire::MAX_SNAPSHOT);
         assert!(flushed.is_err() || read_reply(&mut connection).is_err());
         assert_eq!(first.commits.load(Ordering::SeqCst), before);
         Ok(())

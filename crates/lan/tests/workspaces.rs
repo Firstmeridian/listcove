@@ -1,9 +1,11 @@
 // Exercise the production replica API, database, Automerge history and real TLS sockets.
 use anyhow::Result;
 use listcove_core::Workspace;
-use listcove_lan::{Lan, Replica};
+use listcove_lan::{Lan, Replica, SnapshotFormat};
 use serde_json::{Value, json};
 use std::{
+    fs::{self, File},
+    io::Read,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -38,18 +40,22 @@ impl Replica for Core {
     fn heads(&self) -> Result<String> {
         self.db.lock().unwrap().sync_heads()
     }
-    fn snapshot(&self) -> Result<(String, Vec<u8>)> {
+    fn snapshot(&self, format: SnapshotFormat, out: &mut File) -> Result<String> {
         let ws = self.db.lock().unwrap();
-        let payload = ws.sync_snapshot()?;
+        match format {
+            SnapshotFormat::Archive => ws.write_sync_archive(out)?,
+            SnapshotFormat::Legacy => ws.write_legacy_snapshot(out)?,
+        }
         self.snapshots.fetch_add(1, Ordering::Relaxed);
-        self.bytes.fetch_add(payload.len(), Ordering::Relaxed);
-        Ok((ws.sync_heads()?, payload))
+        self.bytes
+            .fetch_add(out.metadata()?.len() as usize, Ordering::Relaxed);
+        ws.sync_heads()
     }
-    fn merge(&self, v: &[u8]) -> Result<()> {
-        self.db.lock().unwrap().sync_merge(v)
+    fn merge(&self, input: &mut dyn Read) -> Result<()> {
+        self.db.lock().unwrap().merge_sync_archive(input)
     }
-    fn join(&self, id: &str, v: &[u8]) -> Result<()> {
-        self.db.lock().unwrap().join_workspace(id, v)
+    fn join(&self, id: &str, input: &mut dyn Read) -> Result<()> {
+        self.db.lock().unwrap().join_sync_archive(id, input)
     }
 }
 
@@ -105,6 +111,86 @@ fn manual_pair_offline_edits_reconnect_and_reopen_two_native_databases() -> Resu
         assert_eq!(row["notes"], "Edited on second");
         let history = reopened.command("history", json!({"id":id}))?;
         assert!(history["events"].as_array().unwrap().len() >= 3);
+    }
+    Ok(())
+}
+
+#[test]
+fn offline_attachment_union_syncs_and_pairs_above_legacy_capacity() -> Result<()> {
+    const SIZE: usize = 16 * 1024 * 1024;
+    let tmp = TempDir::new()?;
+    let paths = ["a", "b", "c"].map(|name| tmp.path().join(name));
+    let cores = paths
+        .iter()
+        .map(|p| Core::new(p))
+        .collect::<Result<Vec<_>>>()?;
+    let start = |i: usize| {
+        Lan::start(
+            &paths[i].join("lan"),
+            "127.0.0.1:0".parse()?,
+            cores[i].clone(),
+        )
+    };
+    let task =
+        cores[0].command("create_tasks", json!({"tasks":[{"title":"shared files"}]}))?["tasks"][0]
+            ["id"]
+            .clone();
+    let attach = |i: usize, byte: u8| -> Result<()> {
+        let source = tmp.path().join(byte.to_string());
+        fs::write(&source, vec![byte; SIZE])?;
+        cores[i].command("add_attachment", json!({"id":task,"path":source}))?;
+        fs::remove_file(source)?;
+        Ok(())
+    };
+
+    for byte in 0..4 {
+        attach(0, byte)?;
+    }
+    {
+        let a = start(0)?;
+        let b = start(1)?;
+        pair(&a, &b)?;
+    }
+    attach(0, 4)?;
+    attach(1, 5)?;
+    {
+        let a = start(0)?;
+        let b = start(1)?;
+        let peer = b.command("sync_status", json!({}))?["device_id"].clone();
+        a.command("sync_now", json!({"id":peer}))?;
+        assert_eq!(cores[0].heads()?, cores[1].heads()?);
+        let union = cores[0].command("get_task", json!({"id":task}))?;
+        assert_eq!(union["attachments"].as_array().unwrap().len(), 6);
+        // Even the raw v2 archive now exceeds the old frame size.
+        for byte in 6..9 {
+            attach(0, byte)?;
+        }
+        let c = start(2)?;
+        let sent = cores[0].bytes.load(Ordering::Relaxed);
+        pair(&a, &c)?;
+        assert!(cores[0].bytes.load(Ordering::Relaxed) - sent > 128 * 1024 * 1024);
+        assert_eq!(cores[0].heads()?, cores[2].heads()?);
+    }
+    drop(cores);
+    for (path, expected) in paths.into_iter().zip([9, 6, 9]) {
+        let reopened = Core::new(&path)?;
+        let row = reopened.command("get_task", json!({"id":task}))?;
+        let files = row["attachments"].as_array().unwrap();
+        assert_eq!(files.len(), expected);
+        let mut seen = std::collections::BTreeSet::new();
+        for meta in files {
+            let byte = meta["name"].as_str().unwrap().parse::<u8>()?;
+            let bytes = fs::read(
+                path.join("attachments")
+                    .join(meta["sha256"].as_str().unwrap()),
+            )?;
+            assert!(bytes.len() == SIZE && bytes.iter().all(|&v| v == byte));
+            seen.insert(byte);
+        }
+        assert_eq!(
+            seen.into_iter().collect::<Vec<_>>(),
+            (0..expected as u8).collect::<Vec<_>>()
+        );
     }
     Ok(())
 }

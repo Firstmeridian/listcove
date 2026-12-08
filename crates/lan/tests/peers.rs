@@ -1,11 +1,12 @@
 // Two separately persisted device identities and TLS listeners in the same process.
 // A minimal durable replica allows deterministic commit faults at the protocol boundary.
 use anyhow::{Result, ensure};
-use listcove_lan::{Lan, Replica};
+use listcove_lan::{Lan, Replica, SnapshotFormat};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     fs,
+    io::Read,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::{
@@ -40,8 +41,8 @@ impl Disk {
         let _lock = self.doc.lock().unwrap();
         serde_json::from_slice(&fs::read(&self.file).unwrap()).unwrap()
     }
-    fn commit(&self, bytes: &[u8], join: Option<&str>) -> Result<()> {
-        let (remote, items): (String, BTreeSet<String>) = serde_json::from_slice(bytes)?;
+    fn commit(&self, input: &mut dyn Read, join: Option<&str>) -> Result<()> {
+        let (remote, items): (String, BTreeSet<String>) = serde_json::from_reader(input)?;
         let mut doc = self.doc.lock().unwrap();
         if let Some(id) = join {
             ensure!(
@@ -68,14 +69,15 @@ impl Replica for Disk {
     fn heads(&self) -> Result<String> {
         Ok(serde_json::to_string(&*self.doc.lock().unwrap())?)
     }
-    fn snapshot(&self) -> Result<(String, Vec<u8>)> {
+    fn snapshot(&self, _: SnapshotFormat, out: &mut fs::File) -> Result<String> {
         let doc = self.doc.lock().unwrap();
-        Ok((serde_json::to_string(&*doc)?, serde_json::to_vec(&*doc)?))
+        serde_json::to_writer(out, &*doc)?;
+        Ok(serde_json::to_string(&*doc)?)
     }
-    fn merge(&self, v: &[u8]) -> Result<()> {
+    fn merge(&self, v: &mut dyn Read) -> Result<()> {
         self.commit(v, None)
     }
-    fn join(&self, id: &str, v: &[u8]) -> Result<()> {
+    fn join(&self, id: &str, v: &mut dyn Read) -> Result<()> {
         self.commit(v, Some(id))
     }
 }

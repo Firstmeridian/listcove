@@ -2,6 +2,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
+mod archive;
 
 pub(crate) const MAX_ATTACHMENT: usize = 16 * 1024 * 1024;
 const MAX_ENVELOPE: usize = 128 * 1024 * 1024;
@@ -78,6 +79,32 @@ fn referenced_files(doc: &AutoCommit) -> Result<BTreeMap<String, Value>> {
         }
     }
     Ok(refs)
+}
+
+#[cfg(test)]
+#[test]
+fn native_manifest_includes_nonwinning_attachment_candidates() -> Result<()> {
+    let mut root = AutoCommit::new();
+    let mut other = root.fork();
+    let first = json!({"name":"first.bin","sha256":digest(b"first"),"size":5});
+    let second = json!({"name":"second.bin","sha256":digest(b"second"),"size":6});
+    let member = "attachment.shared";
+    field(&mut root, "task", "task1", member, &first)?;
+    field(&mut other, "task", "task1", member, &second)?;
+    root.merge(&mut other)?;
+    assert_eq!(
+        root.get_all(ROOT, "o|task|task1|attachment.shared")?.len(),
+        2
+    );
+    let files = referenced_files(&root)?;
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[&digest(b"first")], first);
+    assert_eq!(files[&digest(b"second")], second);
+    // An observed removal clears both candidates. The durable history still
+    // contains the edits, and the current snapshot no longer references them.
+    field(&mut root, "task", "task1", member, &Value::Null)?;
+    assert!(referenced_files(&root)?.is_empty());
+    Ok(())
 }
 /// Tracks only newly allocated content-addressed files until SQLite commits.
 /// The single writer prevents another command acquiring one during rollback.
@@ -184,33 +211,16 @@ impl Workspace {
         e.add_event(tid, op, json!({k:meta}))?;
         e.result("task", tid)
     }
-    pub fn sync_snapshot(&self) -> Result<Vec<u8>> {
-        let native: Vec<u8> =
-            self.conn
-                .query_row("SELECT blob FROM native WHERE singleton=1", [], |r| {
-                    r.get(0)
-                })?;
-        let mut files = BTreeMap::new();
-        let mut estimate = native.len().div_ceil(3) * 4;
-        ensure!(estimate < MAX_ENVELOPE, "snapshot size_limit");
-        for (hash, meta) in referenced_files(&self.doc)? {
-            let size = meta["size"].as_u64().unwrap() as usize;
-            estimate += size.div_ceil(3) * 4 + hash.len() + 8;
-            ensure!(estimate < MAX_ENVELOPE, "snapshot size_limit");
-            files.insert(hash, STANDARD.encode(self.blob(&meta)?));
+    fn check_archive_workspace(&self, incoming: &str, expected: Option<&str>) -> Result<()> {
+        if let Some(expected) = expected {
+            ensure!(expected == incoming, "wrong_workspace");
+        } else {
+            ensure!(
+                self.workspace_id()? != incoming,
+                "restore_requires_fresh_workspace"
+            );
         }
-        let bundle = Bundle {
-            format: "listcove-native".into(),
-            version: 1,
-            workspace_id: self.workspace_id()?,
-            heads: self.sync_heads()?,
-            native: STANDARD.encode(&native),
-            sha256: digest(&native),
-            files,
-        };
-        let bytes = serde_json::to_vec(&bundle)?;
-        ensure!(bytes.len() <= MAX_ENVELOPE, "snapshot size_limit");
-        Ok(bytes)
+        Ok(())
     }
     fn unpack(
         &self,
@@ -224,13 +234,12 @@ impl Workspace {
             bundle.format == "listcove-native" && bundle.version == 1,
             "incompatible backup format"
         );
-        ensure!(
-            expected_workspace.is_none_or(|id| id == bundle.workspace_id),
-            "wrong_workspace"
-        );
-        let raw = STANDARD.decode(std::mem::take(&mut bundle.native))?;
-        ensure!(digest(&raw) == bundle.sha256, "native_digest_mismatch");
-        let mut doc = AutoCommit::load(&raw)?;
+        self.check_archive_workspace(&bundle.workspace_id, expected_workspace)?;
+        let mut doc = {
+            let raw = STANDARD.decode(std::mem::take(&mut bundle.native))?;
+            ensure!(digest(&raw) == bundle.sha256, "native_digest_mismatch");
+            AutoCommit::load(&raw)?
+        };
         check_native(&doc)?;
         ensure!(
             read(&doc, "workspace")? == Some(json!(bundle.workspace_id))
@@ -245,29 +254,31 @@ impl Workspace {
         {
             anyhow::bail!("unreferenced attachment: {hash}");
         }
-        let mut verified = Vec::new();
         for (hash, meta) in expected {
             let size = meta["size"].as_u64().unwrap() as usize;
-            let data = STANDARD.decode(
-                bundle
-                    .files
-                    .remove(&hash)
-                    .with_context(|| format!("missing_attachment: {hash}"))?,
-            )?;
+            let encoded = bundle
+                .files
+                .remove(&hash)
+                .with_context(|| format!("missing_attachment: {hash}"))?;
+            ensure!(
+                encoded.len() == size.div_ceil(3) * 4,
+                "attachment_size_mismatch: {hash}"
+            );
+            let data = STANDARD.decode(encoded)?;
             ensure!(
                 data.len() == size && digest(&data) == hash,
                 "attachment_digest_mismatch: {hash}"
             );
-            verified.push((hash, data));
-        }
-        for (hash, data) in verified {
             self.store_verified_blob(&hash, &data, batch)?;
         }
         Ok(doc)
     }
-    pub fn sync_merge(&mut self, bytes: &[u8]) -> Result<()> {
+    pub fn sync_merge(&mut self, mut bytes: &[u8]) -> Result<()> {
+        self.merge_sync_archive(&mut bytes)
+    }
+    pub fn merge_sync_archive(&mut self, input: &mut dyn Read) -> Result<()> {
         let mut batch = BlobBatch::default();
-        let mut received = self.unpack(bytes, Some(&self.workspace_id()?), &mut batch)?;
+        let mut received = self.read_archive(input, Some(&self.workspace_id()?), &mut batch)?;
         let mut next = self.doc.clone();
         let old = heads(&mut next);
         next.merge(&mut received)?;
@@ -283,13 +294,16 @@ impl Workspace {
         self.doc = next;
         Ok(())
     }
-    pub fn join_workspace(&mut self, workspace_id: &str, bytes: &[u8]) -> Result<()> {
+    pub fn join_workspace(&mut self, workspace_id: &str, mut bytes: &[u8]) -> Result<()> {
+        self.join_sync_archive(workspace_id, &mut bytes)
+    }
+    pub fn join_sync_archive(&mut self, workspace_id: &str, input: &mut dyn Read) -> Result<()> {
         if self.workspace_id()? == workspace_id {
-            return self.sync_merge(bytes);
+            return self.merge_sync_archive(input);
         }
         self.require_fresh()?;
         let mut batch = BlobBatch::default();
-        let doc = self.unpack(bytes, Some(workspace_id), &mut batch)?;
+        let doc = self.read_archive(input, Some(workspace_id), &mut batch)?;
         self.adopt(doc)?;
         batch.committed();
         Ok(())
@@ -309,11 +323,6 @@ impl Workspace {
     }
     fn adopt(&mut self, mut doc: AutoCommit) -> Result<()> {
         let origin = self.workspace_id()?;
-        let incoming = read(&doc, "workspace")?.context("missing workspace")?;
-        ensure!(
-            incoming.as_str() != Some(&origin),
-            "restore_requires_fresh_workspace"
-        );
         doc.set_actor(actor(&self.writer)?);
         let tx = self.conn.transaction()?;
         ensure!(
@@ -334,26 +343,31 @@ impl Workspace {
             "backup" => {
                 keys(v, &["path"])?;
                 let dest = Path::new(string(v, "path")?);
-                let data = self.sync_snapshot()?;
+                ensure!(
+                    !dest.try_exists()?,
+                    "cannot create backup (choose a new filename)"
+                );
                 let parent = dest
                     .parent()
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or(Path::new("."));
                 let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-                tmp.write_all(&data)?;
+                let sha = self.write_backup(tmp.as_file_mut())?;
+                let bytes = tmp.as_file().metadata()?.len();
                 tmp.as_file().sync_all()?;
                 tmp.persist_noclobber(dest)
                     .context("cannot create backup (choose a new filename)")?;
                 #[cfg(unix)]
                 File::open(parent)?.sync_all()?;
-                Ok(json!({"bytes":data.len(),"sha256":digest(&data),"path":dest}))
+                Ok(json!({"bytes":bytes,"sha256":sha,"path":dest}))
             }
             "restore_backup" => {
                 keys(v, &["path"])?;
-                let bytes = read_bounded(Path::new(string(v, "path")?), MAX_ENVELOPE)?;
                 self.require_fresh()?;
+                let mut source = File::open(string(v, "path")?)?;
+                ensure!(source.metadata()?.is_file(), "expected_regular_file");
                 let mut batch = BlobBatch::default();
-                let doc = self.unpack(&bytes, None, &mut batch)?;
+                let doc = self.read_archive(&mut source, None, &mut batch)?;
                 self.adopt(doc)?;
                 batch.committed();
                 Ok(json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer}))

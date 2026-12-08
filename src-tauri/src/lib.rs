@@ -1,9 +1,10 @@
 use anyhow::{Context, Result, bail, ensure};
 use listcove_core::Workspace;
 use listcove_host::{access, ipc, reminders};
-use listcove_lan::{Lan, Replica};
+use listcove_lan::{Lan, Replica, SnapshotFormat};
 use serde_json::{Value, json};
 use std::{
+    io::Read,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -37,14 +38,18 @@ impl Replica for Local {
     fn heads(&self) -> Result<String> {
         self.lock()?.sync_heads()
     }
-    fn snapshot(&self) -> Result<(String, Vec<u8>)> {
+    fn snapshot(&self, format: SnapshotFormat, output: &mut std::fs::File) -> Result<String> {
         let ws = self.lock()?;
-        Ok((ws.sync_heads()?, ws.sync_snapshot()?))
+        match format {
+            SnapshotFormat::Archive => ws.write_sync_archive(output)?,
+            SnapshotFormat::Legacy => ws.write_legacy_snapshot(output)?,
+        }
+        ws.sync_heads()
     }
-    fn merge(&self, bytes: &[u8]) -> Result<()> {
+    fn merge(&self, input: &mut dyn Read) -> Result<()> {
         let mut ws = self.lock()?;
         let old = ws.sync_heads()?;
-        ws.sync_merge(bytes)?;
+        ws.merge_sync_archive(input)?;
         let changed = ws.sync_heads()? != old;
         drop(ws);
         if changed {
@@ -52,8 +57,8 @@ impl Replica for Local {
         }
         Ok(())
     }
-    fn join(&self, wid: &str, bytes: &[u8]) -> Result<()> {
-        self.lock()?.join_workspace(wid, bytes)?;
+    fn join(&self, wid: &str, input: &mut dyn Read) -> Result<()> {
+        self.lock()?.join_sync_archive(wid, input)?;
         self.changed();
         Ok(())
     }

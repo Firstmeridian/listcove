@@ -13,7 +13,7 @@ use state::{Peer, State, now};
 use std::{
     collections::HashMap,
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Read, Seek},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
@@ -24,15 +24,17 @@ use std::{
     time::Duration,
 };
 
-/// The returned snapshot and its heads must be read under one host lock.
+pub use wire::SnapshotFormat;
+
+/// The written snapshot and its heads must be read under one host lock.
 /// Merge/join must validate and commit on disk before returning success.
 pub trait Replica: Send + Sync + 'static {
     fn workspace_id(&self) -> Result<String>;
     fn heads(&self) -> Result<String>;
-    fn snapshot(&self) -> Result<(String, Vec<u8>)>;
-    fn merge(&self, bytes: &[u8]) -> Result<()>;
+    fn snapshot(&self, format: SnapshotFormat, output: &mut std::fs::File) -> Result<String>;
+    fn merge(&self, input: &mut dyn Read) -> Result<()>;
     /// Explicit initialization; the implementation must refuse to replace local edits.
-    fn join(&self, workspace: &str, bytes: &[u8]) -> Result<()>;
+    fn join(&self, workspace: &str, input: &mut dyn Read) -> Result<()>;
 }
 
 #[derive(Default)]
@@ -41,6 +43,15 @@ struct Progress {
     confirmed_heads: Option<String>,
     error: Option<String>,
 }
+
+#[derive(Debug)]
+struct SnapshotRequiresUpgrade;
+impl std::fmt::Display for SnapshotRequiresUpgrade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("upgrade both ListCove devices to sync this workspace")
+    }
+}
+impl std::error::Error for SnapshotRequiresUpgrade {}
 
 type Connections = HashMap<u64, (String, TcpStream)>;
 struct Inner {
@@ -80,9 +91,19 @@ impl Inner {
         Ok(identity::hash(self.replica.heads()?.as_bytes()))
     }
 
-    fn committed_snapshot(&self) -> Result<(String, Vec<u8>)> {
-        let (heads, bytes) = self.replica.snapshot()?;
-        Ok((identity::hash(heads.as_bytes()), bytes))
+    fn committed_snapshot(&self, format: SnapshotFormat) -> Result<(String, fs::File)> {
+        let mut file = tempfile::tempfile_in(&self.dir)?;
+        let heads = self.replica.snapshot(format, &mut file).map_err(|error| {
+            if format == SnapshotFormat::Legacy
+                && error.to_string().starts_with("snapshot size_limit")
+            {
+                SnapshotRequiresUpgrade.into()
+            } else {
+                error
+            }
+        })?;
+        file.rewind()?;
+        Ok((identity::hash(heads.as_bytes()), file))
     }
 
     fn with_trust<T>(

@@ -104,6 +104,7 @@ function App() {
   );
 }
 type Draft = {
+  session: number;
   id?: string;
   task?: Task;
   planned?: string;
@@ -133,14 +134,19 @@ function Workspace({
     [message, setMessage] = useState("");
   const [filters, setFilters] = useState<Query>(() => localRead("filters", {})),
     [sortChoice, setSort] = useState<Record<string, string>>({});
-  const [rows, setRows] = useState<Task[]>([]),
-    [ready, setReady] = useState(false),
+  const [result, setResult] = useState<{
+      key: string;
+      revision: number;
+      tasks: Task[];
+    } | null>(null),
     [selection, setSelection] = useState<string[]>([]);
   const [detail, setDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0),
     [day, setDay] = useState(localDay()),
     [zone, setZone] = useState(timezone);
-  const main = useRef<HTMLElement>(null),
+  const nextDetailSession = useRef(0),
+    main = useRef<HTMLElement>(null),
+    restoreScroll = useRef(true),
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
   const [scope, setScope] = useState<Query>(() =>
     localRead("scope", { view: "all", timezone: timezone() }),
@@ -162,7 +168,9 @@ function Workspace({
     today: day,
     timezone: zone,
   };
-  const key = JSON.stringify(query);
+  const key = JSON.stringify([data?.workspace_id, data?.writer_id, query]);
+  const currentResult = result?.key === key ? result : null;
+  const ready = currentResult?.revision === revision;
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -240,18 +248,14 @@ function Workspace({
   useEffect(() => {
     if (!taskPage || !data) return;
     let alive = true;
-    setReady(false);
     const timeout = setTimeout(() => {
       void call<{ tasks: Task[] }>("search_tasks", query)
         .then((r) => {
-          if (alive) {
-            setRows(r.tasks);
-            setReady(true);
-          }
+          if (alive) setResult({ key, revision, tasks: r.tasks });
         })
         .catch((e) => {
           if (alive) {
-            setRows([]);
+            setResult(null);
             setError(errorMessage(e));
           }
         });
@@ -262,18 +266,22 @@ function Workspace({
     };
   }, [key, taskPage, revision]);
   useEffect(() => {
-    if (main.current) main.current.scrollTop = scroll.current[page] || 0;
-  }, [page]);
+    if (main.current && restoreScroll.current && (!taskPage || ready)) {
+      main.current.scrollTop = scroll.current[page] || 0;
+      restoreScroll.current = false;
+    }
+  }, [page, taskPage, ready]);
   useEffect(() => {
     if (!message) return;
     const tick = setTimeout(() => setMessage(""), 3500);
     return () => clearTimeout(tick);
   }, [message]);
   function go(next: string) {
-    if (main.current) {
+    if (next !== page && main.current && !restoreScroll.current) {
       scroll.current[page] = main.current.scrollTop;
       localWrite("scroll", scroll.current);
     }
+    if (next !== page) restoreScroll.current = true;
     setPage(next);
     localWrite("page", next);
     setDrawer(false);
@@ -330,7 +338,11 @@ function Workspace({
     !filters.to &&
     !filters.tag_ids?.length &&
     (!filters.state || filters.state === "all");
-  const closeDetail = () => setDetail(null);
+  const openDetail = (draft: Omit<Draft, "session">) =>
+    setDetail({ ...draft, session: ++nextDetailSession.current });
+  const session = detail?.session;
+  const closeDetail = () =>
+    setDetail((current) => (current?.session === session ? null : current));
   useEffect(() => {
     const id = detail?.id;
     if (!id) return;
@@ -339,7 +351,9 @@ function Workspace({
       .then((row) => {
         if (active)
           setDetail((d) =>
-            d?.id === id && (d.task?.version !== row.version || d.readError)
+            d &&
+            d.session === session &&
+            (d.task?.version !== row.version || d.readError)
               ? { ...d, task: row, readError: undefined }
               : d,
           );
@@ -347,14 +361,16 @@ function Workspace({
       .catch((e) => {
         if (active)
           setDetail((d) =>
-            d?.id === id ? { ...d, readError: errorMessage(e) } : d,
+            d && d.session === session
+              ? { ...d, readError: errorMessage(e) }
+              : d,
           );
       });
     return () => {
       active = false;
     };
-  }, [detail?.id, detail?.attempt, revision]);
-  const openTask = (task: Task) => setDetail({ id: task.id });
+  }, [session, detail?.id, detail?.attempt, revision]);
+  const openTask = (task: Task) => openDetail({ id: task.id });
   const lists = available(data?.lists || []),
     groups = available(data?.groups || []),
     byGroup = new Map<string, typeof lists>();
@@ -536,7 +552,7 @@ function Workspace({
                 )}
                 {taskPage && (
                   <TaskList
-                    rows={rows}
+                    rows={currentResult?.tasks ?? []}
                     data={data}
                     view={page}
                     list={list}
@@ -555,7 +571,7 @@ function Workspace({
                     base={query}
                     revision={revision}
                     open={openTask}
-                    create={(planned, due) => setDetail({ planned, due })}
+                    create={(planned, due) => openDetail({ planned, due })}
                     error={setError}
                     scope={setScope}
                   />
@@ -617,7 +633,7 @@ function Workspace({
                     )}
                     {(!detail.id || detail.task) && (
                       <Editor
-                        key={detail.id}
+                        key={detail.session}
                         snapshot={data}
                         task={detail.task}
                         defaultList={list}

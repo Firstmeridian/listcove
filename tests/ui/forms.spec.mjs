@@ -53,32 +53,56 @@ const test = base.extend({
     let workspace = path.join(directory, "工作区 A");
     let host = startHost(workspace);
     const files = { open: null, save: null };
-    await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
-      if (cmd === "dispatch") return host.command(args.op, args.input);
-      if (cmd.startsWith("plugin:event|")) return 1;
-      if (cmd === "plugin:dialog|open") return files.open;
-      if (cmd === "plugin:dialog|save") {
-        const before = files.beforeSave;
-        files.beforeSave = null;
-        if (before) await before();
-        return files.save;
-      }
-      throw Error("Unexpected native invocation " + cmd);
-    });
-    await page.addInitScript(() => {
-      window.__TAURI_INTERNALS__ = {
-        invoke: (cmd, args) => window.listcoveTestTransport(cmd, args),
-        transformCallback: () => 1,
-        unregisterCallback: () => {},
-      };
-    });
-    try {
+    const heldReplies = new Map();
+    async function attachPage(page) {
+      await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
+        if (cmd === "dispatch") {
+          const after = heldReplies.get(args.op);
+          heldReplies.delete(args.op);
+          const result = await host.command(args.op, args.input);
+          await after?.(result);
+          return result;
+        }
+        if (cmd.startsWith("plugin:event|")) return 1;
+        if (cmd === "plugin:dialog|open") return files.open;
+        if (cmd === "plugin:dialog|save") {
+          const before = files.beforeSave;
+          files.beforeSave = null;
+          if (before) await before();
+          return files.save;
+        }
+        throw Error("Unexpected native invocation " + cmd);
+      });
+      await page.addInitScript(() => {
+        window.__TAURI_INTERNALS__ = {
+          invoke: (cmd, args) => window.listcoveTestTransport(cmd, args),
+          transformCallback: () => 1,
+          unregisterCallback: () => {},
+        };
+      });
       await page.goto("/");
       await expect(page.locator("#quick-title")).toBeVisible();
+    }
+    try {
+      await attachPage(page);
       await use({
         page,
         files,
         directory,
+        openWindow: async () => {
+          const second = await page.context().newPage();
+          await attachPage(second);
+          return second;
+        },
+        holdNextReply: (op) => {
+          const received = Promise.withResolvers();
+          const resume = Promise.withResolvers();
+          heldReplies.set(op, (result) => {
+            received.resolve(result);
+            return resume.promise;
+          });
+          return { received: received.promise, release: resume.resolve };
+        },
         get workspace() {
           return workspace;
         },
@@ -531,6 +555,67 @@ test("从任务详情保存每月规则并按原计划日期生成实例", async
   expect((await call("snapshot")).tasks).toHaveLength(3);
 });
 
+test("重复规则草稿遇到另一窗口的提交时保留草稿并要求载入最新规则", async ({
+  app,
+}) => {
+  const { page, call, openWindow } = app;
+  const {
+    tasks: [series],
+  } = await call("create_tasks", {
+    tasks: [{ title: "两窗口系列" }],
+  });
+  await call("set_recurrence", {
+    id: series.id,
+    frequency: "weekly",
+    start: "2026-12-01",
+    timezone: "Asia/Hong_Kong",
+  });
+  await page.reload();
+  const other = await openWindow();
+  const save = (p) => p.getByRole("button", { name: "保存重复规则" });
+  for (const p of [page, other]) {
+    await p.locator(".task-content").filter({ hasText: "两窗口系列" }).click();
+    await p.getByText("重复任务", { exact: true }).click();
+    await expect(p.getByLabel("频率")).toHaveValue("weekly");
+  }
+  await page.getByLabel("间隔").fill("2");
+  // Hold only the detail reads in this window. The other window and both
+  // save commands still use the real host, including its version check.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const reads = new Promise((resolve) => {
+      window.releaseDetailReads = resolve;
+    });
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "dispatch" && args.op === "get_task") await reads;
+      return invoke(cmd, args);
+    };
+  });
+  await other.getByLabel("频率").selectOption("monthly");
+  await save(other).click();
+  const readRule = async () =>
+    (await call("get_task", { id: series.id })).recurrence;
+  await expect
+    .poll(readRule)
+    .toMatchObject({ frequency: "monthly", interval: 1 });
+  await save(page).click();
+  await expect(page.getByRole("alert")).toContainText("重复规则未保存");
+  await page.evaluate(() => window.releaseDetailReads());
+  await expect(save(page)).toBeDisabled();
+  await expect(page.getByLabel("间隔")).toHaveValue("2");
+  expect(await readRule()).toMatchObject({ frequency: "monthly", interval: 1 });
+  await page.getByRole("button", { name: "放弃草稿并载入最新规则" }).click();
+  await expect(page.getByLabel("频率")).toHaveValue("monthly");
+  await expect(page.getByLabel("间隔")).toHaveValue("1");
+  await page.getByLabel("间隔").fill("2");
+  await save(page).click();
+  await expect
+    .poll(readRule)
+    .toMatchObject({ frequency: "monthly", interval: 2 });
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(other.getByLabel("间隔")).toHaveValue("2");
+});
+
 test("系统保存对话框期间工作区变更须重新预览", async ({ app }) => {
   const { page, files, directory, call } = app;
   await newTask(page, "预览前");
@@ -791,4 +876,130 @@ test("详情加载可关闭、旧读取隔离、失败可重试且刷新保留�
   expect((await call("get_task", { id: second.id })).title).toBe(
     "Updated by another client",
   );
+});
+
+test("切换清单后等待对应查询，再操作同名任务", async ({ app }) => {
+  const { page, call } = app;
+  const firstList = await call("create_list", { name: "清单 A" });
+  const secondList = await call("create_list", { name: "清单 B" });
+  const {
+    tasks: [first, second],
+  } = await call("create_tasks", {
+    tasks: [firstList, secondList].map((list) => ({
+      title: "相同标题",
+      list_id: list.id,
+    })),
+  });
+  await page.reload();
+  await jump(page, "list/" + firstList.id);
+  const complete = page.getByRole("button", {
+    name: "完成 相同标题",
+    exact: true,
+  });
+  await expect(page.locator(".task-row")).toHaveCount(1);
+  await expect(complete).toBeVisible();
+
+  const next = app.holdNextReply("search_tasks");
+  try {
+    await jump(page, "list/" + secondList.id);
+    await expect(page.getByRole("heading", { name: "清单 B" })).toBeVisible();
+    expect((await next.received).tasks.map((row) => row.id)).toEqual([
+      second.id,
+    ]);
+    await expect(page.locator(".task-row")).toHaveCount(0);
+  } finally {
+    next.release();
+  }
+
+  await complete.click();
+  await expect
+    .poll(async () => (await call("get_task", { id: second.id })).state)
+    .toBe("completed");
+  expect((await call("get_task", { id: first.id })).state).toBe("open");
+});
+
+test("快速新增提交至收到回执期间锁定草稿，随后可继续新增", async ({ app }) => {
+  const { page, call } = app;
+  const composer = quick(page);
+  const title = composer.getByRole("textbox", { name: "添加待办" });
+  const notes = composer.getByLabel("备注");
+  await title.fill("第一项");
+  await notes.fill("先提交的备注");
+  const saved = app.holdNextReply("save_task");
+  try {
+    await title.press("Enter");
+    const { id } = await saved.received;
+    expect(await call("get_task", { id })).toMatchObject({
+      title: "第一项",
+      notes: "先提交的备注",
+    });
+    for (const control of [
+      title,
+      notes,
+      composer.getByRole("button", { name: "所属清单" }),
+      composer.getByRole("button", { name: "标签" }),
+      composer.getByLabel("计划日期"),
+      composer.getByLabel("截止要求"),
+      composer.getByLabel("标记重要"),
+      composer.getByRole("button", { name: "正在保存…" }),
+    ]) {
+      await expect(control).toBeDisabled();
+    }
+  } finally {
+    saved.release();
+  }
+  await expect(title).toBeEnabled();
+  await expect(title).toHaveValue("");
+  await title.fill("第二项");
+  await notes.fill("后提交的备注");
+  await title.press("Enter");
+  await expect(page.locator(".task-row")).toHaveCount(2);
+  await app.restart();
+  expect(
+    (await call("snapshot")).tasks
+      .map(({ title, notes }) => [title, notes])
+      .sort(),
+  ).toEqual([
+    ["第一项", "先提交的备注"],
+    ["第二项", "后提交的备注"],
+  ]);
+});
+
+test("详情的迟到保存回执保留此后打开的草稿，包括同一任务", async ({ app }) => {
+  const { page, call } = app;
+  const {
+    tasks: [first, second],
+  } = await call("create_tasks", {
+    tasks: [{ title: "详情 A" }, { title: "详情 B" }],
+  });
+  await page.reload();
+  const row = (task) =>
+    page.locator(".task-content").filter({ hasText: task.title });
+  const dialog = page.getByRole("dialog");
+  const notes = dialog.getByLabel("备注");
+  const toast = page.getByRole("status").filter({ hasText: "本机已保存" });
+  for (const nextTask of [second, first]) {
+    await row(first).click();
+    const submitted = "已提交 · " + nextTask.title;
+    await notes.fill(submitted);
+    const pending = app.holdNextReply("save_task");
+    const unsaved = "未提交 · " + nextTask.title;
+    try {
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      await pending.received;
+      await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+      await row(nextTask).click();
+      await expect(dialog.getByLabel("任务标题")).toHaveValue(nextTask.title);
+      await notes.fill(unsaved);
+      await expect(toast).toHaveCount(0);
+    } finally {
+      pending.release();
+    }
+    await expect(toast).toBeVisible();
+    await expect(notes).toHaveValue(unsaved);
+    expect((await call("get_task", { id: first.id })).notes).toBe(submitted);
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await call("get_task", { id: nextTask.id })).notes).toBe(unsaved);
+  }
 });

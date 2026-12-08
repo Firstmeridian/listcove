@@ -253,6 +253,7 @@ export function Editor({
             quick ? t("添加待办", "Add a task") : t("任务标题", "Task title")
           }
           id={quick ? "quick-title" : "detail-title"}
+          disabled={busy}
           value={title}
           onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
@@ -278,6 +279,7 @@ export function Editor({
             type="button"
             className="icon"
             aria-expanded={expanded}
+            disabled={busy}
             aria-label={t("展开或收起草稿", "Expand or collapse draft")}
             onClick={() => setExpanded(!expanded)}
           >
@@ -286,7 +288,7 @@ export function Editor({
         )}
       </div>
       {expanded && (
-        <div className="form-body">
+        <fieldset className="form-body" disabled={busy}>
           <label>
             {t("备注", "Notes")}
             <textarea
@@ -388,14 +390,14 @@ export function Editor({
             </div>
           )}
           <div className="actions">
-            <button type="button" disabled={busy} onClick={close}>
+            <button type="button" onClick={close}>
               {t("取消", "Cancel")}
             </button>
-            <button className="primary" type="submit" disabled={busy}>
+            <button className="primary" type="submit">
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
       {original && !quick && (
         <TaskExtras task={task ?? original} refresh={refresh} close={close} />

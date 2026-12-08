@@ -40,14 +40,26 @@ export function TaskExtras({
   const [step, setStep] = useState(""),
     [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
-  const [freq, setFreq] = useState(task.recurrence?.frequency || "weekly"),
-    [start, setStart] = useState(
-      task.recurrence?.start || task.planned_date || localDay(),
-    ),
-    [through, setThrough] = useState(localDay());
-  const [interval, setIntervalValue] = useState(task.recurrence?.interval ?? 1),
-    [until, setUntil] = useState(task.recurrence?.until ?? "");
-  const [zone, setZone] = useState(task.recurrence?.timezone || timezone());
+  type Rule = NonNullable<Task["recurrence"]>;
+  const [draft, setDraft] = useState<{ version: string; rule: Rule } | null>(
+    null,
+  );
+  const [through, setThrough] = useState(localDay);
+  const rule = draft?.rule ??
+    task.recurrence ?? {
+      frequency: "weekly",
+      start: task.planned_date || localDay(),
+      timezone: timezone(),
+      interval: 1,
+      until: null,
+    };
+  const staleRule = !!draft && draft.version !== task.version;
+  function editRule(fields: Partial<Rule>) {
+    setDraft({
+      version: draft?.version ?? task.version,
+      rule: { ...rule, ...fields },
+    });
+  }
   const [events, setEvents] = useState<EventRecord[]>([]),
     [eventId, setEventId] = useState(""),
     [field, setField] = useState("");
@@ -275,7 +287,10 @@ export function TaskExtras({
             <div className="columns">
               <label>
                 {t("频率", "Frequency")}
-                <select value={freq} onChange={(e) => setFreq(e.target.value)}>
+                <select
+                  value={rule.frequency}
+                  onChange={(e) => editRule({ frequency: e.target.value })}
+                >
                   {[
                     ["daily", "每天", "Daily"],
                     ["weekly", "每周", "Weekly"],
@@ -292,8 +307,8 @@ export function TaskExtras({
                 {t("起始日期", "Starts on")}
                 <input
                   type="date"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
+                  value={rule.start}
+                  onChange={(e) => editRule({ start: e.target.value })}
                 />
               </label>
             </div>
@@ -304,22 +319,27 @@ export function TaskExtras({
                   type="number"
                   min={1}
                   max={365}
-                  value={interval}
-                  onChange={(e) => setIntervalValue(Number(e.target.value))}
+                  value={rule.interval}
+                  onChange={(e) =>
+                    editRule({ interval: Number(e.target.value) })
+                  }
                 />
               </label>
               <label>
                 {t("结束日期（可选）", "End date (optional)")}
                 <input
                   type="date"
-                  value={until}
-                  onChange={(e) => setUntil(e.target.value)}
+                  value={rule.until ?? ""}
+                  onChange={(e) => editRule({ until: e.target.value || null })}
                 />
               </label>
             </div>
             <label>
               {t("规则时区", "Rule timezone")}
-              <input value={zone} onChange={(e) => setZone(e.target.value)} />
+              <input
+                value={rule.timezone}
+                onChange={(e) => editRule({ timezone: e.target.value })}
+              />
             </label>
             {task.conflicts?.recurrence && (
               <p role="status">
@@ -329,18 +349,51 @@ export function TaskExtras({
                 )}
               </p>
             )}
+            {staleRule && (
+              <div>
+                <p role="status">
+                  {t(
+                    "任务已更新。载入最新规则后可重新编辑。",
+                    "This task has changed. Load the latest rule to edit it.",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(null);
+                    setErr("");
+                  }}
+                >
+                  {t(
+                    "放弃草稿并载入最新规则",
+                    "Discard draft and load latest rule",
+                  )}
+                </button>
+              </div>
+            )}
             <button
               type="button"
+              disabled={staleRule}
               onClick={() =>
-                void run(() =>
-                  mutate("set_recurrence", {
-                    frequency: freq,
-                    start,
-                    timezone: zone,
-                    interval,
-                    ...(until ? { until } : {}),
-                  }),
-                )
+                void run(async () => {
+                  try {
+                    await mutate("set_recurrence", {
+                      ...rule,
+                      expected_version: draft?.version ?? task.version,
+                    });
+                    setDraft(null);
+                  } catch (error) {
+                    if (!errorMessage(error).includes("stale_version"))
+                      throw error;
+                    refresh();
+                    throw new Error(
+                      t(
+                        "任务已更新，重复规则未保存。",
+                        "The task changed before the rule could be saved.",
+                      ),
+                    );
+                  }
+                })
               }
             >
               {t("保存重复规则", "Save recurrence rule")}
@@ -357,7 +410,12 @@ export function TaskExtras({
               type="button"
               disabled={!task.recurrence || !!task.conflicts?.recurrence}
               onClick={() =>
-                void run(() => mutate("generate_occurrences", { through }))
+                void run(() =>
+                  mutate("generate_occurrences", {
+                    through,
+                    expected_version: task.version,
+                  }),
+                )
               }
             >
               {t("生成实例", "Generate occurrences")}

@@ -473,6 +473,7 @@ main {
 }
 .form-body {
   padding: 0.5rem 1rem 1rem;
+  border: 0;
 }
 .columns,
 .pref-grid,

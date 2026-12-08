@@ -584,6 +584,138 @@ fn import_switches_series_on_only_by_explicit_choice() -> Result<()> {
 }
 
 #[test]
+fn extend_and_import_long_series_count_only_missing_occurrences() -> Result<()> {
+    let (_dir, mut w) = ws()?;
+    let series = create(&mut w, "long series")["id"].clone();
+    let mut rule = json!({"id":series,"frequency":"daily","start":"2024-01-01","until":"2025-05-16","timezone":"UTC"});
+    call(&mut w, "set_recurrence", rule.clone());
+    let through = |id: &Value, day: &str| json!({"id":id,"through":day});
+    let heads = w.sync_heads()?;
+    let over_budget = w.command("generate_occurrences", through(&series, "2025-05-15"));
+    assert!(over_budget.unwrap_err().to_string().contains("maximum 500"));
+    assert_eq!(heads, w.sync_heads()?);
+    for (day, expected) in [("2025-02-03", 400), ("2025-05-15", 101)] {
+        let result = call(&mut w, "generate_occurrences", through(&series, day));
+        assert_eq!(result["ids"].as_array().unwrap().len(), expected);
+    }
+    let oid = |series: &Value, date: &str| format!("r-{}-{date}", series.as_str().unwrap());
+    call(
+        &mut w,
+        "update_task",
+        json!({"id":oid(&series,"2024-01-10"),"planned_date":"2024-06-06"}),
+    );
+    call(
+        &mut w,
+        "delete_task",
+        json!({"id":oid(&series,"2024-01-11")}),
+    );
+    let document = call(
+        &mut w,
+        "export_json",
+        json!({"scope":"all","include_series":true,"include_deleted":true}),
+    );
+    let tasks = document["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 502);
+    let series_pos = tasks.iter().position(|task| task["id"] == series).unwrap();
+
+    rule["until"] = json!("2025-05-17");
+    call(&mut w, "set_recurrence", rule);
+    let extra = call(
+        &mut w,
+        "generate_occurrences",
+        through(&series, "2025-05-16"),
+    );
+    assert_eq!(extra["ids"], json!([oid(&series, "2025-05-16")]));
+
+    let (dir, mut copy) = ws()?;
+    let imported = call(
+        &mut copy,
+        "import_json",
+        json!({"job_id":"long-series","document":document}),
+    );
+    let copied = &imported["ids"][series_pos];
+    let next = through(copied, "2025-05-16");
+    let result = call(&mut copy, "generate_occurrences", next.clone());
+    // A copy has no cursor yet. Return every newly covered ID (existing API),
+    // but only the last occurrence needed a new task and a generation event.
+    assert_eq!(result["ids"].as_array().unwrap().len(), 502);
+    assert_eq!(result["ids"][501], oid(copied, "2025-05-16"));
+    drop(copy);
+    let mut copy = Workspace::open(dir.path())?;
+    assert_eq!(
+        call(&mut copy, "generate_occurrences", next)["ids"],
+        json!([])
+    );
+    assert_eq!(
+        get(&mut copy, &json!(oid(copied, "2024-01-10")))["planned_date"],
+        "2024-06-06"
+    );
+    assert_eq!(
+        get(&mut copy, &json!(oid(copied, "2024-01-11")))["deleted"],
+        true
+    );
+    let generated: i64 = copy.connection().query_row(
+        "SELECT count(*) FROM activity WHERE json_extract(body,'$.op')='generate_occurrence'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(generated, 1);
+    Ok(())
+}
+
+#[test]
+fn fill_gaps_in_a_partial_series_after_changing_its_interval() -> Result<()> {
+    let (_dir, mut w) = ws()?;
+    let series = create(&mut w, "partial")["id"].clone();
+    let mut rule =
+        json!({"id":series,"frequency":"daily","start":"9999-12-25","timezone":"UTC","interval":3});
+    call(&mut w, "set_recurrence", rule.clone());
+    let request = json!({"id":series,"through":"9999-12-31"});
+    let sparse = call(&mut w, "generate_occurrences", request.clone());
+    assert_eq!(sparse["ids"].as_array().unwrap().len(), 3);
+    // Change the interval; the old end date is no proof of coverage for this schedule.
+    rule["interval"] = json!(1);
+    call(&mut w, "set_recurrence", rule);
+    let selected = json!([series, sparse["ids"][0], sparse["ids"][2]]);
+    let doc = call(
+        &mut w,
+        "export_json",
+        json!({"scope":"selected","ids":selected,"include_series":true}),
+    );
+    assert_eq!(
+        call(&mut w, "generate_occurrences", request)["ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+    let series_pos = doc["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|t| t["id"] == series)
+        .unwrap();
+    let (_dir, mut copy) = ws()?;
+    let imported = call(
+        &mut copy,
+        "import_json",
+        json!({"job_id":"partial","document":doc}),
+    );
+    let copied = &imported["ids"][series_pos];
+    let generated = call(
+        &mut copy,
+        "generate_occurrences",
+        json!({"id":copied,"through":"9999-12-31"}),
+    );
+    assert_eq!(generated["ids"].as_array().unwrap().len(), 7);
+    let gap = get(&mut copy, &generated["ids"][3]);
+    assert_eq!(gap["original_date"], "9999-12-28");
+    assert_eq!(gap["series_id"], *copied);
+    assert_eq!(call(&mut copy, "search_tasks", json!({}))["total"], 8);
+    Ok(())
+}
+
+#[test]
 fn attachment_rollback_keeps_preexisting_objects_and_discards_its_new_file() -> Result<()> {
     let (dir, mut w) = ws()?;
     let task = create(&mut w, "file holder");

@@ -203,7 +203,7 @@ fn check_new_tag_references(ws: &Workspace, client: &Client, args: &Value) -> Re
     }
     Ok(())
 }
-fn task_info(task: &Value, detail: bool) -> Value {
+fn task_info(task: &mut Value, detail: bool) -> Value {
     let mut out = json!({});
     for field in [
         "id",
@@ -216,7 +216,7 @@ fn task_info(task: &Value, detail: bool) -> Value {
         "planned_date",
         "version",
     ] {
-        out[field] = task[field].clone();
+        out[field] = task[field].take();
     }
     if detail {
         for field in [
@@ -228,14 +228,20 @@ fn task_info(task: &Value, detail: bool) -> Value {
             "completed_at",
             "steps",
         ] {
-            out[field] = task[field].clone();
+            out[field] = task[field].take();
         }
     }
     out
 }
-fn page(items: Vec<Value>, args: &Value, key: &str) -> Value {
-    let total = items.len();
-    json!({(key):items.into_iter().skip(args["offset"].as_u64().unwrap_or(0) as usize).take(args["limit"].as_u64().unwrap_or(50) as usize).collect::<Vec<_>>(),"total":total})
+fn pagination(args: &Value) -> (usize, usize) {
+    // Schema validation accepts integral decimals and bounds both fields well
+    // below the exact-integer range of f64 and the range of a 32-bit usize.
+    let read = |key: &str, default| {
+        args.get(key).map_or(default, |value| {
+            value.as_f64().expect("validated pagination number") as usize
+        })
+    };
+    (read("offset", 0), read("limit", 50))
 }
 fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> Result<Value> {
     ensure!(client.grants(tool), "permission_denied");
@@ -268,11 +274,11 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
                     items.push(json!({"id":id,"name":data["name"]}));
                 }
             }
-            return Ok(page(
-                items,
-                &args,
-                if kind == "tag" { "tags" } else { "lists" },
-            ));
+            let (offset, limit) = pagination(&args);
+            let total = items.len();
+            let page: Vec<_> = items.into_iter().skip(offset).take(limit).collect();
+            let key = if kind == "tag" { "tags" } else { "lists" };
+            return Ok(json!({(key):page,"total":total}));
         }
         "search_tasks" => {
             if let Some(allowed) = &client.list_ids {
@@ -286,9 +292,9 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
                 }
                 args["list_ids"] = json!(ids);
             }
-            if args.get("limit").is_none() {
-                args["limit"] = json!(50);
-            }
+            let (offset, limit) = pagination(&args);
+            args["offset"] = json!(offset);
+            args["limit"] = json!(limit);
             let mut output = ws.command("search_tasks", args)?;
             if let Some(tasks) = output["tasks"].as_array_mut() {
                 for t in tasks {
@@ -299,7 +305,7 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
         }
         "get_task" => {
             check_task(ws, client, args["id"].as_str().unwrap())?;
-            return Ok(task_info(&ws.command("get_task", args)?, true));
+            return Ok(task_info(&mut ws.command("get_task", args)?, true));
         }
         "create_tasks" => {
             for (i, task) in args["tasks"].as_array().unwrap().iter().enumerate() {
@@ -405,9 +411,12 @@ pub fn mcp(ws: &mut Workspace, token: &str, method: &str, params: &Value) -> Res
         ],
     )?;
     match result {
-        Ok(r) => Ok(
-            json!({"content":[{"type":"text","text":r.to_string()}],"structuredContent":r,"isError":false}),
-        ),
+        Ok(r) => {
+            let mut reply =
+                json!({"content":[{"type":"text","text":r.to_string()}],"isError":false});
+            reply["structuredContent"] = r;
+            Ok(reply)
+        }
         Err(_) => Ok(
             json!({"content":[{"type":"text","text":error.unwrap().to_string()}],"isError":true}),
         ),

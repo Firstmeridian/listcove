@@ -20,6 +20,121 @@ fn tool_error(reply: &Value) -> Result<Value> {
 }
 
 #[test]
+fn mcp_paginates_all_read_tools_with_json_schema_integers() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut ws = Workspace::open(root.path())?;
+    access::init(ws.connection())?;
+    let client = access::settings(&mut ws, "ai_create", json!({"name":"Reader"}))?;
+    let token = client["token"].as_str().unwrap();
+    let mut lists = Vec::new();
+    for name in ["A", "B", "Private"] {
+        let task = ws.command(
+            "save_task",
+            json!({
+                "task":{"title":name},"new_list":{"name":name},"new_tags":[{"name":name}]
+            }),
+        )?;
+        if name != "Private" {
+            lists.push(task["list_id"].clone());
+        }
+    }
+    access::settings(
+        &mut ws,
+        "ai_grant",
+        json!({"id":client["id"],"tools":[],"list_ids":lists}),
+    )?;
+    for (name, field) in [
+        ("list_lists", "lists"),
+        ("list_tags", "tags"),
+        ("search_tasks", "tasks"),
+    ] {
+        let all = call(&mut ws, token, name, json!({}))?;
+        let results = &all["structuredContent"][field];
+        assert_eq!(results.as_array().unwrap().len(), 2);
+        for args in [r#"{"offset":1,"limit":1}"#, r#"{"offset":1.0,"limit":1e0}"#] {
+            let page = call(&mut ws, token, name, serde_json::from_str(args)?)?;
+            assert_eq!(
+                page["structuredContent"],
+                json!({(field):[results[1]],"total":2}),
+                "{name}"
+            );
+        }
+        for args in [
+            json!({"offset":0.5}),
+            json!({"limit":0.0}),
+            json!({"limit":201.0}),
+            json!({"offset":100000001.0}),
+        ] {
+            let rejected = call(&mut ws, token, name, args)?;
+            assert_eq!(tool_error(&rejected)?["code"], "invalid_input", "{name}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mcp_reads_complete_saved_task_against_its_advertised_output_schemas() -> Result<()> {
+    use listcove_host::ipc;
+    use std::sync::{Arc, Mutex};
+
+    let root = tempfile::tempdir()?;
+    let mut ws = Workspace::open(root.path())?;
+    access::init(ws.connection())?;
+    let client = access::settings(&mut ws, "ai_create", json!({"name":"Reader"}))?;
+    let token = client["token"].as_str().unwrap();
+    // The core's byte limit also permits characters that expand when JSON-escaped.
+    let note = "\u{0001}".repeat(262_144);
+    let tags: Vec<_> = (0..1025)
+        .map(|n| json!({"name":format!("Tag {n}")}))
+        .collect();
+    let task = ws.command(
+        "save_task",
+        json!({"task":{"title":"Complete task","notes":note},"new_tags":tags}),
+    )?;
+    let ws = Mutex::new(ws);
+    let _server = ipc::listen(
+        root.path(),
+        Arc::new(move |token, method, params| {
+            access::mcp(&mut ws.lock().unwrap(), token, method, params)
+        }),
+    )?;
+    let descriptor = ipc::request(root.path(), token, "tools/list", &json!({}))?;
+    for (name, args) in [
+        ("search_tasks", json!({})),
+        ("get_task", json!({"id":task["id"]})),
+    ] {
+        let schema = descriptor["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap();
+        let reply = ipc::request(
+            root.path(),
+            token,
+            "tools/call",
+            &json!({"name":name,"arguments":args}),
+        )?;
+        assert_eq!(reply["isError"], false);
+        let structured = &reply["structuredContent"];
+        assert!(
+            jsonschema::validator_for(&schema["outputSchema"])?.is_valid(structured),
+            "{name} output schema"
+        );
+        let text: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap())?;
+        assert!(text == *structured);
+        let task = if name == "get_task" {
+            assert!(structured["notes"].as_str() == Some(note.as_str()));
+            structured
+        } else {
+            &structured["tasks"][0]
+        };
+        assert_eq!(task["tag_ids"].as_array().unwrap().len(), 1025);
+    }
+    Ok(())
+}
+
+#[test]
 fn replay_after_removing_the_last_visible_tag_checks_current_grants() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut ws = Workspace::open(tmp.path())?;

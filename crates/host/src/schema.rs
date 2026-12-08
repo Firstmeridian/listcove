@@ -20,7 +20,12 @@ fn id() -> Value {
     json!({"type":"string","minLength":1,"maxLength":256})
 }
 fn ids() -> Value {
-    json!({"type":"array","items":id(),"maxItems":1024,"uniqueItems":true})
+    json!({"type":"array","items":id(),"uniqueItems":true})
+}
+fn bounded_ids() -> Value {
+    let mut schema = ids();
+    schema["maxItems"] = json!(1024);
+    schema
 }
 fn nullable(shape: Value) -> Value {
     json!({"anyOf":[shape,{"type":"null"}]})
@@ -38,7 +43,7 @@ fn schema(tool: &str) -> Value {
         "list_lists" | "list_tags" => object(page, &[]),
         "get_task" => object(json!({"id":id()}), &["id"]),
         "search_tasks" => {
-            let mut fields = json!({"list_ids":ids(),"tag_ids":ids(),"tag_mode":{"enum":["any","all"]},
+            let mut fields = json!({"list_ids":bounded_ids(),"tag_ids":bounded_ids(),"tag_mode":{"enum":["any","all"]},
                 "view":{"enum":["all","today","planned","important","unassigned","trash"]},"state":{"enum":["open","completed","all"]},
                 "text":string(),"dimension":{"enum":["planned","due"]},"from":id(),"to":id(),"undated":{"type":"boolean"},
                 "today":id(),"timezone":id(),"sort":{"enum":["created","manual","due"]}});
@@ -49,7 +54,7 @@ fn schema(tool: &str) -> Value {
             object(fields, &[])
         }
         "create_tasks" => {
-            props["tag_ids"] = ids();
+            props["tag_ids"] = bounded_ids();
             object(
                 json!({"tasks":{"type":"array","minItems":1,"maxItems":50,"items":object(props,&["title","list_id"])},"idempotency_key":id()}),
                 &["tasks", "idempotency_key"],
@@ -60,8 +65,8 @@ fn schema(tool: &str) -> Value {
                 .as_object_mut()
                 .unwrap()
                 .extend(pre.as_object().unwrap().clone());
-            props["add_tags"] = ids();
-            props["remove_tags"] = ids();
+            props["add_tags"] = bounded_ids();
+            props["remove_tags"] = bounded_ids();
             object(props, &["id", "idempotency_key"])
         }
         "set_task_completed" => {
@@ -105,7 +110,7 @@ fn output_schema(name: &str) -> Value {
         "list_tags" => paged("tags", category),
         "search_tasks" => paged("tasks", summary),
         "get_task" => {
-            fields.as_object_mut().unwrap().extend(json!({"notes":string(),"reminder":{"type":["object","null"]},"deleted":{"type":"boolean"},
+            fields.as_object_mut().unwrap().extend(json!({"notes":{"type":"string"},"reminder":{"type":["object","null"]},"deleted":{"type":"boolean"},
                 "created_at":id(),"updated_at":id(),"completed_at":nullable(id()),"steps":{"type":"array","items":{"type":"object"}}}).as_object().unwrap().clone());
             object(
                 fields,
@@ -120,7 +125,7 @@ fn output_schema(name: &str) -> Value {
             )
         }
         _ => object(
-            json!({"object_ids":ids(),"saved":{"const":"local"}}),
+            json!({"object_ids":bounded_ids(),"saved":{"const":"local"}}),
             &["object_ids", "saved"],
         ),
     }

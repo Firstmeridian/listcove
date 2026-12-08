@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
     path::Path,
     sync::{
@@ -23,6 +23,12 @@ const MAX: usize = 2 * 1024 * 1024;
 struct Endpoint {
     port: u16,
     proof_key: String,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum HostReply {
+    Value(Value),
+    Error(String),
 }
 fn proof(key: &str, nonce: &str) -> String {
     let mut h = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC key");
@@ -41,8 +47,9 @@ fn line(r: &mut impl BufRead) -> Result<Option<Value>> {
     );
     Ok(Some(serde_json::from_slice(&bytes)?))
 }
-fn send(w: &mut impl Write, data: &Value) -> Result<()> {
-    serde_json::to_writer(&mut *w, data)?;
+fn send(w: &mut impl Write, data: &impl Serialize) -> Result<()> {
+    let mut w = BufWriter::new(w);
+    serde_json::to_writer(&mut w, data)?;
     w.write_all(b"\n")?;
     w.flush()?;
     Ok(())
@@ -112,8 +119,10 @@ pub fn listen(dir: &Path, handler: Arc<Handler>) -> Result<LocalServer> {
                             &req["params"],
                         );
                         let payload = match reply {
-                            Ok(v) => json!({"value":v}),
-                            Err(_) => json!({"error":"Host rejected the request or credential"}),
+                            Ok(v) => HostReply::Value(v),
+                            Err(_) => {
+                                HostReply::Error("Host rejected the request or credential".into())
+                            }
                         };
                         send(&mut conn, &payload)
                     };
@@ -149,10 +158,22 @@ pub fn request(dir: &Path, token: &str, method: &str, params: &Value) -> Result<
         &mut conn,
         &json!({"token":token,"method":method,"params":params}),
     )?;
-    let data = line(&mut r)?.context("response lost")?;
-    data.get("value")
-        .cloned()
-        .context("Host rejected the request or credential")
+    read_reply(r)
+}
+fn read_reply(mut reader: impl BufRead) -> Result<Value> {
+    // The authenticated host sends one compact JSON object followed by a newline.
+    // Persisted data and its MCP text encoding can exceed the input frame limit.
+    let mut json = serde_json::Deserializer::from_reader(&mut reader);
+    let reply = HostReply::deserialize(&mut json).context("invalid or incomplete host response")?;
+    let mut end = [0u8];
+    reader
+        .read_exact(&mut end)
+        .context("incomplete host response")?;
+    ensure!(&end == b"\n", "invalid host response terminator");
+    match reply {
+        HostReply::Value(value) => Ok(value),
+        HostReply::Error(_) => anyhow::bail!("Host rejected the request or credential"),
+    }
 }
 pub fn stdio(dir: &Path) -> Result<()> {
     let mut input = std::io::stdin().lock();
@@ -181,12 +202,11 @@ pub fn stdio(dir: &Path) -> Result<()> {
                 continue;
             }
         };
-        let response = match result {
-            Ok(value) => json!({"jsonrpc":"2.0","id":id,"result":value}),
-            Err(err) => {
-                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":err.to_string()}})
-            }
-        };
+        let mut response = json!({"jsonrpc":"2.0","id":id});
+        match result {
+            Ok(value) => response["result"] = value,
+            Err(err) => response["error"] = json!({"code":-32000,"message":err.to_string()}),
+        }
         send(&mut output, &response)?;
     }
     Ok(())
@@ -198,6 +218,25 @@ mod tests {
     use crate::access;
     use listcove_core::Workspace;
     use std::sync::{Mutex, mpsc};
+
+    #[test]
+    fn host_reply_requires_a_complete_success_frame() -> Result<()> {
+        let valid = b"{\"value\":{\"ok\":true}}\n";
+        assert_eq!(read_reply(&valid[..])?, json!({"ok":true}));
+        for length in 0..valid.len() {
+            assert!(read_reply(&valid[..length]).is_err());
+        }
+        for invalid in [
+            r#"{"error":"rejected"}"#,
+            r#"{"unexpected":true}"#,
+            r#"{"value":1,"error":"rejected"}"#,
+            r#"{"value":1}garbage"#,
+        ] {
+            let frame = format!("{invalid}\n");
+            assert!(read_reply(frame.as_bytes()).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn disconnected_stdio_adapter_retries_after_disk_commit() -> Result<()> {

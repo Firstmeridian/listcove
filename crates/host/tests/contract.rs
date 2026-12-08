@@ -12,6 +12,135 @@ fn call(ws: &mut Workspace, token: &str, name: &str, args: Value) -> Result<Valu
     )
 }
 
+fn tool_error(reply: &Value) -> Result<Value> {
+    assert_eq!(reply["isError"], true);
+    Ok(serde_json::from_str(
+        reply["content"][0]["text"].as_str().unwrap(),
+    )?)
+}
+
+#[test]
+fn replay_after_removing_the_last_visible_tag_checks_current_grants() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut ws = Workspace::open(tmp.path())?;
+    access::init(ws.connection())?;
+    let client = access::settings(&mut ws, "ai_create", json!({"name":"Scoped editor"}))?;
+    let token = client["token"].as_str().unwrap();
+    let grant = json!({"id":client["id"],"tools":["update_task"],"list_ids":["inbox"]});
+    access::settings(&mut ws, "ai_grant", grant.clone())?;
+    let tag = ws.command("create_tag", json!({"name":"Tag"}))?["id"].clone();
+    let task = ws.command(
+        "save_task",
+        json!({"task":{"title":"Tagged","tag_ids":[tag]}}),
+    )?;
+    let args = json!({"id":task["id"],"remove_tags":[tag],"idempotency_key":"remove-last","expected_version":task["version"]});
+    let saved = call(&mut ws, token, "update_task", args.clone())?;
+    assert_eq!(
+        saved["structuredContent"],
+        json!({"object_ids":[task["id"]],"saved":"local"})
+    );
+    let committed = ws.sync_heads()?;
+    drop(ws);
+    let mut ws = Workspace::open(tmp.path())?;
+    assert_eq!(
+        call(&mut ws, token, "list_tags", json!({}))?["structuredContent"]["total"],
+        0
+    );
+    assert_eq!(saved, call(&mut ws, token, "update_task", args.clone())?);
+
+    let mut changed = args.clone();
+    changed["notes"] = json!("new request");
+    assert_eq!(
+        tool_error(&call(&mut ws, token, "update_task", changed)?)?["code"],
+        "idempotency_conflict"
+    );
+    let mut fresh = args.clone();
+    fresh["idempotency_key"] = json!("new key");
+    assert_eq!(
+        tool_error(&call(&mut ws, token, "update_task", fresh)?)?["code"],
+        "object_unavailable"
+    );
+    let second = access::settings(&mut ws, "ai_create", json!({"name":"Different client"}))?;
+    let mut second_grant = grant.clone();
+    second_grant["id"] = second["id"].clone();
+    access::settings(&mut ws, "ai_grant", second_grant)?;
+    assert_eq!(
+        tool_error(&call(
+            &mut ws,
+            second["token"].as_str().unwrap(),
+            "update_task",
+            args.clone()
+        )?)?["code"],
+        "object_unavailable"
+    );
+    assert_eq!(ws.sync_heads()?, committed);
+
+    let mut no_lists = grant.clone();
+    no_lists["list_ids"] = json!([]);
+    access::settings(&mut ws, "ai_grant", no_lists)?;
+    assert_eq!(
+        tool_error(&call(&mut ws, token, "update_task", args.clone())?)?["code"],
+        "object_unavailable"
+    );
+    let mut read_only = grant;
+    read_only["tools"] = json!([]);
+    access::settings(&mut ws, "ai_grant", read_only)?;
+    assert_eq!(
+        tool_error(&call(&mut ws, token, "update_task", args.clone())?)?["code"],
+        "permission_denied"
+    );
+    access::settings(&mut ws, "ai_revoke", json!({"id":client["id"]}))?;
+    assert_eq!(
+        call(&mut ws, token, "update_task", args)
+            .unwrap_err()
+            .to_string(),
+        "credential_denied"
+    );
+    Ok(())
+}
+
+#[test]
+fn tagged_batch_replay_requires_every_returned_task_to_remain_in_scope() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut ws = Workspace::open(tmp.path())?;
+    access::init(ws.connection())?;
+    let client = access::settings(&mut ws, "ai_create", json!({"name":"Batch editor"}))?;
+    let token = client["token"].as_str().unwrap();
+    access::settings(
+        &mut ws,
+        "ai_grant",
+        json!({"id":client["id"],"tools":["create_tasks"],"list_ids":["inbox"]}),
+    )?;
+    let tag = ws.command("create_tag", json!({"name":"Tag"}))?["id"].clone();
+    let initial = ws.command(
+        "save_task",
+        json!({"task":{"title":"Original","tag_ids":[tag]}}),
+    )?;
+    let args = json!({"tasks":[{"title":"First","list_id":"inbox"},{"title":"Second","list_id":"inbox","tag_ids":[tag]}],"idempotency_key":"tagged-batch"});
+    let saved = call(&mut ws, token, "create_tasks", args.clone())?;
+    let ids = saved["structuredContent"]["object_ids"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    for id in [&initial["id"], &ids[1]] {
+        ws.command("update_task", json!({"id":id,"remove_tags":[tag]}))?;
+    }
+    assert_eq!(saved, call(&mut ws, token, "create_tasks", args.clone())?);
+    let mut fresh = args.clone();
+    fresh["idempotency_key"] = json!("another-batch");
+    let denied = call(&mut ws, token, "create_tasks", fresh)?;
+    assert_eq!(
+        tool_error(&denied)?,
+        json!({"code":"object_unavailable","field":"/tasks/1/tag_ids"})
+    );
+    let private = ws.command("create_list", json!({"name":"Other"}))?;
+    ws.command("update_task", json!({"id":ids[1],"list_id":private["id"]}))?;
+    let before = ws.sync_heads()?;
+    let denied = call(&mut ws, token, "create_tasks", args)?;
+    assert_eq!(tool_error(&denied)?, json!({"code":"object_unavailable"}));
+    assert!(!denied.to_string().contains(ids[1].as_str().unwrap()));
+    assert_eq!(before, ws.sync_heads()?);
+    Ok(())
+}
+
 #[test]
 fn fresh_restore_cannot_reactivate_previous_local_access() -> Result<()> {
     let tmp = tempfile::tempdir()?;

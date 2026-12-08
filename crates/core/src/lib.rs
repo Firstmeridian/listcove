@@ -40,6 +40,12 @@ pub struct Workspace {
     author: String,
     _lock: File,
 }
+
+struct NewReceipt<'a> {
+    client: &'a str,
+    key: &'a str,
+    fingerprint: String,
+}
 fn heads(d: &mut AutoCommit) -> String {
     let mut h: Vec<_> = d.get_heads().iter().map(ToString::to_string).collect();
     h.sort();
@@ -171,6 +177,8 @@ fn persist(
 }
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self> {
+        let directory = std::path::absolute(root)?;
+        let root = directory.as_path();
         fs::create_dir_all(root)?;
         let lock = File::options()
             .write(true)
@@ -256,7 +264,7 @@ impl Workspace {
         Ok(Self {
             conn,
             doc,
-            root: root.to_owned(),
+            root: directory,
             writer,
             author,
             _lock: lock,
@@ -264,6 +272,9 @@ impl Workspace {
     }
     pub fn connection(&self) -> &Connection {
         &self.conn
+    }
+    pub fn directory(&self) -> &Path {
+        &self.root
     }
     pub fn workspace_id(&self) -> Result<String> {
         Ok(read(&self.doc, "workspace")?
@@ -286,11 +297,47 @@ impl Workspace {
         client_id: &str,
         key: &str,
     ) -> Result<Value> {
+        self.command_idempotent_checked(op, input, client_id, key, |_, _| Ok(()))
+    }
+
+    /// The caller checks current access to the operation and its returned objects
+    /// on every call. Mutation-only prerequisites apply when a new write is needed.
+    pub fn command_idempotent_checked(
+        &mut self,
+        op: &str,
+        mut input: Value,
+        client_id: &str,
+        key: &str,
+        check_new_write: impl FnOnce(&Self, &Value) -> Result<()>,
+    ) -> Result<Value> {
         ensure!(
             !client_id.is_empty() && !key.is_empty() && key.len() <= 256,
             "invalid_idempotency_key"
         );
-        self.change(op, input, Some((client_id, key)))
+        input.sort_all_objects();
+        let fingerprint = digest(&serde_json::to_vec(&input)?);
+        if let Some((saved, result)) = self
+            .conn
+            .query_row(
+                "SELECT input,result FROM command_receipt WHERE client=? AND op=? AND key=?",
+                (client_id, op, key),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+        {
+            ensure!(saved == fingerprint, "idempotency_key_reused");
+            return Ok(serde_json::from_str(&result)?);
+        }
+        check_new_write(self, &input)?;
+        self.change(
+            op,
+            input,
+            Some(NewReceipt {
+                client: client_id,
+                key,
+                fingerprint,
+            }),
+        )
     }
     fn rows(&self, kind: &str) -> Result<Vec<Value>> {
         let mut stmt = self
@@ -412,40 +459,13 @@ impl Workspace {
             _ => self.change(op, v, None),
         }
     }
-    fn change(
-        &mut self,
-        op: &str,
-        mut input: Value,
-        receipt: Option<(&str, &str)>,
-    ) -> Result<Value> {
-        if receipt.is_some() {
-            input.sort_all_objects();
-        }
-        let fingerprint = receipt
-            .map(|_| serde_json::to_vec(&input).map(|bytes| digest(&bytes)))
-            .transpose()?;
-        if let Some((client, key)) = receipt
-            && let Some((saved, result)) = self
-                .conn
-                .query_row(
-                    "SELECT input,result FROM command_receipt WHERE client=? AND op=? AND key=?",
-                    (client, op, key),
-                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-                )
-                .optional()?
-        {
-            ensure!(
-                Some(saved.as_str()) == fingerprint.as_deref(),
-                "idempotency_key_reused"
-            );
-            return Ok(serde_json::from_str(&result)?);
-        }
+    fn change(&mut self, op: &str, input: Value, receipt: Option<NewReceipt<'_>>) -> Result<Value> {
         let mut batch = transfer::BlobBatch::default();
         let mut d = self.doc.clone();
         let mut edit = Edit::new(
             &mut d,
             &self.author,
-            receipt.map(|r| r.0).unwrap_or("desktop"),
+            receipt.as_ref().map_or("desktop", |r| r.client),
         );
         let result = match op {
             "set_recurrence" | "generate_occurrences" => recurrence::run(&mut edit, op, &input)?,
@@ -464,10 +484,16 @@ impl Workspace {
         if !delta.objects.is_empty() {
             persist(&tx, &mut d, Some(&delta))?;
         }
-        if let Some((client, key)) = receipt {
+        if let Some(receipt) = receipt {
             tx.execute(
                 "INSERT INTO command_receipt VALUES(?,?,?,?,?)",
-                params![client, op, key, fingerprint, result.to_string()],
+                params![
+                    receipt.client,
+                    op,
+                    receipt.key,
+                    receipt.fingerprint,
+                    result.to_string()
+                ],
             )?;
         }
         tx.commit()?;

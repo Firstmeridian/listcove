@@ -1,5 +1,5 @@
 import { test as base, expect } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -50,7 +50,7 @@ function startHost(directory) {
 const test = base.extend({
   app: async ({ page }, use) => {
     const directory = await mkdtemp(path.join(tmpdir(), "listcove-form-"));
-    let workspace = path.join(directory, "workspace");
+    let workspace = path.join(directory, "工作区 A");
     let host = startHost(workspace);
     const files = { open: null, save: null };
     await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
@@ -79,6 +79,9 @@ const test = base.extend({
         page,
         files,
         directory,
+        get workspace() {
+          return workspace;
+        },
         call: (...args) => host.command(...args),
         restart: async (fresh = false) => {
           await host.stop();
@@ -557,8 +560,39 @@ test("授权配置、撤销和当前完成数与历史动作", async ({ app }) =
   await page.getByRole("button", { name: "添加只读客户端" }).click();
   const config = page.getByLabel("MCP 客户端配置");
   const profile = JSON.parse(await config.inputValue()).mcpServers.listcove;
+  expect(profile.command).toBe((await call("ai_state")).executable);
   expect(profile.args).toEqual(["--mcp"]);
+  expect(profile.env.LISTCOVE_WORKSPACE).toBe(app.workspace);
   expect(profile.env.LISTCOVE_TOKEN.startsWith("lc_")).toBe(true);
+  await call("test_start_mcp");
+  function readFromProfile() {
+    const requests = [
+      { id: 1, method: "initialize", params: {} },
+      {
+        id: 2,
+        method: "tools/call",
+        params: { name: "list_lists", arguments: {} },
+      },
+    ];
+    const child = spawnSync(profile.command, profile.args, {
+      cwd: app.directory,
+      env: {
+        ...process.env,
+        LISTCOVE_WORKSPACE: path.join(app.directory, "other workspace"),
+        ...profile.env,
+      },
+      input: requests
+        .map((request) => JSON.stringify({ jsonrpc: "2.0", ...request }) + "\n")
+        .join(""),
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    expect(child.status).toBe(0);
+    return JSON.parse(child.stdout.trim().split("\n").at(-1));
+  }
+  expect(
+    readFromProfile().result.structuredContent.lists.map((l) => l.id),
+  ).toEqual(["inbox"]);
   await page.getByRole("button", { name: "完成并隐藏" }).click();
   await expect(config).toHaveCount(0);
   await page.locator("details.client summary").click();
@@ -580,6 +614,7 @@ test("授权配置、撤销和当前完成数与历史动作", async ({ app }) =
   await page.getByRole("button", { name: "撤销客户端", exact: true }).click();
   await page.getByRole("button", { name: "确认撤销凭据", exact: true }).click();
   await expect(page.locator(".client")).toHaveCount(0);
+  expect(readFromProfile().error.code).toBe(-32000);
   await jump(page, "all");
   await newTask(page, "当前与历史");
   await page

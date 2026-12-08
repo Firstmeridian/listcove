@@ -1,11 +1,12 @@
 //! Test-only stdio transport for browser integration tests. Never bundled.
 use anyhow::{Context, Result};
 use listcove_core::Workspace;
-use listcove_host::{access, local_command, reminders};
+use listcove_host::{access, ipc, local_command, reminders};
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
+    sync::{Arc, Mutex},
 };
 fn main() -> Result<()> {
     let root = PathBuf::from(
@@ -13,15 +14,33 @@ fn main() -> Result<()> {
             .nth(1)
             .context("isolated test workspace path required")?,
     );
-    let mut ws = Workspace::open(&root)?;
+    if root.as_os_str() == "--mcp" {
+        return ipc::stdio(&listcove_host::directory()?);
+    }
+    let ws = Workspace::open(&root)?;
     access::init(ws.connection())?;
     reminders::init(ws.connection())?;
+    let state = Arc::new(Mutex::new(ws));
+    let mut mcp_server = None;
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line?)?;
         let op = request["op"].as_str().context("missing op")?;
         let input = request["input"].clone();
+        let mut ws = state.lock().unwrap();
         let result = match op {
+            "test_start_mcp" => {
+                if mcp_server.is_none() {
+                    let state = Arc::clone(&state);
+                    mcp_server = Some(ipc::listen(
+                        &root,
+                        Arc::new(move |token, method, params| {
+                            access::mcp(&mut state.lock().unwrap(), token, method, params)
+                        }),
+                    )?);
+                }
+                Ok(json!({}))
+            }
             "reminder_state" => {
                 reminders::state(ws.connection(), &ws.workspace_id()?, "unavailable")
             }

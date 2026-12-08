@@ -177,6 +177,7 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                 id: string;
                 token: string;
                 executable: string;
+                workspace: string;
               }>("ai_create", { name });
               setName("");
               setConfig(
@@ -186,7 +187,10 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                       listcove: {
                         command: r.executable,
                         args: ["--mcp"],
-                        env: { LISTCOVE_TOKEN: r.token },
+                        env: {
+                          LISTCOVE_WORKSPACE: r.workspace,
+                          LISTCOVE_TOKEN: r.token,
+                        },
                       },
                     },
                   },

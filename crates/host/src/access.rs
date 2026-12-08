@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 pub fn init(db: &Connection) -> Result<()> {
@@ -71,13 +72,18 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
         "ai_create" => {
             let name = args["name"].as_str().unwrap_or("").trim();
             ensure!(!name.is_empty() && name.len() <= 256, "invalid client name");
+            let workspace = ws
+                .directory()
+                .to_str()
+                .context("workspace path is not UTF-8")?;
+            let executable = path.to_str().context("executable path is not UTF-8")?;
             let id = Uuid::new_v4().to_string();
             let token = format!("lc_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
             db.execute(
                 "INSERT INTO mcp_client VALUES(?,?,?,?,?,?)",
                 params![id, wid, name, hash(&token), "[]", "null"],
             )?;
-            Ok(json!({"id":id,"token":token,"executable":path}))
+            Ok(json!({"id":id,"token":token,"executable":executable,"workspace":workspace}))
         }
         "ai_grant" => {
             let id = args["id"].as_str().context("missing client")?;
@@ -152,20 +158,50 @@ fn check_task(ws: &Workspace, client: &Client, id: &str) -> Result<()> {
     );
     Ok(())
 }
-fn scoped_tags(
-    db: &Connection,
-    client: &Client,
-) -> Result<Option<std::collections::HashSet<String>>> {
-    let Some(lists) = &client.list_ids else {
-        return Ok(None);
-    };
+fn scoped_tags(db: &Connection, lists: &[String]) -> Result<HashSet<String>> {
     let mut stmt = db.prepare(
         "SELECT DISTINCT tags.value FROM object o, json_each(o.body,'$.tag_ids') tags
         WHERE o.kind='task' AND json_extract(o.body,'$.deleted')=0
         AND json_extract(o.body,'$.list_id') IN (SELECT value FROM json_each(?))",
     )?;
     let rows = stmt.query_map([serde_json::to_string(lists)?], |r| r.get::<_, String>(0))?;
-    Ok(Some(rows.collect::<rusqlite::Result<_>>()?))
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn check_new_tag_references(ws: &Workspace, client: &Client, args: &Value) -> Result<()> {
+    let Some(lists) = &client.list_ids else {
+        return Ok(());
+    };
+    let batch = args["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, task)| (Some(index), &task["tag_ids"]));
+    let update = ["add_tags", "remove_tags"]
+        .into_iter()
+        .map(|field| (None, &args[field]));
+    let mut groups = batch
+        .chain(update)
+        .filter_map(|(index, value)| Some((index, value.as_array()?)))
+        .filter(|(_, ids)| !ids.is_empty())
+        .peekable();
+    if groups.peek().is_none() {
+        return Ok(());
+    }
+    let allowed = scoped_tags(ws.connection(), lists)?;
+    for (index, ids) in groups {
+        if ids
+            .iter()
+            .any(|tag| !allowed.contains(tag.as_str().unwrap()))
+        {
+            if let Some(i) = index {
+                bail!("object_unavailable /tasks/{i}/tag_ids");
+            }
+            bail!("object_unavailable");
+        }
+    }
+    Ok(())
 }
 fn task_info(task: &Value, detail: bool) -> Value {
     let mut out = json!({});
@@ -213,7 +249,11 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
             let kind = if tool == "list_tags" { "tag" } else { "list" };
             let mut items = Vec::new();
             let tags = if kind == "tag" {
-                scoped_tags(db, client)?
+                client
+                    .list_ids
+                    .as_deref()
+                    .map(|lists| scoped_tags(db, lists))
+                    .transpose()?
             } else {
                 None
             };
@@ -262,36 +302,17 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
             return Ok(task_info(&ws.command("get_task", args)?, true));
         }
         "create_tasks" => {
-            let tags = scoped_tags(db, client)?;
             for (i, task) in args["tasks"].as_array().unwrap().iter().enumerate() {
                 ensure!(
                     client.list(task["list_id"].as_str().unwrap()),
                     "object_unavailable /tasks/{i}/list_id"
                 );
-                for tag in task["tag_ids"].as_array().into_iter().flatten() {
-                    ensure!(
-                        tags.as_ref()
-                            .is_none_or(|set| set.contains(tag.as_str().unwrap())),
-                        "object_unavailable /tasks/{i}/tag_ids"
-                    );
-                }
             }
         }
         "update_task" | "set_task_completed" => {
             check_task(ws, client, args["id"].as_str().unwrap())?;
             if let Some(dest) = args["list_id"].as_str() {
                 ensure!(client.list(dest), "object_unavailable");
-            }
-            let tags = scoped_tags(db, client)?;
-            for tag in ["add_tags", "remove_tags"]
-                .iter()
-                .flat_map(|k| args[*k].as_array().into_iter().flatten())
-            {
-                ensure!(
-                    tags.as_ref()
-                        .is_none_or(|set| set.contains(tag.as_str().unwrap())),
-                    "object_unavailable"
-                );
             }
         }
         "create_tag" | "create_list" => ensure!(client.list_ids.is_none(), "permission_denied"),
@@ -302,7 +323,13 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
         .unwrap()
         .remove("idempotency_key")
         .unwrap();
-    let result = ws.command_idempotent(tool, args, &client.id, key.as_str().unwrap())?;
+    let result = ws.command_idempotent_checked(
+        tool,
+        args,
+        &client.id,
+        key.as_str().unwrap(),
+        |ws, input| check_new_tag_references(ws, client, input),
+    )?;
     let ids = if tool == "create_tasks" {
         result["tasks"]
             .as_array()

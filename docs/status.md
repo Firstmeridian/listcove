@@ -6,20 +6,21 @@
 | --- | --- | --- | --- | --- |
 | [T-001](implementation/01-implementation-guide.md#t-001) | M0 · 建立可运行的桌面应用与 Rust 核心骨架 | done | macOS 开发入口和打包资源均启动真实原生窗口，受权 MCP 从同一宿主读回；独立 Rust 核心检查通过。 | [开发窗口](verification/dev-window.md)、[原生窗口](verification/native.md)、[核心](verification/core.md) |
 | [T-002](implementation/01-implementation-guide.md#t-002) | M1 · 保存任务、清单和标签，支持重启读取 | done | 工作区连接实测 bundled SQLite 3.54.1；重启、事务回滚、单写宿主、批量幂等及并发分支通过。本机存储 v2 对恢复目标执行一次性初始化。 | [核心](verification/core.md) |
-| [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | done | 真实 WKWebView 与 stdio 双向写入并重启读回；草稿回滚、权限、幂等、五种范围及 JSON 往返通过，新安装恢复历史与关系。 | [原生双向](verification/native.md)、[界面](verification/ui.md)、[安装恢复](verification/macos-install.md) |
+| [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | done | 真实 WKWebView 与 stdio 双向写入并重启读回；草稿回滚、权限、幂等、五种范围及 JSON 往返通过，新安装恢复历史与关系。 | [原生双向](verification/native.md)、[界面](verification/ui.md)、[安装恢复](verification/macos-install.md)、[审查修复](bugs.md#bug-0010) |
 | [T-004](implementation/01-implementation-guide.md#t-004) | M2 · 验证离线合并、字段恢复和共享排序 | done | 不同到达顺序及重放收敛。恢复标题保留较新的备注与标签，共享重排保持任务版本和时间。 | [核心](verification/core.md)、[历史界面](verification/ui.md) |
-| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | done | Mac 与 Windows 通过限时邀请自动配对。两端各自离线修改同一任务并重启，恢复网络后两端在手动同步前已读到新标题和新备注。手动同步后双方确认；Mac 移除配对后两端原数据仍可读。 | [真实双机](verification/physical-lan.md)、[脱敏回执](verification/receipts/physical-lan.json)、[同机隔离](verification/desktop-pair.md)、[协议回归](../crates/lan/README.md) |
-| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期、分类草稿、窄窗、双语和中文输入法通过。已修复立即重开详情显示旧备注，16 项界面回归通过。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md) |
-| [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | done | 提醒失效及恢复、统计和 AI 授权通过。Windows toast、Linux dunst 历史均出现唯一测试标题。授权后的 macOS 安装版通过窗口打开、后台、退出后重开与本机禁用四项系统受理检查，横幅肉眼观察单列。 | [宿主](verification/host.md)、[设置](verification/ui.md)、[macOS 授权与回执](verification/mac-reminders.md) |
-| [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | done | 两端同一重复实例独立生成和修改后唯一且保留双方编辑；步骤归属与真实附件在全新安装恢复，内容摘要一致。 | [重复与格式](verification/core.md)、[附件及新安装](verification/macos-install.md) |
-| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | done | Windows、macOS、普通 Ubuntu 正式包完成旧库 v1→v2 升级和全新安装恢复；同一 DEB 在 WSLg 打开真实窗口。已实测三平台运行期提醒、两机通过局域网离线互改及重连。Mac App 为 ad hoc 签名，DMG 未签名，分发包未经公证。 | [安装包与平台回执](verification/platforms.md)、[LC-01～18](verification/coverage.md)、[实机同步](verification/physical-lan.md)、[Mac 提醒](verification/mac-reminders.md) |
+| [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | done | Mac 与 Windows 通过限时邀请自动配对。两端各自离线修改同一任务并重启，恢复网络后两端在手动同步前已读到新标题和新备注。手动同步后双方确认；Mac 移除配对后两端原数据仍可读。 | [真实双机](verification/physical-lan.md)、[脱敏回执](verification/receipts/physical-lan.json)、[同机隔离](verification/desktop-pair.md)、[协议回归](../crates/lan/README.md)、[审查修复](bugs.md#bug-0009) |
+| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期、分类草稿、窄窗、双语和中文输入法通过。已修复立即重开详情显示旧备注，16 项界面回归通过。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md)、[审查修复](bugs.md#bug-0008) |
+| [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | done | 提醒失效及恢复、统计和 AI 授权通过。Windows toast、Linux dunst 历史均出现唯一测试标题。授权后的 macOS 安装版通过窗口打开、后台、退出后重开与本机禁用四项系统受理检查，横幅肉眼观察单列。 | [宿主](verification/host.md)、[设置](verification/ui.md)、[macOS 授权与回执](verification/mac-reminders.md)、[审查修复](bugs.md#bug-0011) |
+| [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | done | 两端同一重复实例独立生成和修改后唯一且保留双方编辑；步骤归属与真实附件在全新安装恢复，内容摘要一致。 | [重复与格式](verification/core.md)、[附件及新安装](verification/macos-install.md)、[审查修复](bugs.md#bug-0009) |
+| [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | done | Windows、macOS、普通 Ubuntu 正式包完成旧库 v1→v2 升级和全新安装恢复；同一 DEB 在 WSLg 打开真实窗口。已实测三平台运行期提醒、两机通过局域网离线互改及重连。Mac App 为 ad hoc 签名，DMG 未签名，分发包未经公证。 | [安装包与平台回执](verification/platforms.md)、[LC-01～18](verification/coverage.md)、[实机同步](verification/physical-lan.md)、[Mac 提醒](verification/mac-reminders.md)、[审查修复](bugs.md#bug-0012) |
 
 ## 当前交接
 
-- **基线**　开发分支 `codex/listcove-desktop`，初始主分支 `146de0e`。分发包取自 `6d3e219767c67cf524907665da01825c0e62605b` 干净检出；旧版安装夹具固定在 `d341568`。[分发构建与 CI](https://github.com/Firstmeridian/listcove/actions/runs/47813753996)
-- **本轮结果**　T-001～T-009 均达到约定的退出条件。本机 Rust 31/31、界面 16/16 通过。三个正式安装包、校验和、发布说明与验收凭证位于 `artifacts/release/0.1.0/`。[平台验收](verification/platforms.md) · [适用需求与证据](verification/coverage.md)
+- **基线**　开发分支 `codex/listcove-desktop`，初始主分支 `146de0e`。分发包取自 `6d3e219767c67cf524907665da01825c0e62605b` 干净检出；当时的旧版安装夹具取自 `d341568`。[分发构建与 CI](https://github.com/Firstmeridian/listcove/actions/runs/47813753996)
+- **首轮交付**　T-001～T-009 均达到约定的退出条件。本机 Rust 31/31、界面 16/16 通过。三个正式安装包、校验和、发布说明与验收凭证位于 `artifacts/release/0.1.0/`。[平台验收](verification/platforms.md) · [适用需求与证据](verification/coverage.md)
 - **现场结果**　两台实机先验证了并发改标题的两个候选，再验证了并发改不同字段。Mac、Windows 在手动同步前都显示同一标题和备注，Mac 已提交的 heads 摘要与 Windows 确认值一致。两端均从 UI 回读，移除配对后数据保留。[双机回执](verification/physical-lan.md)
 - **分支交接**　原分支 `codex/listcove-desktop` 保留在 `bc27d74`，其末轮 CI 四项均通过。审查分支 `dev/desktop-implementation` 保留 20 个原提交的顺序、作者与逐条文件树，英文历史末端为 `d4c163b`。最终 PR 从该分支指向 `main`。[逐条哈希映射与复验方法](verification/branch-history.md) · [原分支 CI](https://github.com/Firstmeridian/listcove/actions/runs/47877265191)
+- **PR #1 修订**　截至产品提交 `2c33674`，本机 Rust 全项 40/40（含真实 TLS、组播及性能基线），Playwright 19/19，Clippy、类型、格式及生产构建均通过。覆盖快速新增归属、MCP 幂等和工作区定位、大附件完整恢复与双向同步。新构建采用审查分支中的等价升级夹具。每轮 CI 的安装包与回执按提交 SHA 命名，供核对具体修订。[五项缺陷记录](bugs.md#bug-0008) · [开发分支平台验收](https://github.com/Firstmeridian/listcove/actions/workflows/desktop.yml?query=branch%3Adev%2Fdesktop-implementation)
 
 ## 当前待明确项
 

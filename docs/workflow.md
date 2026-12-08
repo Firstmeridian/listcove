@@ -49,6 +49,16 @@
 | Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
 | 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
 
+PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复验。可独立运行下列回归，或使用上表的完整套件。
+
+| 检查 | 命令 |
+| --- | --- |
+| 完整备份超过 128 MiB、旧包恢复、失败后重试 | `cargo test --locked -p listcove-core --test archive -- --nocapture` |
+| 两端离线各添附件后收敛、空设备接收超过 128 MiB 的实际载荷 | `cargo test --locked -p listcove-lan --test workspaces offline_attachment_union_syncs_and_pairs_above_legacy_capacity` |
+| 混合版本的双向 TLS、小包与超限提示 | `cargo test --locked -p listcove-lan mixed_version_tls_preserves_v1_frames_and_remote_upgrade_message` |
+| MCP 重放后再次授权、批量操作返回对象的范围 | `cargo test --locked -p listcove-host --test contract replay` |
+| 快速新增归属及原样运行 AI 页生成的 stdio 配置 | 构建上述 `form_driver` 后运行 `npm run test:ui` |
+
 构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
 
 安装升级和全新恢复使用 `python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json`。macOS 安装后可执行 `/Applications/ListCove.app/Contents/MacOS/listcove --notification-status` 查询系统当前许可；此命令只读，不触发授权弹窗。

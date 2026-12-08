@@ -1,5 +1,7 @@
 # ListCove 0.1.0 平台验收
 
+PR #1 修订的构建和回执由各次推送的四项 CI 作业保留。安装包按同次构建的提交 SHA 取用。下表记录首轮发放的安装包；修订版另存于本机 `artifacts/release/0.1.0-<短提交>-<运行号>/`。[修订验收](https://github.com/Firstmeridian/listcove/pull/1/checks) · [数据修复](../bugs.md#bug-0009)
+
 交付候选来自干净提交 `6d3e219767c67cf524907665da01825c0e62605b`。同一轮 CI 为三个平台生成安装包。下载时核对 GitHub 归档 SHA-256，再核对安装包、构建清单及安装回执中的摘要。本机交付目录为 `artifacts/release/0.1.0/`，原始机器回执在 `artifacts/ci/47813753996/`。[Actions 构建与原始产物](https://github.com/Firstmeridian/listcove/actions/runs/47813753996)
 
 | 目标与安装包 | 安装版的实际结果 |

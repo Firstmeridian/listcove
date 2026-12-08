@@ -58,6 +58,9 @@ PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复
 | 混合版本的双向 TLS、小包与超限提示 | `cargo test --locked -p listcove-lan mixed_version_tls_preserves_v1_frames_and_remote_upgrade_message` |
 | MCP 重放后再次授权、批量操作返回对象的范围 | `cargo test --locked -p listcove-host --test contract replay` |
 | 快速新增归属及原样运行 AI 页生成的 stdio 配置 | 构建上述 `form_driver` 后运行 `npm run test:ui` |
+| 切换清单、保存回执与双窗口规则编辑 | 构建 `form_driver` 后运行 `npm run test:ui`。可通过 `LISTCOVE_CHROMIUM` 指定本机 Chrome Headless Shell 的可执行文件路径。 |
+| 长系列续建及部分导入后补齐实例 | `cargo test --locked -p listcove-core --test workspace series` |
+| 各读取工具的分页、已保存长备注的输出与传输 | `cargo test --locked -p listcove-host --test contract mcp_` |
 
 构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
 

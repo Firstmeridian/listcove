@@ -112,6 +112,120 @@ async function newTask(page, title) {
   ).toBeVisible();
 }
 const quick = (p) => p.locator(".composer");
+test("快速新增空表单在首次进入、保存及切换清单后使用当前清单", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const a = await call("create_list", { name: "清单 A" });
+  const b = await call("create_list", { name: "清单 B" });
+  await page.reload();
+  await jump(page, "list/" + a.id);
+  await newTask(page, "A 中第一项");
+  await jump(page, "list/" + b.id);
+  await newTask(page, "B 中第一项");
+
+  const title = page.locator("#quick-title");
+  const picker = quick(page).getByRole("button", {
+    name: "所属清单",
+    exact: true,
+  });
+  await title.click();
+  await expect(picker).toHaveText("清单 B");
+  await picker.click();
+  await quick(page).getByRole("textbox", { name: "搜索选项" }).fill("清单 A");
+  await jump(page, "all");
+  await title.click();
+  await expect(picker).toHaveText("收集箱");
+  await title.fill("全部页第一项");
+  await title.press("Enter");
+  await expect(page.locator(".task-content")).toHaveCount(3);
+  const { tasks } = await call("snapshot");
+  expect(Object.fromEntries(tasks.map((t) => [t.title, t.list_id]))).toEqual({
+    "A 中第一项": a.id,
+    "B 中第一项": b.id,
+    全部页第一项: "inbox",
+  });
+});
+
+test("快速新增在切页时保留手选清单、草稿字段以及草稿中的新分类", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "项目" });
+  await page.reload();
+  await jump(page, "list/" + list.id);
+  const q = quick(page);
+  const title = q.locator("#quick-title");
+  const picker = q.getByRole("button", { name: "所属清单", exact: true });
+  await title.click();
+  await picker.click();
+  await q.getByRole("radio", { name: "收集箱", exact: true }).click();
+  await jump(page, "calendar");
+  await jump(page, "list/" + list.id);
+  await title.fill("显式收集箱");
+  await expect(picker).toHaveText("收集箱");
+  await title.press("Enter");
+  await expect.poll(async () => (await call("snapshot")).tasks.length).toBe(1);
+
+  await jump(page, "list/inbox");
+  await title.click();
+  await q.getByLabel("标记重要").check();
+  await jump(page, "list/" + list.id);
+  await title.click();
+  await expect(picker).toHaveText("收集箱");
+  await expect(q.getByLabel("标记重要")).toBeChecked();
+  await q.getByLabel("计划日期").fill("2027-01-05");
+  await title.fill("有字段的草稿");
+  await q.locator("textarea").fill("草稿备注");
+  await draftCategory(q, "标签", "草稿标签");
+  await jump(page, "calendar");
+  await jump(page, "list/" + list.id);
+  await title.click();
+  await expect(picker).toHaveText("收集箱");
+  await expect(title).toHaveValue("有字段的草稿");
+  await title.press("Enter");
+  await expect.poll(async () => (await call("snapshot")).tasks.length).toBe(2);
+  const result = await call("snapshot");
+  expect(result.tasks.find((t) => t.title === "显式收集箱").list_id).toBe(
+    "inbox",
+  );
+  expect(result.tasks.find((t) => t.title === "有字段的草稿")).toMatchObject({
+    list_id: "inbox",
+    notes: "草稿备注",
+    planned_date: "2027-01-05",
+    priority: "important",
+    tag_ids: [result.tags[0].id],
+  });
+});
+
+test("快速新增清空内容恢复清单默认值，明确点选当前清单会保留归属", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "项目" });
+  await page.reload();
+  const title = page.locator("#quick-title");
+  const picker = quick(page).getByRole("button", {
+    name: "所属清单",
+    exact: true,
+  });
+  await jump(page, "list/" + list.id);
+  await title.fill("稍后清空");
+  await title.fill("");
+  await jump(page, "all");
+  await title.click();
+  await expect(picker).toHaveText("收集箱");
+  await picker.click();
+  await quick(page).getByRole("radio", { name: "收集箱", exact: true }).click();
+  await jump(page, "list/" + list.id);
+  await title.fill("选中的当前清单");
+  await expect(picker).toHaveText("收集箱");
+  await title.press("Enter");
+  await expect
+    .poll(async () => (await call("snapshot")).tasks[0]?.list_id)
+    .toBe("inbox");
+});
+
 test("分类草稿、提交失败、中文输入与重启", async ({ app }) => {
   const { page, call, restart } = app,
     q = quick(page);

@@ -60,7 +60,9 @@ export function Editor({
   const original = useRef(task).current;
   const [title, setTitle] = useState(original?.title ?? ""),
     [notes, setNotes] = useState(original?.notes ?? "");
-  const [list, setList] = useState(original?.list_id ?? defaultList ?? "inbox"),
+  const pageList = defaultList ?? "inbox";
+  const [chosenList, setChosenList] = useState(original?.list_id),
+    [draftOrigin, setDraftOrigin] = useState(pageList),
     [tags, setTags] = useState(original?.tag_ids ?? []);
   const [newLists, setNewLists] = useState<Category[]>([]),
     [newTags, setNewTags] = useState<Category[]>([]);
@@ -112,21 +114,23 @@ export function Editor({
     document.addEventListener("pointerdown", out);
     return () => document.removeEventListener("pointerdown", out);
   }, [quick]);
+  // A blank quick form follows navigation. Once it has task data, keep the
+  // list where editing began unless the user explicitly chooses another.
+  const hasDraftFields = Boolean(
+    title ||
+    notes ||
+    tags.length ||
+    newTags.length ||
+    important ||
+    plan ||
+    dueDate,
+  );
   const effectiveList =
-    original || expanded || title ? list : (defaultList ?? "inbox");
-  const show = () => {
-    if (
-      !expanded &&
-      !title &&
-      !notes &&
-      !newLists.length &&
-      !newTags.length &&
-      list === "inbox" &&
-      defaultList
-    )
-      setList(defaultList);
-    setExpanded(true);
-  };
+    chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
+  function editField<T>(setValue: (value: T) => void, value: T) {
+    if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
+    setValue(value);
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (composing.current || lock.current) return;
@@ -202,10 +206,10 @@ export function Editor({
     const item = { id: "draft-" + crypto.randomUUID(), name, deleted: false };
     if (kind === "list") {
       setNewLists([...newLists, item]);
-      setList(item.id);
+      setChosenList(item.id);
     } else {
       setNewTags([...newTags, item]);
-      setTags([...tags, item.id]);
+      editField(setTags, [...tags, item.id]);
     }
   };
   return (
@@ -250,9 +254,9 @@ export function Editor({
           }
           id={quick ? "quick-title" : "detail-title"}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
-          onFocus={show}
+          onFocus={() => setExpanded(true)}
           data-initial-focus={!quick || undefined}
           autoFocus={!quick}
           required
@@ -275,7 +279,7 @@ export function Editor({
             className="icon"
             aria-expanded={expanded}
             aria-label={t("展开或收起草稿", "Expand or collapse draft")}
-            onClick={() => (expanded ? setExpanded(false) : show())}
+            onClick={() => setExpanded(!expanded)}
           >
             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>
@@ -288,7 +292,7 @@ export function Editor({
             <textarea
               rows={quick ? 2 : 3}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => editField(setNotes, e.target.value)}
               placeholder={t("添加备注…", "Add notes…")}
             />
           </label>
@@ -300,7 +304,7 @@ export function Editor({
                 empty={t("待归置 · 选择清单", "Unassigned · Choose a list")}
                 items={[...available(snapshot.lists), ...newLists]}
                 selected={[effectiveList]}
-                change={(ids) => setList(ids[0])}
+                change={(ids) => setChosenList(ids[0])}
                 createLabel={t("新建清单", "New list")}
                 create={(v) => addCategory("list", v)}
               />
@@ -312,7 +316,7 @@ export function Editor({
                 empty={t("选择标签", "Select tags")}
                 items={[...available(snapshot.tags), ...newTags]}
                 selected={tags}
-                change={setTags}
+                change={(ids) => editField(setTags, ids)}
                 multiple
                 createLabel={t("新增标签", "New tag")}
                 create={(v) => addCategory("tag", v)}
@@ -325,7 +329,7 @@ export function Editor({
               <input
                 type="date"
                 value={plan}
-                onChange={(e) => setPlan(e.target.value)}
+                onChange={(e) => editField(setPlan, e.target.value)}
               />
             </label>
             <div className="field">
@@ -348,7 +352,7 @@ export function Editor({
                 value={dueMode === "date" ? dueDate : dueTime}
                 onChange={(e) =>
                   dueMode === "date"
-                    ? setDueDate(e.target.value)
+                    ? editField(setDueDate, e.target.value)
                     : setDueTime(e.target.value)
                 }
               />
@@ -368,7 +372,7 @@ export function Editor({
             <input
               type="checkbox"
               checked={important}
-              onChange={(e) => setImportant(e.target.checked)}
+              onChange={(e) => editField(setImportant, e.target.checked)}
             />
             <Star size={15} />
             {t("标记重要", "Mark important")}

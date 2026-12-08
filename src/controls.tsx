@@ -128,6 +128,11 @@ export function Picker({
   const names = items
     .filter((x) => selected.includes(x.id))
     .map((x) => labelOf(x, lang));
+  const chooseSingle = (value: string) => {
+    change([value]);
+    close();
+    trigger.current?.focus();
+  };
   const add = () => {
     if (!name.trim()) return;
     create?.(name.trim());
@@ -208,18 +213,20 @@ export function Picker({
                     type={multiple ? "checkbox" : "radio"}
                     name={id}
                     checked={selected.includes(x.id)}
+                    onClick={() => {
+                      // Clicking the already-checked default is an explicit
+                      // choice too. Browsers emit no change event for it.
+                      if (!multiple && selected.includes(x.id))
+                        chooseSingle(x.id);
+                    }}
                     onChange={() => {
-                      change(
-                        multiple
-                          ? selected.includes(x.id)
+                      if (!multiple) chooseSingle(x.id);
+                      else
+                        change(
+                          selected.includes(x.id)
                             ? selected.filter((v) => v !== x.id)
-                            : [...selected, x.id]
-                          : [x.id],
-                      );
-                      if (!multiple) {
-                        close();
-                        trigger.current?.focus();
-                      }
+                            : [...selected, x.id],
+                        );
                     }}
                   />
                   {labelOf(x, lang)}

@@ -22,6 +22,7 @@ fn main() -> Result<()> {
     reminders::init(ws.connection())?;
     let state = Arc::new(Mutex::new(ws));
     let mut mcp_server = None;
+    let mut offline_snapshot = None;
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line?)?;
@@ -29,6 +30,23 @@ fn main() -> Result<()> {
         let input = request["input"].clone();
         let mut ws = state.lock().unwrap();
         let result = match op {
+            "test_prepare_peer" => {
+                let tmp = tempfile::tempdir()?;
+                let mut peer = Workspace::open(tmp.path())?;
+                peer.join_workspace(&ws.workspace_id()?, &ws.sync_snapshot()?)?;
+                for edit in input.as_array().context("expected peer edits")? {
+                    peer.command(
+                        edit["op"].as_str().context("missing op")?,
+                        edit["input"].clone(),
+                    )?;
+                }
+                offline_snapshot = Some(peer.sync_snapshot()?);
+                Ok(json!({}))
+            }
+            "test_merge_peer" => {
+                ws.sync_merge(offline_snapshot.as_deref().context("missing peer")?)?;
+                Ok(json!({}))
+            }
             "test_start_mcp" => {
                 if mcp_server.is_none() {
                     let state = Arc::clone(&state);

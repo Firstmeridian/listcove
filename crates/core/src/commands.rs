@@ -336,12 +336,38 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             }
             changed[k] = val.clone();
         }
+        "resolve_step" => {
+            keys(v, &["id", "step_id", "expected_version", "candidate"])?;
+            // A removed step has no visible row. Resolve its original register,
+            // and never treat an omitted candidate as an explicit removal.
+            ensure!(
+                v.get("expected_version").is_some(),
+                "expected_version_required"
+            );
+            let key = format!("step.{}", id(v, "step_id")?);
+            let choices = row["conflicts"][&key]
+                .as_array()
+                .context("no_step_conflict")?;
+            let choice = v.get("candidate").context("missing_step_candidate")?;
+            ensure!(choices.contains(choice), "unknown_step_candidate");
+            if !choice.is_null() {
+                keys(choice, &["title", "completed"])?;
+                title(choice, "title")?;
+                ensure!(choice["completed"].is_boolean(), "invalid_step");
+            }
+            field(e.doc, "task", tid, &key, choice)?;
+            changed[key] = choice.clone();
+        }
         "add_step" | "set_step" | "remove_step" => {
             let (sid, step) = if op == "add_step" {
                 keys(v, &["id", "title", "expected_version"])?;
                 (uid(), json!({"title":title(v,"title")?,"completed":false}))
             } else {
                 let sid = id(v, "step_id")?;
+                ensure!(
+                    row["conflicts"][format!("step.{sid}")].is_null(),
+                    "step_conflict"
+                );
                 let mut step = read(e.doc, &format!("o|task|{tid}|step.{sid}"))?
                     .filter(|s| s.is_object())
                     .context("step_not_found")?;

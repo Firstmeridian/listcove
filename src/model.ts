@@ -102,8 +102,25 @@ export function localDay(date = new Date()) {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
 }
+// Chrono keeps a leap second in the minute that contains :59. JS Date
+// cannot represent :60. Only project it for the minute-resolution UI.
+export function displayInstant(value: string) {
+  const parts =
+    /^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}):(\d{2})(?:\.\d+)?([Zz]|[+−-]\d{2}:\d{2})$/.exec(
+      value,
+    );
+  if (!parts) return null;
+  const [, day, minute, seconds, offset] = parts;
+  const zone = offset === "z" ? "Z" : offset.replace("−", "-");
+  const date = new Date(
+    day + "T" + minute + ":" + (seconds === "60" ? "59" : seconds) + zone,
+  );
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 let civilFormatter: { zone: string; format: Intl.DateTimeFormat } | undefined;
 export function dayAt(instant: string, zone: string) {
+  const date = displayInstant(instant);
+  if (!date) return null;
   if (!civilFormatter || civilFormatter.zone !== zone) {
     civilFormatter = {
       zone,
@@ -115,7 +132,7 @@ export function dayAt(instant: string, zone: string) {
       }),
     };
   }
-  return civilFormatter.format.format(new Date(instant));
+  return civilFormatter.format.format(date);
 }
 export const available = (items: Category[]) =>
   items.filter((item) => !item.deleted);
@@ -159,9 +176,12 @@ export function useDate() {
     });
     return (value: string) => {
       if (!value) return "";
-      if (value.length === 10)
-        return iso ? value : day.format(new Date(value + "T12:00:00"));
-      return time.format(new Date(value));
+      if (value.length === 10) {
+        const date = new Date(value + "T12:00:00");
+        return iso || Number.isNaN(date.getTime()) ? value : day.format(date);
+      }
+      const date = displayInstant(value);
+      return date ? time.format(date) : value;
     };
   }, [p.lang, p.dates, zone]);
 }

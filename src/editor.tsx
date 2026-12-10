@@ -4,6 +4,7 @@ import { Picker } from "./controls";
 import {
   available,
   call,
+  displayInstant,
   errorMessage,
   timezone,
   useDate,
@@ -18,14 +19,15 @@ import { TaskExtras } from "./extras";
 
 function editTime(value: TimeIntent | null) {
   if (!value) return "";
-  const date = new Date(value.at);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = displayInstant(value.at);
+  if (!date) return "";
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
 }
-function instant(value: string, original: TimeIntent | null) {
+function instant(value: string, initial: string, original: TimeIntent | null) {
+  // An unchanged control must never round, reinterpret or clear stored data.
+  if (original && value === initial) return original;
   if (!value) return null;
-  if (original && value === editTime(original)) return original;
   const time = new Date(value);
   // Native datetime-local accepts civil times. Reject a spring-forward gap.
   const intent = { at: time.toISOString(), timezone: timezone() };
@@ -76,8 +78,12 @@ export function Editor({
   const [dueDate, setDueDate] = useState(
     originalDue && "date" in originalDue ? originalDue.date : (due ?? ""),
   );
-  const [dueTime, setDueTime] = useState(editTime(timedDue)),
-    [reminder, setReminder] = useState(editTime(original?.reminder ?? null));
+  const [initialTimes] = useState(() => ({
+    due: editTime(timedDue),
+    reminder: editTime(original?.reminder ?? null),
+  }));
+  const [dueTime, setDueTime] = useState(initialTimes.due),
+    [reminder, setReminder] = useState(initialTimes.reminder);
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -148,7 +154,7 @@ export function Editor({
       const freshTags = newTags.filter((x) => tags.includes(x.id));
       const nextDue: Due | null =
         dueMode === "time"
-          ? instant(dueTime, timedDue)
+          ? instant(dueTime, initialTimes.due, timedDue)
           : dueDate
             ? { date: dueDate }
             : null;
@@ -159,7 +165,11 @@ export function Editor({
         priority: important ? "important" : "normal",
         planned_date: plan || null,
         due: nextDue,
-        reminder: instant(reminder, original?.reminder ?? null),
+        reminder: instant(
+          reminder,
+          initialTimes.reminder,
+          original?.reminder ?? null,
+        ),
         list_id: newList ? undefined : effectiveList,
       };
       for (const [key, value] of Object.entries(changes)) {

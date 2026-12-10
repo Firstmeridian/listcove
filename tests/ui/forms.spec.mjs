@@ -358,6 +358,75 @@ test("日历维度切换后不能打开上一查询的同名无日期任务", as
   expect((await call("get_task", { id: b.id })).notes).toBe("无截止日期");
 });
 
+for (const [zone, minute] of [
+  ["UTC", "2016-12-31T23:59"],
+  ["Asia/Hong_Kong", "2017-01-01T07:59"],
+]) {
+  test.describe(zone, () => {
+    test.use({ timezoneId: zone });
+    test("闰秒按所在分钟显示，改备注保留原时刻，主动改期和清空仍生效", async ({
+      app,
+    }) => {
+      const { page, call } = app;
+      const due = { at: "2016-12-31T23:59:60Z", timezone: "UTC" };
+      const reminder = {
+        at: "2017-01-01t05:44:60.123456789+05:45",
+        timezone: "Asia/Kathmandu",
+      };
+      const {
+        tasks: [task],
+      } = await call("create_tasks", {
+        tasks: [{ title: "跨年提醒", due, reminder }],
+      });
+      const day = minute.slice(0, 10);
+      await page.evaluate((day) => {
+        localStorage.setItem("listcove.month", JSON.stringify(day.slice(0, 7)));
+        localStorage.setItem("listcove.calendar.day", JSON.stringify(day));
+        localStorage.setItem(
+          "listcove.calendar.dimension",
+          JSON.stringify("due"),
+        );
+      }, day);
+      await app.restart();
+      await expect(page.locator(".task-content")).toContainText(task.title);
+      await jump(page, "calendar");
+      await expect(page.locator("#day-" + day + " small")).toHaveText("1");
+      await page.locator(".calendar-task").click();
+      const dialog = page.getByRole("dialog");
+      const deadline = dialog.locator("#detail-due");
+      const alarm = dialog.getByLabel("提醒时间");
+      const save = dialog.getByRole("button", { name: "保存", exact: true });
+      await expect(deadline).toHaveValue(minute);
+      await expect(alarm).toHaveValue(minute);
+      await dialog.getByLabel("备注").fill("只改备注");
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      await app.restart();
+      expect(await call("get_task", { id: task.id })).toMatchObject({
+        notes: "只改备注",
+        due,
+        reminder,
+      });
+      await jump(page, "all");
+      await page.locator(".task-content").click();
+      await deadline.fill("2017-01-02T12:00");
+      await alarm.fill("");
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      expect(await call("get_task", { id: task.id })).toMatchObject({
+        due: {
+          at:
+            zone === "UTC"
+              ? "2017-01-02T12:00:00.000Z"
+              : "2017-01-02T04:00:00.000Z",
+          timezone: zone,
+        },
+        reminder: null,
+      });
+    });
+  });
+}
+
 test("当前筛选与选定范围、JSON 导入预览、恢复标题保留后改备注", async ({
   app,
 }) => {

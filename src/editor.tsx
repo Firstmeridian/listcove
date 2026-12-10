@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronUp, Plus, Star } from "lucide-react";
+import { ChevronDown, Plus, Star } from "lucide-react";
 import { Picker } from "./controls";
 import {
   available,
@@ -283,7 +283,7 @@ export function Editor({
             aria-label={t("展开或收起草稿", "Expand or collapse draft")}
             onClick={() => setExpanded(!expanded)}
           >
-            {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <ChevronDown size={16} />
           </button>
         )}
       </div>

@@ -389,6 +389,9 @@ pre {
 .top-bar .inline {
   min-width: 0;
 }
+.top-bar .inline > span {
+  white-space: nowrap;
+}
 .top-bar b {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -427,6 +430,16 @@ main {
   justify-content: space-between;
   margin-bottom: 1.8rem;
   gap: 0.8rem;
+}
+.page-heading > div {
+  min-width: 0;
+}
+.page-heading h1 {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .eyeline {
   margin-bottom: 0.45rem;
@@ -504,6 +517,10 @@ main {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.pick-trigger[aria-expanded="true"] svg,
+.composer-title [aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 .popover {
   z-index: 5;
@@ -677,8 +694,26 @@ button.active {
   min-width: 1.6rem;
   min-height: 1.95rem;
 }
-.toggle-complete.checked {
-  color: var(--accent);
+.completion-mark {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.completion-mark svg {
+  opacity: 0;
+  transform: scale(0.65);
+}
+.checked .completion-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.checked .completion-mark svg {
+  color: var(--panel);
+  opacity: 1;
+  transform: none;
 }
 .marked svg {
   fill: currentColor;
@@ -820,12 +855,33 @@ dialog::backdrop {
 .extras summary,
 .client summary {
   cursor: pointer;
-  list-style: square;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
   font-weight: 550;
 }
+.extras summary::-webkit-details-marker,
+.client summary::-webkit-details-marker {
+  display: none;
+}
+.extras summary::after,
+.client summary::after {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: 0 0.5rem 0 auto;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+details[open] > summary::after {
+  transform: rotate(225deg);
+}
 .extras summary svg {
-  vertical-align: middle;
-  margin: 0 0.4rem;
+  flex: none;
 }
 .extras .section-body,
 .client .section-body {
@@ -994,20 +1050,58 @@ dialog::backdrop {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button {
+  :root {
+    --settle: cubic-bezier(0.2, 0.75, 0.3, 1);
+  }
+  button,
+  summary,
+  .completion-mark,
+  .task-content strong {
     transition:
-      background-color 0.1s ease,
-      color 0.1s ease;
+      background-color 120ms ease-out,
+      border-color 120ms ease-out,
+      color 120ms ease-out;
+  }
+  .completion-mark svg,
+  .composer-title button svg,
+  .pick-trigger > svg,
+  summary::after {
+    transition:
+      transform 150ms var(--settle),
+      opacity 110ms ease-out;
+  }
+  .sidebar {
+    transition: width 170ms var(--settle);
+    overflow: hidden;
+  }
+  .page-heading h1,
+  .calendar .section-heading > div,
+  .composer .form-body,
+  .filter-options,
+  details[open] > .section-body,
+  .popover {
+    animation: reveal 145ms var(--settle);
+  }
+  dialog[open] {
+    --offset: 7px;
+    animation: reveal 165ms var(--settle);
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 145ms ease-out;
   }
   .toast {
-    animation: appear 0.14s ease-out;
+    --offset: 5px;
+    animation: reveal 150ms var(--settle);
   }
-  @keyframes appear {
+  @keyframes reveal {
+    from {
+      opacity: 0.45;
+      translate: 0 var(--offset, -4px);
+    }
+  }
+  @keyframes fade-in {
     from {
       opacity: 0;
-    }
-    to {
-      opacity: 1;
     }
   }
 }

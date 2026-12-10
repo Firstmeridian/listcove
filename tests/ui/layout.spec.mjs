@@ -69,6 +69,49 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   await expect(input).toHaveValue("");
 });
 
+test("展开草稿和选择器响应减少动态效果偏好且可立即输入", async ({ page }) => {
+  await page.evaluate(() => {
+    window.opens = [];
+    document.addEventListener("animationstart", ({ target }) => {
+      if (target.matches(".composer .form-body, .popover"))
+        window.opens.push(target.className);
+    });
+  });
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ reducedMotion });
+    await page.evaluate(() => {
+      window.opens = [];
+    });
+    await page.locator("#quick-title").fill("保留这份草稿");
+    await page
+      .locator(".composer")
+      .getByRole("button", { name: "所属清单", exact: true })
+      .click();
+    const search = page.getByLabel("搜索选项");
+    await expect(search).toBeFocused();
+    await page.keyboard.type("Inbox");
+    await expect(search).toHaveValue("Inbox");
+    if (reducedMotion === "reduce") {
+      expect(
+        await page
+          .locator(".composer .form-body, .popover")
+          .evaluateAll((panels) =>
+            panels.map((panel) => getComputedStyle(panel).animationName),
+          ),
+      ).toEqual(["none", "none"]);
+      expect(await page.evaluate(() => window.opens)).toEqual([]);
+    } else {
+      await expect
+        .poll(() => page.evaluate(() => window.opens))
+        .toEqual(["form-body", "popover"]);
+    }
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".composer .form-body")).toHaveCount(0);
+    await expect(page.locator("#quick-title")).toHaveValue("保留这份草稿");
+  }
+});
+
 test("同一月份复用已查询任务，变更日期维度、月份和原生版本时重查", async ({
   page,
 }) => {

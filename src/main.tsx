@@ -514,7 +514,9 @@ function Workspace({
             <header className="page-heading">
               <div>
                 <div className="eyeline">{formatDate(day)}</div>
-                <h1>{name}</h1>
+                <h1 key={page} title={name}>
+                  {name}
+                </h1>
               </div>
               {!taskPage && (
                 <button

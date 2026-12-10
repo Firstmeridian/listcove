@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Check,
-  Circle,
   CheckCheck,
   ListChecks,
   Star,
@@ -203,11 +202,35 @@ export function TaskList({
   const zone = timezone();
   const lists = new Map(data.lists.map((c) => [c.id, labelOf(c, lang)])),
     tags = new Map(available(data.tags).map((c) => [c.id, c.name]));
+  const container = useRef<HTMLDivElement>(null);
+  const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const moved = pendingMove.current;
+    if (!moved) return;
+    pendingMove.current = null;
+    if (rows[moved.to]?.id !== moved.id || !canMove) return;
+    // Animate only the moved label after the projected order arrives. The
+    // clickable controls stay in their final positions throughout the move.
+    const row = container.current?.children[moved.to];
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      const distance = moved.to > moved.from ? -10 : 10;
+      row?.querySelector(".task-content strong")?.animate(
+        [
+          { transform: `translateY(${distance}px)`, opacity: 0.55 },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: 170, easing: "ease-out" },
+      );
+    }
+  }, [rows]);
   const move = (from: number, to: number) => {
     if (!canMove || !list || to < 0 || to >= rows.length || from === to) return;
     const order = rows.map((x) => x.id);
     const [id] = order.splice(from, 1);
     order.splice(to, 0, id);
+    pendingMove.current = { id, from, to };
     const version = data.views.find((v) => v.id === list)?.version;
     void write("reorder", {
       list_id: list,
@@ -279,7 +302,7 @@ export function TaskList({
               )}
         </p>
       )}
-      <div className="tasks">
+      <div className="tasks" ref={container}>
         {rows.map((task, i) => {
           const done = task.state === "completed";
           const due = dueDay(task, zone);
@@ -340,7 +363,9 @@ export function TaskList({
                     })
                   }
                 >
-                  {done ? <Check size={14} /> : <Circle size={19} />}
+                  <span className="completion-mark">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
                 </button>
               )}
               <button

@@ -62,6 +62,13 @@ PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复
 | 切换清单、保存回执与双窗口规则编辑 | 构建 `form_driver` 后运行 `npm run test:ui`。可通过 `LISTCOVE_CHROMIUM` 指定本机 Chrome Headless Shell 的可执行文件路径。 |
 | 长系列续建及部分导入后补齐实例 | `cargo test --locked -p listcove-core --test workspace series` |
 | 各读取工具的分页、已保存长备注的输出与传输 | `cargo test --locked -p listcove-host --test contract mcp_` |
+| 旧版多代来源、扩展字段、异常警告与作业重试 | `cargo test --locked -p listcove-core -p listcove-host --test exchange` |
+| 大批次、坏帧后继续读取及多字节幂等键 | `cargo test --locked -p listcove-host stdio_` 和 `cargo test --locked -p listcove-host --test contract mcp_counts_unicode` |
+| macOS 原生窗口写入、MCP 创建含闰秒的任务、只改备注并重启 | 先执行 `npm run build` 并构建 `form_driver`，再运行 `cargo build --locked -p listcove --features custom-protocol --bin listcove --example native_forms` 和 `python3 src-tauri/examples/native_forms.py --receipt .verify/native-window-last.json` |
+
+只复验闰秒、导入错误、规则及日历旧状态时，构建 `form_driver` 后运行 `npm run test:ui -- --grep '闰秒|预览.*警告|规则|日历维度'`。
+
+[2026-12-10 边界复验回执](verification/receipts/pr1-boundary-fixes.json)记录旧版实物摘要、满批次编码长度、原生时间字段和延迟回读的重启结果。复验界面上下文时，使用同名任务，分别延迟旧数据和新结果，按任务 ID 核对等待中可用的操作和重启后实际修改的对象。
 
 构建两份安装包时，需要本地 Git 对象包含旧版夹具提交 `c2d79009c6a3c2ff9e4cdc51ad568f799503625c`。旧夹具和候选程序各用独立的 Cargo 输出目录。只构建当前安装包可在上述构建命令末尾追加 `--candidate-only`。
 

@@ -32,7 +32,7 @@ export function TaskExtras({
   close,
 }: {
   task: Task;
-  refresh: () => void;
+  refresh: (savedRule?: Task) => void;
   close: () => void;
 }) {
   const t = useText(),
@@ -41,7 +41,7 @@ export function TaskExtras({
     [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
   type Rule = NonNullable<Task["recurrence"]>;
-  const [draft, setDraft] = useState<{ version: string; rule: Rule } | null>(
+  const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
     null,
   );
   const [through, setThrough] = useState(localDay);
@@ -53,12 +53,18 @@ export function TaskExtras({
       interval: 1,
       until: null,
     };
-  const staleRule = !!draft && draft.version !== task.version;
+  // A step or attachment can advance the task version without changing the
+  // rule being edited. Include concurrent alternatives even if the winner
+  // is unchanged, then check the latest observed task version at commit.
+  const basis = JSON.stringify([task.recurrence, task.conflicts?.recurrence]);
+  const staleRule = !!draft && draft.basis !== basis;
   function editRule(fields: Partial<Rule>) {
-    setDraft({
-      version: draft?.version ?? task.version,
-      rule: { ...rule, ...fields },
-    });
+    const next = { ...rule, ...fields };
+    setDraft(
+      !staleRule && JSON.stringify(next) === JSON.stringify(task.recurrence)
+        ? null
+        : { basis: draft?.basis ?? basis, rule: next },
+    );
   }
   const [events, setEvents] = useState<EventRecord[]>([]),
     [eventId, setEventId] = useState(""),
@@ -125,8 +131,13 @@ export function TaskExtras({
     }
   };
   const mutate = async (op: string, input: Record<string, unknown>) => {
-    await call(op, { id: task.id, ...input });
-    refresh();
+    const result = await call<Task | { ids: string[] }>(op, {
+      id: task.id,
+      ...input,
+    });
+    refresh(
+      op === "set_recurrence" && "version" in result ? result : undefined,
+    );
     setNotice(t("本机已保存", "Saved on this device"));
   };
   const loadHistory = async () => {
@@ -353,8 +364,8 @@ export function TaskExtras({
               <div>
                 <p role="status">
                   {t(
-                    "任务已更新。载入最新规则后可重新编辑。",
-                    "This task has changed. Load the latest rule to edit it.",
+                    "重复规则已更新。载入最新规则后可重新编辑。",
+                    "The recurrence rule changed. Load the latest rule to edit it.",
                   )}
                 </p>
                 <button
@@ -379,7 +390,7 @@ export function TaskExtras({
                   try {
                     await mutate("set_recurrence", {
                       ...rule,
-                      expected_version: draft?.version ?? task.version,
+                      expected_version: task.version,
                     });
                     setDraft(null);
                   } catch (error) {
@@ -398,6 +409,14 @@ export function TaskExtras({
             >
               {t("保存重复规则", "Save recurrence rule")}
             </button>
+            {draft && !staleRule && !task.conflicts?.recurrence && (
+              <p className="meta">
+                {t(
+                  "保存重复规则后可生成实例。",
+                  "Save the rule before generating occurrences.",
+                )}
+              </p>
+            )}
             <label>
               {t("生成实例至", "Generate occurrences through")}
               <input
@@ -408,7 +427,9 @@ export function TaskExtras({
             </label>
             <button
               type="button"
-              disabled={!task.recurrence || !!task.conflicts?.recurrence}
+              disabled={
+                !!draft || !task.recurrence || !!task.conflicts?.recurrence
+              }
               onClick={() =>
                 void run(() =>
                   mutate("generate_occurrences", {

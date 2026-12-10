@@ -57,10 +57,14 @@ const test = base.extend({
     async function attachPage(page) {
       await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
         if (cmd === "dispatch") {
-          const after = heldReplies.get(args.op);
-          heldReplies.delete(args.op);
+          const pending = heldReplies.get(args.op);
+          const hold = pending?.matches(args.input);
+          if (hold) heldReplies.delete(args.op);
           const result = await host.command(args.op, args.input);
-          await after?.(result);
+          if (hold) {
+            pending.received.resolve(result);
+            await pending.resume.promise;
+          }
           return result;
         }
         if (cmd.startsWith("plugin:event|")) return 1;
@@ -94,13 +98,10 @@ const test = base.extend({
           await attachPage(second);
           return second;
         },
-        holdNextReply: (op) => {
+        holdNextReply: (op, matches = () => true) => {
           const received = Promise.withResolvers();
           const resume = Promise.withResolvers();
-          heldReplies.set(op, (result) => {
-            received.resolve(result);
-            return resume.promise;
-          });
+          heldReplies.set(op, { matches, received, resume });
           return { received: received.promise, release: resume.resolve };
         },
         get workspace() {
@@ -322,6 +323,41 @@ test("日历改期、两种日期预填、关闭焦点、单日及无日期任�
   await expect(d.getByLabel("计划日期")).toHaveValue("");
   await expect(d.locator("#detail-due")).toHaveValue(date);
 });
+test("日历维度切换后不能打开上一查询的同名无日期任务", async ({ app }) => {
+  const { page, call } = app;
+  const {
+    tasks: [a, b],
+  } = await call("create_tasks", {
+    tasks: [
+      { title: "同名任务", due: { date: "2026-12-10" } },
+      { title: "同名任务", planned_date: "2026-12-10" },
+    ],
+  });
+  await jump(page, "calendar");
+  await page.locator("#day-undated").click();
+  const row = page.locator(".calendar-task");
+  await expect(row).toHaveCount(1);
+  const pending = app.holdNextReply(
+    "search_tasks",
+    (q) => q.undated && q.dimension === "due",
+  );
+  try {
+    await page.getByLabel("日期维度", { exact: true }).selectOption("due");
+    expect((await pending.received).tasks.map((t) => t.id)).toEqual([b.id]);
+    await expect(row).toHaveCount(0);
+  } finally {
+    pending.release();
+  }
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("备注").fill("无截止日期");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await app.restart();
+  expect((await call("get_task", { id: a.id })).notes).toBe("");
+  expect((await call("get_task", { id: b.id })).notes).toBe("无截止日期");
+});
+
 test("当前筛选与选定范围、JSON 导入预览、恢复标题保留后改备注", async ({
   app,
 }) => {
@@ -555,6 +591,62 @@ test("从任务详情保存每月规则并按原计划日期生成实例", async
   expect((await call("snapshot")).tasks).toHaveLength(3);
 });
 
+test("单独保存步骤保留规则草稿，回读前可继续编辑刚保存的规则", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const {
+    tasks: [series],
+  } = await call("create_tasks", { tasks: [{ title: "例行检查" }] });
+  await call("set_recurrence", {
+    id: series.id,
+    frequency: "weekly",
+    start: "2026-12-01",
+    timezone: "Asia/Hong_Kong",
+  });
+  await page.reload();
+  await page.locator(".task-content").click();
+  const dialog = page.getByRole("dialog");
+  const frequency = dialog.getByLabel("频率");
+  const interval = dialog.getByLabel("间隔");
+  const save = dialog.getByRole("button", { name: "保存重复规则" });
+  const generate = dialog.getByRole("button", {
+    name: "生成实例",
+    exact: true,
+  });
+  await dialog.getByText("重复任务", { exact: true }).click();
+  await interval.fill("2");
+  await expect(generate).toBeDisabled();
+  await interval.fill("1");
+  await expect(generate).toBeEnabled();
+  await frequency.selectOption("monthly");
+  await dialog.locator("summary").filter({ hasText: "任务步骤" }).click();
+  await dialog.getByLabel("步骤名称").fill("核对清单");
+  await dialog.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(dialog.getByText("核对清单", { exact: true })).toBeVisible();
+  await expect(save).toBeEnabled();
+  const pending = app.holdNextReply("get_task");
+  try {
+    await save.click();
+    await pending.received;
+    await expect(frequency).toHaveValue("monthly");
+    await expect(generate).toBeEnabled();
+    await interval.fill("2");
+    await save.click();
+    await expect
+      .poll(async () => (await call("get_task", { id: series.id })).recurrence)
+      .toMatchObject({ frequency: "monthly", interval: 2 });
+  } finally {
+    pending.release();
+  }
+  await expect(frequency).toHaveValue("monthly");
+  await expect(interval).toHaveValue("2");
+  await expect(generate).toBeEnabled();
+  expect((await call("get_task", { id: series.id })).steps).toMatchObject([
+    { title: "核对清单" },
+  ]);
+});
+
 test("重复规则草稿遇到另一窗口的提交时保留草稿并要求载入最新规则", async ({
   app,
 }) => {
@@ -602,11 +694,14 @@ test("重复规则草稿遇到另一窗口的提交时保留草稿并要求载�
   await expect(page.getByRole("alert")).toContainText("重复规则未保存");
   await page.evaluate(() => window.releaseDetailReads());
   await expect(save(page)).toBeDisabled();
+  const generate = page.getByRole("button", { name: "生成实例", exact: true });
+  await expect(generate).toBeDisabled();
   await expect(page.getByLabel("间隔")).toHaveValue("2");
   expect(await readRule()).toMatchObject({ frequency: "monthly", interval: 1 });
   await page.getByRole("button", { name: "放弃草稿并载入最新规则" }).click();
   await expect(page.getByLabel("频率")).toHaveValue("monthly");
   await expect(page.getByLabel("间隔")).toHaveValue("1");
+  await expect(generate).toBeEnabled();
   await page.getByLabel("间隔").fill("2");
   await save(page).click();
   await expect

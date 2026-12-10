@@ -343,25 +343,55 @@ function Workspace({
   const session = detail?.session;
   const closeDetail = () =>
     setDetail((current) => (current?.session === session ? null : current));
+  const refreshDetail = (savedRule?: Task) => {
+    if (savedRule) {
+      setDetail((current) => {
+        if (
+          !current?.task ||
+          current.session !== session ||
+          current.task.version !== detail?.task?.version
+        )
+          return current;
+        // Keep the active list/tag projection supplied by get_task. The
+        // version-checked rule command changes only the rule and metadata.
+        const { recurrence, version, conflicts, updated_at } = savedRule;
+        return {
+          ...current,
+          task: { ...current.task, recurrence, version, conflicts, updated_at },
+          readError: undefined,
+        };
+      });
+    }
+    refresh();
+  };
   useEffect(() => {
     const id = detail?.id;
     if (!id) return;
+    const readVersion = detail.task?.version;
     let active = true;
     void call<Task>("get_task", { id })
       .then((row) => {
         if (active)
-          setDetail((d) =>
-            d &&
-            d.session === session &&
-            (d.task?.version !== row.version || d.readError)
-              ? { ...d, task: row, readError: undefined }
-              : d,
-          );
+          setDetail((d) => {
+            if (
+              !d ||
+              d.session !== session ||
+              (d.task?.version === row.version && !d.readError)
+            )
+              return d;
+            // A commit receipt arrived during the read. Recheck only when
+            // the returned snapshot cannot be ordered against that receipt.
+            if (d.task?.version !== readVersion)
+              return row.version === readVersion
+                ? d
+                : { ...d, attempt: (d.attempt || 0) + 1 };
+            return { ...d, task: row, readError: undefined };
+          });
       })
       .catch((e) => {
         if (active)
           setDetail((d) =>
-            d && d.session === session
+            d && d.session === session && d.task?.version === readVersion
               ? { ...d, readError: errorMessage(e) }
               : d,
           );
@@ -640,7 +670,7 @@ function Workspace({
                         planned={detail.planned}
                         due={detail.due}
                         close={closeDetail}
-                        refresh={refresh}
+                        refresh={refreshDetail}
                         saved={() => {
                           closeDetail();
                           saved();

@@ -23,6 +23,43 @@ type Props = {
   error: (message: string) => void;
   scope: (query: Query) => void;
 };
+// A new filter or date dimension must never expose the previous query's actions.
+function useCalendarTasks(
+  query: Query | null,
+  revision: number,
+  error: Props["error"],
+) {
+  const [result, setResult] = useState<{ key: string; tasks: Task[] } | null>(
+    null,
+  );
+  const key = JSON.stringify(query);
+  useEffect(() => {
+    if (!query) {
+      setResult(null);
+      return;
+    }
+    if (query.from && query.to && query.from > query.to) {
+      setResult({ key, tasks: [] });
+      return;
+    }
+    let live = true;
+    void call<{ tasks: Task[] }>("search_tasks", query)
+      .then(({ tasks }) => {
+        if (live) setResult({ key, tasks });
+      })
+      .catch((e) => {
+        if (live) {
+          setResult({ key, tasks: [] });
+          error(String(e));
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [key, revision]);
+  return result?.key === key ? result.tasks : null;
+}
+
 export function Calendar({
   base,
   revision,
@@ -42,8 +79,6 @@ export function Calendar({
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
   );
-  const [rows, setRows] = useState<Task[]>([]),
-    [active, setActive] = useState<Task[]>([]);
   const origin = new Date(month + "-01T12:00:00"),
     offset = (origin.getDay() - prefs.week + 7) % 7;
   const days = new Date(
@@ -64,51 +99,17 @@ export function Calendar({
     day === "undated"
       ? { ...base, dimension: dim, undated: true }
       : bounded(day, day);
-  const monthQuery = bounded(from, to);
-  const targetKey = JSON.stringify(target),
-    monthKey = JSON.stringify(monthQuery);
+  const targetKey = JSON.stringify(target);
   useEffect(() => {
     scope(target);
   }, [targetKey]);
-  // One unpaginated local query builds all calendar cells for this month.
-  // Selecting another day reuses those rows. Undated tasks have their own query.
-  useEffect(() => {
-    let live = true;
-    if (monthQuery.from && monthQuery.to && monthQuery.from > monthQuery.to) {
-      setRows([]);
-      return;
-    }
-    void call<{ tasks: Task[] }>("search_tasks", monthQuery)
-      .then((r) => {
-        if (live) setRows(r.tasks);
-      })
-      .catch((e) => {
-        if (live) {
-          setRows([]);
-          error(String(e));
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [monthKey, revision]);
-  useEffect(() => {
-    if (day !== "undated") return;
-    let live = true;
-    void call<{ tasks: Task[] }>("search_tasks", target)
-      .then((r) => {
-        if (live) setActive(r.tasks);
-      })
-      .catch((e) => {
-        if (live) {
-          setActive([]);
-          error(String(e));
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [targetKey, revision]);
+  // Choosing another day in this month reuses a single unpaginated query.
+  const rows = useCalendarTasks(bounded(from, to), revision, error);
+  const undated = useCalendarTasks(
+    day === "undated" ? target : null,
+    revision,
+    error,
+  );
   useEffect(() => {
     localWrite("month", month);
     localWrite("calendar.day", day);
@@ -116,7 +117,7 @@ export function Calendar({
   }, [month, day, dim]);
   const counts = new Map<string, number>(),
     matching: Task[] = [];
-  for (const row of rows) {
+  for (const row of rows ?? []) {
     const d =
       dim === "planned"
         ? row.planned_date
@@ -124,7 +125,7 @@ export function Calendar({
     if (d) counts.set(d, (counts.get(d) || 0) + 1);
     if (d === day) matching.push(row);
   }
-  const daily = day === "undated" ? active : matching;
+  const daily = day === "undated" ? undated : rows && matching;
   const shift = (n: number) => {
     const next = new Date(origin.getFullYear(), origin.getMonth() + n, 1, 12);
     const str = localDay(next);
@@ -217,9 +218,9 @@ export function Calendar({
           ? t("无计划日期", "Without a planned date")
           : t("无截止日期", "Without a due date")}
       </button>
-      <section className="panel">
+      <section className="panel" aria-busy={!daily}>
         <div className="section-heading">
-          <div>
+          <div key={dim + day}>
             <div className="meta">
               {dim === "planned"
                 ? t("计划日期", "Planned date")
@@ -241,7 +242,7 @@ export function Calendar({
             {t("添加任务", "Add task")}
           </button>
         </div>
-        {daily.map((task) => (
+        {daily?.map((task) => (
           <button
             className="calendar-task"
             key={task.id}
@@ -250,7 +251,7 @@ export function Calendar({
             {task.title}
           </button>
         ))}
-        {!daily.length && (
+        {daily?.length === 0 && (
           <div className="empty">
             <CalendarDays size={22} />
             {t("当天没有符合条件的任务", "No matching tasks for this day")}

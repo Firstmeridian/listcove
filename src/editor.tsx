@@ -42,7 +42,7 @@ type Props = {
   due?: string;
   close: () => void;
   saved: () => void;
-  refresh: () => void;
+  refresh: (savedRule?: Task) => void;
 };
 export function Editor({
   snapshot,

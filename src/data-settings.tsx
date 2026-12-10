@@ -88,7 +88,12 @@ export function DataSettings({
               "请在全新安装的空工作区恢复此备份。",
               "Restore this backup into an empty workspace in a fresh installation.",
             )
-          : message,
+          : message.includes("invalid warnings")
+            ? t(
+                "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
+                "The warnings field must be an array of strings. Correct the file and choose it again.",
+              )
+            : message,
       );
     } finally {
       setBusy(false);
@@ -280,8 +285,8 @@ export function DataSettings({
               {incoming.report.lists} {t("个清单", "lists")} ·{" "}
               {incoming.report.tags} {t("个标签", "tags")}
             </p>
-            {incoming.report.warnings?.map((w) => (
-              <p key={w}>{w}</p>
+            {incoming.report.warnings?.map((w, index) => (
+              <p key={index}>{w}</p>
             ))}
             <button
               className="primary"

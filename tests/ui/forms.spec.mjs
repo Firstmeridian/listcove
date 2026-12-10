@@ -427,6 +427,44 @@ for (const [zone, minute] of [
   });
 }
 
+test("导入预览拒绝无效警告后可重新选文件，不沿用旧预览", async ({ app }) => {
+  const { page, call, files, directory } = app;
+  await newTask(page, "待复制");
+  files.open = path.join(directory, "warnings.json");
+  const { revision } = await call("preview_export", { scope: "all" });
+  await call("file_export", {
+    scope: "all",
+    path: files.open,
+    expected_revision: revision,
+  });
+  const data = JSON.parse(await readFile(files.open, "utf8"));
+  await jump(page, "data");
+  const preview = page.getByRole("button", { name: "选择并预览…" });
+  const apply = page.getByRole("button", { name: "导入为副本" });
+  const alert = page.locator("main").getByRole("alert");
+  await preview.click();
+  await expect(apply).toBeVisible();
+  for (const warnings of ["one note", ["ok", {}]]) {
+    await writeFile(files.open, JSON.stringify({ ...data, warnings }));
+    await preview.click();
+    await expect(alert).toContainText("warnings");
+    await expect(apply).toHaveCount(0);
+    expect((await call("workspace_meta")).revision).toBe(revision);
+  }
+  await writeFile(
+    files.open,
+    JSON.stringify({ ...data, warnings: ["可预览"] }),
+  );
+  await preview.click();
+  await expect(page.getByText("可预览", { exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await apply.click();
+  await expect(page.locator("main").getByRole("status")).toContainText(
+    "导入完成",
+  );
+  expect((await call("snapshot")).tasks).toHaveLength(2);
+});
+
 test("当前筛选与选定范围、JSON 导入预览、恢复标题保留后改备注", async ({
   app,
 }) => {

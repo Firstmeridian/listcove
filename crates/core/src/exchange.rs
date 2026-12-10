@@ -25,6 +25,14 @@ const TASK_FIELDS: &[&str] = &[
     "source",
 ];
 const CATEGORY_FIELDS: &[&str] = &["id", "name", "group_id", "deleted"];
+const SOURCE_FIELDS: &[&str] = &[
+    "id",
+    "created_at",
+    "updated_at",
+    "series_id",
+    "original_date",
+    "source",
+];
 fn select(row: &Value, fields: &[&str]) -> Value {
     let mut result = json!({});
     for k in fields {
@@ -39,6 +47,62 @@ fn objects<'a>(doc: &'a Value, k: &str) -> Result<&'a Vec<Value>> {
         .as_array()
         .with_context(|| format!("invalid array {k}"))
 }
+// Source metadata in v1 was opaque. Keep extensions (including null) intact.
+// Reserve space for the snapshot, event and transport envelopes. An unusually
+// deep extension is preserved as JSON text rather than making the copy unreadable.
+fn history_entry(record: Value) -> Value {
+    fn fits(value: &Value, budget: usize) -> bool {
+        match value {
+            Value::Object(m) => budget > 0 && m.values().all(|v| fits(v, budget - 1)),
+            Value::Array(a) => budget > 0 && a.iter().all(|v| fits(v, budget - 1)),
+            _ => true,
+        }
+    }
+    if fits(&record, 96) {
+        record
+    } else {
+        json!({"legacy_source_json":record.to_string()})
+    }
+}
+
+// Both old native tasks and old v1 snapshots can contain a linked list, with
+// a flat tail when an older client has copied a newer snapshot. Move each
+// predecessor into the array once, newest first, keeping source.id unchanged.
+fn flatten_source(source: &mut Value) {
+    let Some(mut previous) = source.as_object_mut().and_then(|m| m.remove("source")) else {
+        return;
+    };
+    let mut ancestors = Vec::new();
+    loop {
+        // Preserve opaque metadata as one entry, even if a foreign data
+        // source uses similarly named keys.
+        let Some(record) = previous.as_object_mut().filter(|m| {
+            ["id", "created_at", "updated_at"]
+                .iter()
+                .all(|k| m.get(*k).is_some_and(Value::is_string))
+        }) else {
+            ancestors.push(history_entry(previous));
+            break;
+        };
+        if let Some(older) = record.remove("source") {
+            ancestors.push(history_entry(previous));
+            previous = older;
+            continue;
+        }
+        let tail = record
+            .get("ancestors")
+            .is_some_and(Value::is_array)
+            .then(|| record.remove("ancestors"))
+            .flatten();
+        ancestors.push(history_entry(previous));
+        if let Some(Value::Array(records)) = tail {
+            ancestors.extend(records.into_iter().map(history_entry));
+        }
+        break;
+    }
+    source["ancestors"] = Value::Array(ancestors);
+}
+
 fn option(v: &Value, k: &str, default: bool) -> Result<bool> {
     v.get(k)
         .map(|x| x.as_bool().with_context(|| format!("invalid option {k}")))
@@ -154,8 +218,13 @@ impl Workspace {
         if scope == "group" {
             group_ids.insert(string(v, "group_id")?.to_owned());
         }
-        for row in rows {
-            let mut t = select(&row, TASK_FIELDS);
+        for mut t in rows {
+            t.as_object_mut()
+                .context("invalid task")?
+                .retain(|k, _| TASK_FIELDS.contains(&k.as_str()));
+            if let Some(source) = t.get_mut("source") {
+                flatten_source(source);
+            }
             if !include_series {
                 t.as_object_mut().unwrap().remove("recurrence");
             }
@@ -219,6 +288,11 @@ impl Workspace {
             d["format"] == "listcove-json" && d["schema_version"] == 1,
             "unsupported JSON version"
         );
+        let warnings = match d.get("warnings") {
+            None => &[][..],
+            Some(Value::Array(items)) if items.iter().all(Value::is_string) => items.as_slice(),
+            _ => anyhow::bail!("invalid warnings: expected an array of strings"),
+        };
         let opts = &d["options"];
         keys(
             opts,
@@ -290,6 +364,8 @@ impl Workspace {
                     occurrences.insert((id(task, "series_id")?, original)),
                     "duplicate occurrence"
                 );
+            } else if !task["original_date"].is_null() {
+                day(string(task, "original_date")?)?;
             }
             title(task, "title")?;
             ensure!(refs["lists"].contains(id(task, "list_id")?), "unknown_list");
@@ -351,7 +427,7 @@ impl Workspace {
         }
         ensure!(file_refs.len() == files.len(), "unused_attachment");
         Ok(
-            json!({"tasks":refs["tasks"].len(),"groups":refs["groups"].len(),"lists":refs["lists"].len(),"tags":refs["tags"].len(),"files":files.len(),"warnings":d["warnings"]}),
+            json!({"tasks":refs["tasks"].len(),"groups":refs["groups"].len(),"lists":refs["lists"].len(),"tags":refs["tags"].len(),"files":files.len(),"warnings":warnings}),
         )
     }
     pub(crate) fn import_document(
@@ -427,17 +503,8 @@ impl Workspace {
                     &recurrence::validate(&r["recurrence"])?,
                 )?;
             }
-            let source = select(
-                r,
-                &[
-                    "id",
-                    "created_at",
-                    "updated_at",
-                    "series_id",
-                    "original_date",
-                    "source",
-                ],
-            );
+            let mut source = select(r, SOURCE_FIELDS);
+            flatten_source(&mut source);
             field(e.doc, "task", tid, "source", &source)?;
             if r["state"] == "completed" {
                 field(

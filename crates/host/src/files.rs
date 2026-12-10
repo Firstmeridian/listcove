@@ -18,6 +18,31 @@ pub fn outside_workspace(file: &Path, workspace: &Path) -> Result<()> {
     Ok(())
 }
 const MAX_JSON: u64 = 128 * 1024 * 1024;
+
+fn snapshot(data: &[u8]) -> Result<Value> {
+    // A v1 file after 125 copies has one more enclosing object than the
+    // default JSON depth limit permits. Read its tasks separately, retaining
+    // the parser's normal recursion limit on both parts.
+    #[derive(serde::Deserialize)]
+    struct LegacySnapshot<'a> {
+        #[serde(borrow)]
+        tasks: &'a serde_json::value::RawValue,
+        #[serde(flatten)]
+        rest: serde_json::Map<String, Value>,
+    }
+    match serde_json::from_slice(data) {
+        Ok(doc) => Ok(doc),
+        Err(error) => {
+            let Ok(mut old) = serde_json::from_slice::<LegacySnapshot>(data) else {
+                return Err(error.into());
+            };
+            let tasks = serde_json::from_str(old.tasks.get())?;
+            old.rest.insert("tasks".to_owned(), tasks);
+            Ok(Value::Object(old.rest))
+        }
+    }
+}
+
 fn write(
     path: &Path,
     body: impl FnOnce(&mut std::io::BufWriter<&File>) -> Result<()>,
@@ -79,17 +104,16 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
             source.take(MAX_JSON + 1).read_to_end(&mut data)?;
             ensure!(data.len() <= MAX_JSON as usize, "JSON exceeds 128 MiB");
             let digest = format!("{:x}", Sha256::digest(&data));
-            let document: Value = serde_json::from_slice(&data)?;
+            let mut request = json!({});
+            request["document"] = snapshot(&data)?;
             if op == "file_preview" {
-                let mut info = ws.command("preview_import", json!({"document":document}))?;
+                let mut info = ws.command("preview_import", request)?;
                 info["digest"] = json!(digest);
                 Ok(info)
             } else {
                 ensure!(input["digest"] == digest, "file changed since preview");
-                ws.command(
-                    "import_json",
-                    json!({"document":document,"job_id":input["job_id"]}),
-                )
+                request["job_id"] = input["job_id"].take();
+                ws.command("import_json", request)
             }
         }
         _ => bail!("unknown file operation"),

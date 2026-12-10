@@ -65,6 +65,8 @@ PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复
 | 旧版多代来源、扩展字段、异常警告与作业重试 | `cargo test --locked -p listcove-core -p listcove-host --test exchange` |
 | 大批次、坏帧后继续读取及多字节幂等键 | `cargo test --locked -p listcove-host stdio_` 和 `cargo test --locked -p listcove-host --test contract mcp_counts_unicode` |
 | macOS 原生窗口写入、MCP 创建含闰秒的任务、只改备注并重启 | 先执行 `npm run build` 并构建 `form_driver`，再运行 `cargo build --locked -p listcove --features custom-protocol --bin listcove --example native_forms` 和 `python3 src-tauri/examples/native_forms.py --receipt .verify/native-window-last.json` |
+| 组成员与 JSON 预览、步骤并发冲突、当地时间换算 | `cargo test --locked -p listcove-core --test scoped_exchange --test step_conflicts --test editor_time` |
+| 旧版本操作、导入导出、连续编辑与时区切换 | 构建 `form_driver` 后运行 `npm run test:ui -- revisions.spec.mjs exchange.spec.mjs steps.spec.mjs time-zones.spec.mjs`。覆盖条件见[本轮回执](verification/receipts/pr1-review-fixes.json)。 |
 
 只复验闰秒、导入错误、规则及日历旧状态时，构建 `form_driver` 后运行 `npm run test:ui -- --grep '闰秒|预览.*警告|规则|日历维度'`。
 

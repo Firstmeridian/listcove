@@ -140,6 +140,30 @@ export function TaskExtras({
     );
     setNotice(t("本机已保存", "Saved on this device"));
   };
+  const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
+    const saving = op === "set_recurrence";
+    try {
+      await mutate(op, {
+        ...(saving ? rule : { through }),
+        expected_version: task.version,
+      });
+      if (saving) setDraft(null);
+    } catch (error) {
+      if (!errorMessage(error).includes("stale_version")) throw error;
+      refresh();
+      throw new Error(
+        saving
+          ? t(
+              "任务已更新，重复规则未保存。",
+              "The task changed before the rule could be saved.",
+            )
+          : t(
+              "任务已更新，未生成实例。请核对最新规则后重试。",
+              "The task changed. No occurrences were generated. Review the latest rule and try again.",
+            ),
+      );
+    }
+  };
   const loadHistory = async () => {
     try {
       const r = await call<{ events: EventRecord[] }>("history", {
@@ -385,27 +409,7 @@ export function TaskExtras({
             <button
               type="button"
               disabled={staleRule}
-              onClick={() =>
-                void run(async () => {
-                  try {
-                    await mutate("set_recurrence", {
-                      ...rule,
-                      expected_version: task.version,
-                    });
-                    setDraft(null);
-                  } catch (error) {
-                    if (!errorMessage(error).includes("stale_version"))
-                      throw error;
-                    refresh();
-                    throw new Error(
-                      t(
-                        "任务已更新，重复规则未保存。",
-                        "The task changed before the rule could be saved.",
-                      ),
-                    );
-                  }
-                })
-              }
+              onClick={() => void run(() => applyRule("set_recurrence"))}
             >
               {t("保存重复规则", "Save recurrence rule")}
             </button>
@@ -430,14 +434,7 @@ export function TaskExtras({
               disabled={
                 !!draft || !task.recurrence || !!task.conflicts?.recurrence
               }
-              onClick={() =>
-                void run(() =>
-                  mutate("generate_occurrences", {
-                    through,
-                    expected_version: task.version,
-                  }),
-                )
-              }
+              onClick={() => void run(() => applyRule("generate_occurrences"))}
             >
               {t("生成实例", "Generate occurrences")}
             </button>

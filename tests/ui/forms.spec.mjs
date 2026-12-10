@@ -685,6 +685,56 @@ test("单独保存步骤保留规则草稿，回读前可继续编辑刚保存�
   ]);
 });
 
+async function holdDetailReads(page) {
+  // Hold only the detail reads in this window. The other window and both
+  // save commands still use the real host, including its version check.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const reads = new Promise((resolve) => {
+      window.releaseDetailReads = resolve;
+    });
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "dispatch" && args.op === "get_task") await reads;
+      return invoke(cmd, args);
+    };
+  });
+}
+
+test("尚未刷新且无草稿时，不能用另一窗口刚保存的规则生成实例", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const {
+    tasks: [series],
+  } = await call("create_tasks", {
+    tasks: [{ title: "核对实例生成" }],
+  });
+  const rule = {
+    id: series.id,
+    start: "2026-12-01",
+    timezone: "Asia/Hong_Kong",
+  };
+  await call("set_recurrence", { ...rule, frequency: "weekly" });
+  await page.reload();
+  await page.locator(".task-content").click();
+  await page.getByText("重复任务", { exact: true }).click();
+  await page.getByLabel("生成实例至").fill("2026-12-14");
+  await holdDetailReads(page);
+  try {
+    await call("set_recurrence", { ...rule, frequency: "daily" });
+    await expect(page.getByLabel("频率")).toHaveValue("weekly");
+    await page.getByRole("button", { name: "生成实例", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("未生成实例");
+  } finally {
+    await page.evaluate(() => window.releaseDetailReads());
+  }
+  await expect(page.getByLabel("频率")).toHaveValue("daily");
+  await app.restart();
+  expect((await call("snapshot")).tasks).toMatchObject([
+    { id: series.id, recurrence: { frequency: "daily" } },
+  ]);
+});
+
 test("重复规则草稿遇到另一窗口的提交时保留草稿并要求载入最新规则", async ({
   app,
 }) => {
@@ -709,18 +759,7 @@ test("重复规则草稿遇到另一窗口的提交时保留草稿并要求载�
     await expect(p.getByLabel("频率")).toHaveValue("weekly");
   }
   await page.getByLabel("间隔").fill("2");
-  // Hold only the detail reads in this window. The other window and both
-  // save commands still use the real host, including its version check.
-  await page.evaluate(() => {
-    const invoke = window.__TAURI_INTERNALS__.invoke;
-    const reads = new Promise((resolve) => {
-      window.releaseDetailReads = resolve;
-    });
-    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
-      if (cmd === "dispatch" && args.op === "get_task") await reads;
-      return invoke(cmd, args);
-    };
-  });
+  await holdDetailReads(page);
   await other.getByLabel("频率").selectOption("monthly");
   await save(other).click();
   const readRule = async () =>

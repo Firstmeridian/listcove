@@ -38,6 +38,30 @@ pub fn due_date(task: &Value, timezone: Tz) -> Option<NaiveDate> {
 }
 
 pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
+    search_with(tasks, input, |task, _| task.clone())
+}
+
+pub(crate) fn matches_task(task: &Value, input: &Value) -> Result<bool> {
+    Ok(!search_with(std::slice::from_ref(task), input, |_, _| Value::Null)?.is_empty())
+}
+
+// Only search results need this projection. Never put a query's local day
+// into the shared task, export document, or MCP task schema.
+pub(crate) fn search_for_display(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
+    search_with(tasks, input, |task, day| {
+        let mut row = task.clone();
+        if task["due"]["at"].is_string() {
+            row["due_day"] = serde_json::json!(day);
+        }
+        row
+    })
+}
+
+fn search_with(
+    tasks: &[Value],
+    input: &Value,
+    project: impl Fn(&Value, Option<NaiveDate>) -> Value,
+) -> Result<Vec<Value>> {
     let q: Query = serde_json::from_value(input.clone()).context("invalid query")?;
     let zone: Tz = q
         .timezone
@@ -86,7 +110,10 @@ pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
         if is_deleted != (view == "trash") || (state != "all" && task["state"] != state) {
             continue;
         }
-        if !list_ids.is_empty() && !list_ids.contains(task["list_id"].as_str().unwrap_or("")) {
+        if !list_ids.is_empty()
+            && (task["unassigned"] == true
+                || !list_ids.contains(task["list_id"].as_str().unwrap_or("")))
+        {
             continue;
         }
         let planned = date(&task["planned_date"]);
@@ -144,5 +171,8 @@ pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
             .then_with(|| a["created_at"].as_str().cmp(&b["created_at"].as_str()))
             .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
     });
-    Ok(matches.into_iter().map(|(t, _)| t.clone()).collect())
+    Ok(matches
+        .into_iter()
+        .map(|(t, day)| project(t, day))
+        .collect())
 }

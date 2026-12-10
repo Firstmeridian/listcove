@@ -25,7 +25,8 @@
 - **2026-12-10 复验**　`1206f27` 修复[规则草稿的两项回归及误生成](bugs.md#bug-0014)、[日历误编辑](bugs.md#bug-0019)。`c51b959` 加入 110～170 毫秒的动效和减少动态效果支持，修复长清单名在窄窗溢出。Rust 与宿主未变，基线全项 45/45。新前端 26/26、类型、格式、生产构建和 macOS 原生窗口双向读写及重启通过。500 条任务下，Chromium 侧栏过渡的 250 毫秒采样帧间隔为 15.9～16.74 毫秒，减少动态效果时未记录到动效。此采样不代表其他平台原生帧率。[复验回执](verification/receipts/pr1-regression-audit.json)
 - **界面复核**　`a75d418` 对齐日期控件和桌面导航，窄窗改为单关闭入口的侧边抽屉。保存提示移至顶栏。28/28 界面回归和原生双向写入、重启通过。[对照与测量](verification/ui.md#2026-12-10-排版和动效复验)
 - **边界修复复验**　产品提交 `29a42b7` 已验证 [BUG-0020～0024](bugs.md#bug-0020)。Rust 全项 52/52、界面 32/32、生产前端的规则和日历时序 7/7 通过，原生窗口只改备注后重启保留两个闰秒时刻。旧版已清空的提醒须按历史或备份核对。[实测回执](verification/receipts/pr1-boundary-fixes.json) · [重跑命令](workflow.md#development-entry)
-- **合并核对**　上述五项本地阻塞已解除。以 [PR #1](https://github.com/Firstmeridian/listcove/pull/1) 当前提交对应的 [桌面 CI](https://github.com/Firstmeridian/listcove/actions/workflows/desktop.yml) 为准，分别核对 macOS、Windows、Ubuntu 安装升级及 WSLg 启动。首轮归档包对应当时的提交。
+- **独立审查**　2026-12-10 在 `6f938c9` 重跑 Rust 52/52、界面 32/32 通过。与 `45aa1fc` 对照，新增的十项发现两版都能复现。建议暂缓合并，优先修复旧操作误写、范围导出、跨时区草稿及日历漏项，再以同样输入复验。[BUG-0025～0034](bugs.md#2026-12-10-独立审查) · [独立回执](verification/receipts/pr1-independent-review.json)
+- **合并核对**　以 [PR #1](https://github.com/Firstmeridian/listcove/pull/1) 当前提交对应的 [桌面 CI](https://github.com/Firstmeridian/listcove/actions/workflows/desktop.yml) 为准，分别核对 macOS、Windows、Ubuntu 安装升级及 WSLg 启动。首轮归档包对应当时的提交。
 
 ## 当前待明确项
 

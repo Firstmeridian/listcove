@@ -1,6 +1,6 @@
 # ListCove · 当前任务表
 
-更新于 2026-12-08
+更新于 2026-12-10
 
 | 编号 | 工作包 | 状态 | 进度/子任务摘要 | 证据/链接 |
 | --- | --- | --- | --- | --- |
@@ -9,7 +9,7 @@
 | [T-003](implementation/01-implementation-guide.md#t-003) | M1 · 接通 UI 与 MCP，验证 JSON 往返和原生恢复 | done | 真实 WKWebView 与 stdio 双向写入并重启读回；草稿回滚、权限、幂等、五种范围及 JSON 往返通过，新安装恢复历史与关系。 | [原生双向](verification/native.md)、[界面](verification/ui.md)、[安装恢复](verification/macos-install.md)、[审查修复](bugs.md#bug-0010)、[MCP 输出](bugs.md#bug-0018) |
 | [T-004](implementation/01-implementation-guide.md#t-004) | M2 · 验证离线合并、字段恢复和共享排序 | done | 不同到达顺序及重放收敛。恢复标题保留较新的备注与标签，共享重排保持任务版本和时间。 | [核心](verification/core.md)、[历史界面](verification/ui.md) |
 | [T-005](implementation/01-implementation-guide.md#t-005) | M3 · 配对两台设备并完成局域网同步 | done | Mac 与 Windows 通过限时邀请自动配对。两端各自离线修改同一任务并重启，恢复网络后两端在手动同步前已读到新标题和新备注。手动同步后双方确认；Mac 移除配对后两端原数据仍可读。 | [真实双机](verification/physical-lan.md)、[脱敏回执](verification/receipts/physical-lan.json)、[同机隔离](verification/desktop-pair.md)、[协议回归](../crates/lan/README.md)、[审查修复](bugs.md#bug-0009) |
-| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期、分类草稿、窄窗、双语和中文输入法通过。已修复立即重开详情显示旧备注，16 项界面回归通过。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md)、[审查修复](bugs.md#bug-0008)、[清单与保存时序](bugs.md#bug-0013) |
+| [T-006](implementation/01-implementation-guide.md#t-006) | M4 · 统一筛选、日历与主要任务交互 | done | 五种导出、统一筛选、日历改期、分类草稿、窄窗、双语和中文输入法通过。日历切换、短动效与减少动态效果已纳入 26 项界面回归。 | [真实界面](verification/ui.md)、[原生表单](verification/native.md)、[审查修复](bugs.md#bug-0008)、[清单与保存时序](bugs.md#bug-0013)、[日历切换](bugs.md#bug-0019) |
 | [T-007](implementation/01-implementation-guide.md#t-007) | M4 · 实现运行期提醒、AI 检视与统计 | done | 提醒失效及恢复、统计和 AI 授权通过。Windows toast、Linux dunst 历史均出现唯一测试标题。授权后的 macOS 安装版通过窗口打开、后台、退出后重开与本机禁用四项系统受理检查，横幅肉眼观察单列。 | [宿主](verification/host.md)、[设置](verification/ui.md)、[macOS 授权与回执](verification/mac-reminders.md)、[审查修复](bugs.md#bug-0011)、[分页](bugs.md#bug-0017) |
 | [T-008](implementation/01-implementation-guide.md#t-008) | M5 · 按范围开放重复规则、步骤和附件 | done | 两端同一重复实例独立生成和修改后唯一且保留双方编辑；步骤归属与真实附件在全新安装恢复，内容摘要一致。 | [重复与格式](verification/core.md)、[附件及新安装](verification/macos-install.md)、[附件归档](bugs.md#bug-0009)、[规则草稿](bugs.md#bug-0014)、[实例续建](bugs.md#bug-0016) |
 | [T-009](implementation/01-implementation-guide.md#t-009) | M5 · 验证目标平台安装、升级和发布范围 | done | Windows、macOS、普通 Ubuntu 正式包完成旧库 v1→v2 升级和全新安装恢复；同一 DEB 在 WSLg 打开真实窗口。已实测三平台运行期提醒、两机通过局域网离线互改及重连。Mac App 为 ad hoc 签名，DMG 未签名，分发包未经公证。 | [安装包与平台回执](verification/platforms.md)、[LC-01～18](verification/coverage.md)、[实机同步](verification/physical-lan.md)、[Mac 提醒](verification/mac-reminders.md)、[审查修复](bugs.md#bug-0012) |
@@ -22,6 +22,8 @@
 - **分支交接**　原分支 `codex/listcove-desktop` 保留在 `bc27d74`，其末轮 CI 四项均通过。审查分支 `dev/desktop-implementation` 保留 20 个原提交的顺序、作者与逐条文件树，英文历史末端为 `d4c163b`。最终 PR 从该分支指向 `main`。[逐条哈希映射与复验方法](verification/branch-history.md) · [原分支 CI](https://github.com/Firstmeridian/listcove/actions/runs/47877265191)
 - **PR #1 修订**　截至产品提交 `2c33674`，本机 Rust 全项 40/40（含真实 TLS、组播及性能基线），Playwright 19/19，Clippy、类型、格式及生产构建均通过。覆盖快速新增归属、MCP 幂等和工作区定位、大附件完整恢复与双向同步。新构建采用审查分支中的等价升级夹具。每轮 CI 的安装包与回执按提交 SHA 命名，供核对具体修订。[五项缺陷记录](bugs.md#bug-0008) · [开发分支平台验收](https://github.com/Firstmeridian/listcove/actions/workflows/desktop.yml?query=branch%3Adev%2Fdesktop-implementation)
 - **第二轮审查修复**　从 `14204ec` 复现的六项缺陷已修复。产品提交 `7eebf9a` 的本机 Rust 全项 45/45、Playwright 23/23，Clippy、类型、格式及生产构建通过。含两个窗口、延迟回执、长系列导入和最大合法备注的独立实测。[六项缺陷与回归](bugs.md#bug-0013) · [复验命令](workflow.md#development-entry)
+- **2026-12-10 复验**　`1206f27` 修复[规则草稿的两项回归及误生成](bugs.md#bug-0014)、[日历误编辑](bugs.md#bug-0019)。`c51b959` 加入 110～170 毫秒的动效和减少动态效果支持，修复长清单名在窄窗溢出。Rust 与宿主未变，基线全项 45/45。新前端 26/26、类型、格式、生产构建和 macOS 原生窗口双向读写及重启通过。500 条任务下，Chromium 侧栏过渡的 250 毫秒采样帧间隔为 15.9～16.74 毫秒，减少动态效果时未记录到动效。此采样不代表其他平台原生帧率。[复验回执](verification/receipts/pr1-regression-audit.json)
+- **合并前**　建议暂缓 PR #1。优先处理[闰秒导致的白屏和提醒丢失](bugs.md#bug-0020)，再核对[导入预览](bugs.md#bug-0021)及 [MCP 超大输入](bugs.md#bug-0022)的出错恢复。另有[幂等键长度](bugs.md#bug-0023)和[多轮副本导入](bugs.md#bug-0024)待处理。上表记录首轮退出条件，后续问题按缺陷台账跟踪。
 
 ## 当前待明确项
 

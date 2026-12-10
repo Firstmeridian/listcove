@@ -107,6 +107,7 @@ function App() {
 type Draft = {
   session: number;
   id?: string;
+  openedFrom?: Query;
   task?: Task;
   planned?: string;
   due?: string;
@@ -139,7 +140,9 @@ function Workspace({
       revision: number;
       tasks: Task[];
     } | null>(null),
-    [selection, setSelection] = useState<string[]>([]);
+    [selection, setSelection] = useState(
+      () => new Map<string, "checking" | "selected">(),
+    );
   const [detail, setDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0),
     [day, setDay] = useState(localDay()),
@@ -148,9 +151,14 @@ function Workspace({
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
-  const [scope, setScope] = useState<Query>(() =>
-    localRead("scope", { view: "all", timezone: timezone() }),
-  );
+  const [scope, setScope] = useState<Query | null>(() => {
+    const saved = localRead<Query | null>("scope", {
+      view: "all",
+      timezone: timezone(),
+    });
+    // Earlier builds persisted a disjoint calendar selection as reversed bounds.
+    return saved?.from && saved.to && saved.from > saved.to ? null : saved;
+  });
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =
@@ -301,7 +309,15 @@ function Workspace({
         });
       saved();
     } catch (e) {
-      setError(errorMessage(e));
+      if (errorMessage(e).includes("stale_version")) {
+        refresh();
+        setError(
+          t(
+            "内容已更新，请核对后重试。",
+            "The data changed. Review it and try again.",
+          ),
+        );
+      } else setError(errorMessage(e));
     }
   };
   const nav = (id: string, label: string, Icon: RouteEntry[3]) => (
@@ -340,8 +356,8 @@ function Workspace({
   const session = detail?.session;
   const closeDetail = () =>
     setDetail((current) => (current?.session === session ? null : current));
-  const refreshDetail = (savedRule?: Task) => {
-    if (savedRule) {
+  const refreshDetail = (receipt?: Task) => {
+    if (receipt) {
       setDetail((current) => {
         if (
           !current?.task ||
@@ -349,12 +365,27 @@ function Workspace({
           current.task.version !== detail?.task?.version
         )
           return current;
-        // Keep the active list/tag projection supplied by get_task. The
-        // version-checked rule command changes only the rule and metadata.
-        const { recurrence, version, conflicts, updated_at } = savedRule;
+        // Keep the active list/tag projection supplied by get_task. A
+        // version-checked extension command updates only these fields.
+        const {
+          recurrence,
+          steps,
+          attachments,
+          version,
+          conflicts,
+          updated_at,
+        } = receipt;
         return {
           ...current,
-          task: { ...current.task, recurrence, version, conflicts, updated_at },
+          task: {
+            ...current.task,
+            recurrence,
+            steps,
+            attachments,
+            version,
+            conflicts,
+            updated_at,
+          },
           readError: undefined,
         };
       });
@@ -366,7 +397,15 @@ function Workspace({
     if (!id) return;
     const readVersion = detail.task?.version;
     let active = true;
-    void call<Task>("get_task", { id })
+    void call<Task>("get_task", {
+      id,
+      timezone: zone,
+      // A row can move before the workspace change notification arrives.
+      // Only guard initial entry, never discard an existing editor draft.
+      ...(!detail.task && detail.openedFrom
+        ? { expected_query: detail.openedFrom }
+        : {}),
+    })
       .then((row) => {
         if (active)
           setDetail((d) => {
@@ -386,6 +425,17 @@ function Workspace({
           });
       })
       .catch((e) => {
+        if (active && errorMessage(e).includes("task_left_query")) {
+          setDetail((d) => (d?.session === session ? null : d));
+          setError(
+            t(
+              "任务已移出当前范围，请重新选择。",
+              "This task left the current view. Choose a task again.",
+            ),
+          );
+          refresh();
+          return;
+        }
         if (active)
           setDetail((d) =>
             d && d.session === session && d.task?.version === readVersion
@@ -397,7 +447,40 @@ function Workspace({
       active = false;
     };
   }, [session, detail?.id, detail?.attempt, revision]);
-  const openTask = (task: Task) => openDetail({ id: task.id });
+  const openTask = (task: Task, openedFrom: Query = query) =>
+    openDetail({ id: task.id, openedFrom });
+  const selectTask = async (task: Task, checked: boolean) => {
+    const mark = (state?: "checking" | "selected") =>
+      setSelection((previous) => {
+        const next = new Map(previous);
+        if (state) next.set(task.id, state);
+        else next.delete(task.id);
+        return next;
+      });
+    if (!checked) return mark();
+    // The checkbox stays disabled while its row is checked. No partial set
+    // is exportable, even if the user leaves for Data before the reply.
+    mark("checking");
+    try {
+      await call("check_task_selection", {
+        id: task.id,
+        expected_query: query,
+        expected_version: task.version,
+      });
+      mark("selected");
+    } catch (e) {
+      mark();
+      refresh();
+      setError(
+        /task_left_query|stale_version/.test(errorMessage(e))
+          ? t(
+              "任务已更新，未选中该任务。请核对后重新选择。",
+              "This task changed and was not selected. Review it and select again.",
+            )
+          : errorMessage(e),
+      );
+    }
+  };
   const lists = available(data?.lists || []),
     groups = available(data?.groups || []),
     byGroup = new Map<string, typeof lists>();
@@ -557,7 +640,7 @@ function Workspace({
                     setSort={(s) => setSort({ ...sortChoice, [page]: s })}
                     canMove={canMove && ready}
                     selected={selection}
-                    select={setSelection}
+                    select={selectTask}
                     open={openTask}
                     write={write}
                     ready={ready}
@@ -586,7 +669,11 @@ function Workspace({
                   <DataSettings
                     data={data}
                     query={scope}
-                    selected={selection}
+                    selected={
+                      Array.from(selection.values()).includes("checking")
+                        ? null
+                        : [...selection.keys()]
+                    }
                     refresh={refresh}
                   />
                 )}

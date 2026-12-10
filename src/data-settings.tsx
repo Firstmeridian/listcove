@@ -33,7 +33,7 @@ export function DataSettings({
 }: {
   data: WorkspaceMeta;
   query: Query | null;
-  selected: string[];
+  selected: string[] | null;
   refresh: () => void;
 }) {
   const t = useText(),
@@ -79,6 +79,7 @@ export function DataSettings({
   }
   const canPreview =
     !emptyFilter &&
+    (scope !== "selected" || !!selected?.length) &&
     !unavailable.size &&
     (scope !== "list" || !!list) &&
     (scope !== "group" || !!group);
@@ -222,7 +223,9 @@ export function DataSettings({
         )}
         {scope === "selected" && (
           <p>
-            {selected.length} {t("项已选任务", "selected tasks")}
+            {selected === null
+              ? t("正在核对选中任务…", "Checking selected tasks…")
+              : `${selected.length} ${t("项已选任务", "selected tasks")}`}
           </p>
         )}
         <div className="inline wrap">

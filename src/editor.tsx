@@ -4,7 +4,6 @@ import { Picker } from "./controls";
 import {
   available,
   call,
-  displayInstant,
   errorMessage,
   timezone,
   useDate,
@@ -13,28 +12,10 @@ import {
   type Due,
   type WorkspaceMeta,
   type Task,
-  type TimeIntent,
 } from "./model";
+import { useEditorTime } from "./editor-clock";
 import { TaskExtras } from "./extras";
 
-function editTime(value: TimeIntent | null) {
-  if (!value) return "";
-  const date = displayInstant(value.at);
-  if (!date) return "";
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 16);
-}
-function instant(value: string, initial: string, original: TimeIntent | null) {
-  // An unchanged control must never round, reinterpret or clear stored data.
-  if (original && value === initial) return original;
-  if (!value) return null;
-  const time = new Date(value);
-  // Native datetime-local accepts civil times. Reject a spring-forward gap.
-  const intent = { at: time.toISOString(), timezone: timezone() };
-  if (editTime(intent) !== value)
-    throw Error("此本地时间不存在 / Invalid local time");
-  return intent;
-}
 type Props = {
   snapshot: WorkspaceMeta;
   task?: Task;
@@ -78,12 +59,36 @@ export function Editor({
   const [dueDate, setDueDate] = useState(
     originalDue && "date" in originalDue ? originalDue.date : (due ?? ""),
   );
-  const [initialTimes] = useState(() => ({
-    due: editTime(timedDue),
-    reminder: editTime(original?.reminder ?? null),
-  }));
-  const [dueTime, setDueTime] = useState(initialTimes.due),
-    [reminder, setReminder] = useState(initialTimes.reminder);
+  // Keep the zone that the displayed wall times came from. Empty drafts
+  // follow the system until the first time is entered.
+  const initialTimes = original?.editor_times;
+  const [dueTime, setDueTime] = useState(initialTimes?.due?.local ?? ""),
+    [reminder, setReminder] = useState(initialTimes?.reminder?.local ?? "");
+  const systemZone = timezone();
+  const [enteredZone, setEnteredZone] = useState<string>();
+  const editZone =
+    initialTimes?.due || initialTimes?.reminder
+      ? initialTimes.timezone
+      : (enteredZone ?? systemZone);
+  const deadline = useEditorTime(
+    dueMode === "time" ? dueTime : "",
+    editZone,
+    initialTimes?.due,
+    timedDue,
+  );
+  const alarm = useEditorTime(
+    reminder,
+    editZone,
+    initialTimes?.reminder,
+    original?.reminder,
+  );
+  const resolving = deadline.pending || alarm.pending;
+  function editClock(field: "due" | "reminder", value: string) {
+    const other = field === "due" ? reminder : dueTime;
+    setEnteredZone(value || other ? editZone : undefined);
+    if (field === "due") setDueTime(value);
+    else setReminder(value);
+  }
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -103,11 +108,14 @@ export function Editor({
     "due",
     "reminder",
     "deleted",
-    "conflicts",
   ] as const;
+  const editorConflicts = (row: Task) =>
+    Object.entries(row.conflicts).filter(([key]) => !key.startsWith("step."));
   const sameContent =
     original &&
     task &&
+    JSON.stringify(editorConflicts(original)) ===
+      JSON.stringify(editorConflicts(task)) &&
     contentKeys.every(
       (k) => JSON.stringify(original[k]) === JSON.stringify(task[k]),
     );
@@ -139,7 +147,7 @@ export function Editor({
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (composing.current || lock.current) return;
+    if (composing.current || lock.current || resolving) return;
     if (!title.trim()) {
       setError(t("请填写任务标题", "Enter a task title"));
       setExpanded(true);
@@ -152,9 +160,11 @@ export function Editor({
     try {
       const newList = newLists.find((x) => x.id === effectiveList);
       const freshTags = newTags.filter((x) => tags.includes(x.id));
+      if (deadline.error || alarm.error)
+        throw Error(deadline.error || alarm.error);
       const nextDue: Due | null =
         dueMode === "time"
-          ? instant(dueTime, initialTimes.due, timedDue)
+          ? (deadline.intent ?? null)
           : dueDate
             ? { date: dueDate }
             : null;
@@ -165,11 +175,7 @@ export function Editor({
         priority: important ? "important" : "normal",
         planned_date: plan || null,
         due: nextDue,
-        reminder: instant(
-          reminder,
-          initialTimes.reminder,
-          original?.reminder ?? null,
-        ),
+        reminder: alarm.intent ?? null,
         list_id: newList ? undefined : effectiveList,
       };
       for (const [key, value] of Object.entries(changes)) {
@@ -205,7 +211,15 @@ export function Editor({
       });
       persisted = true;
     } catch (err) {
-      setError(errorMessage(err));
+      const message = errorMessage(err);
+      setError(
+        message.includes("invalid_local_time")
+          ? t(
+              "此本地时间不存在，请另选时刻",
+              "This local time does not exist. Choose a different time.",
+            )
+          : message,
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -335,6 +349,14 @@ export function Editor({
               />
             </div>
           </div>
+          {!quick && systemZone !== editZone && (
+            <p className="meta" role="status">
+              {t(
+                `系统时区已改变。本次截止和提醒仍按 ${editZone} 保存。重新打开即可使用新时区。`,
+                `The system time zone changed. Due times and reminders still use ${editZone} for this draft. Reopen to use the new zone.`,
+              )}
+            </p>
+          )}
           <div className="columns date-fields">
             <label>
               <span>{t("计划日期", "Planned date")}</span>
@@ -367,19 +389,29 @@ export function Editor({
                 onChange={(e) =>
                   dueMode === "date"
                     ? editField(setDueDate, e.target.value)
-                    : setDueTime(e.target.value)
+                    : editClock("due", e.target.value)
                 }
               />
+              {deadline.hint && (
+                <span className="meta" role="status">
+                  {deadline.hint}
+                </span>
+              )}
             </div>
           </div>
           {!quick && (
             <label>
-              {t("提醒时间", "Remind me")} · {timezone()}
+              {t("提醒时间", "Remind me")} · {editZone}
               <input
                 type="datetime-local"
                 value={reminder}
-                onChange={(e) => setReminder(e.target.value)}
+                onChange={(e) => editClock("reminder", e.target.value)}
               />
+              {alarm.hint && (
+                <span className="meta" role="status">
+                  {alarm.hint}
+                </span>
+              )}
             </label>
           )}
           <div className="line editor-meta">
@@ -407,14 +439,19 @@ export function Editor({
             <button type="button" onClick={close}>
               {t("取消", "Cancel")}
             </button>
-            <button className="primary" type="submit">
+            <button className="primary" type="submit" disabled={resolving}>
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
             </button>
           </div>
         </fieldset>
       )}
       {original && !quick && (
-        <TaskExtras task={task ?? original} refresh={refresh} close={close} />
+        <TaskExtras
+          task={task ?? original}
+          editorVersion={expectedVersion ?? original.version}
+          refresh={refresh}
+          close={close}
+        />
       )}
     </form>
   );

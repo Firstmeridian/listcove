@@ -15,6 +15,12 @@ export type Category = {
   group_id?: string | null;
 };
 export type TimeIntent = { at: string; timezone: string };
+export type CivilTime = { local: string; offset: string; ambiguous: boolean };
+type EditorTimes = {
+  timezone: string;
+  due?: CivilTime;
+  reminder?: CivilTime;
+};
 export type Due = TimeIntent | { date: string };
 export type Step = { id: string; title: string; completed: boolean };
 export type Attachment = {
@@ -34,6 +40,9 @@ export type Task = {
   state: "open" | "completed";
   planned_date: string | null;
   due: Due | null;
+  // Read-only query and detail projections from the core's time-zone rules.
+  due_day?: string;
+  editor_times?: EditorTimes;
   reminder: TimeIntent | null;
   created_at: string;
   updated_at: string;
@@ -117,31 +126,11 @@ export function displayInstant(value: string) {
   );
   return Number.isNaN(date.getTime()) ? null : date;
 }
-let civilFormatter: { zone: string; format: Intl.DateTimeFormat } | undefined;
-export function dayAt(instant: string, zone: string) {
-  const date = displayInstant(instant);
-  if (!date) return null;
-  if (!civilFormatter || civilFormatter.zone !== zone) {
-    civilFormatter = {
-      zone,
-      format: new Intl.DateTimeFormat("sv-SE", {
-        timeZone: zone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }),
-    };
-  }
-  return civilFormatter.format.format(date);
-}
 export const available = (items: Category[]) =>
   items.filter((item) => !item.deleted);
-export function dueDay(task: Task, zone: string) {
-  return task.due
-    ? "date" in task.due
-      ? task.due.date
-      : dayAt(task.due.at, zone)
-    : null;
+export function dueDay(task: Task) {
+  if (!task.due) return null;
+  return "date" in task.due ? task.due.date : (task.due_day ?? null);
 }
 export const labelOf = (c: Category, lang: Lang) =>
   c.id === "inbox" ? (lang === "en" ? "Inbox" : "收集箱") : c.name;
@@ -168,7 +157,11 @@ export function useDate() {
       day: iso ? "2-digit" : "numeric",
       timeZone: zone,
     };
-    const day = new Intl.DateTimeFormat(p.lang, options);
+    // A date-only value exists even when a zone skipped that civil day.
+    const day = new Intl.DateTimeFormat(p.lang, {
+      ...options,
+      timeZone: "UTC",
+    });
     const time = new Intl.DateTimeFormat(iso ? "sv-SE" : p.lang, {
       ...options,
       hour: "numeric",
@@ -177,7 +170,7 @@ export function useDate() {
     return (value: string) => {
       if (!value) return "";
       if (value.length === 10) {
-        const date = new Date(value + "T12:00:00");
+        const date = new Date(value + "T12:00:00Z");
         return iso || Number.isNaN(date.getTime()) ? value : day.format(date);
       }
       const date = displayInstant(value);

@@ -7,7 +7,6 @@ import {
   localRead,
   localWrite,
   Preferences,
-  timezone,
   useDate,
   useLanguage,
   useText,
@@ -18,10 +17,10 @@ import {
 type Props = {
   base: Query;
   revision: number;
-  open: (task: Task) => void;
+  open: (task: Task, query: Query) => void;
   create: (planned?: string, due?: string) => void;
   error: (message: string) => void;
-  scope: (query: Query) => void;
+  scope: (query: Query | null) => void;
 };
 // A new filter or date dimension must never expose the previous query's actions.
 function useCalendarTasks(
@@ -32,14 +31,10 @@ function useCalendarTasks(
   const [result, setResult] = useState<{ key: string; tasks: Task[] } | null>(
     null,
   );
-  const key = JSON.stringify(query);
+  const key = JSON.stringify([revision, query]);
   useEffect(() => {
     if (!query) {
       setResult(null);
-      return;
-    }
-    if (query.from && query.to && query.from > query.to) {
-      setResult({ key, tasks: [] });
       return;
     }
     let live = true;
@@ -56,7 +51,7 @@ function useCalendarTasks(
     return () => {
       live = false;
     };
-  }, [key, revision]);
+  }, [key]);
   return result?.key === key ? result.tasks : null;
 }
 
@@ -79,25 +74,26 @@ export function Calendar({
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
   );
-  const origin = new Date(month + "-01T12:00:00"),
-    offset = (origin.getDay() - prefs.week + 7) % 7;
-  const days = new Date(
-    origin.getFullYear(),
-    origin.getMonth() + 1,
-    0,
-    12,
-  ).getDate();
+  // Month arithmetic also operates on pure dates, including skipped days.
+  const origin = new Date(month + "-01T00:00:00Z"),
+    offset = (origin.getUTCDay() - prefs.week + 7) % 7;
+  const end = new Date(origin);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  const days = end.getUTCDate();
   const from = month + "-01",
     to = month + "-" + days;
-  const bounded = (lower: string, upper: string): Query => ({
-    ...base,
-    dimension: dim,
-    from: base.from && base.from > lower ? base.from : lower,
-    to: base.to && base.to < upper ? base.to : upper,
-  });
+  // null is a known empty intersection. Never send a reversed interval or
+  // drop its bounds, which would widen a scoped export or statistics query.
+  const bounded = (lower: string, upper: string): Query | null => {
+    const from = base.from && base.from > lower ? base.from : lower;
+    const to = base.to && base.to < upper ? base.to : upper;
+    return from > to ? null : { ...base, dimension: dim, from, to };
+  };
   const target =
     day === "undated"
-      ? { ...base, dimension: dim, undated: true }
+      ? base.from || base.to
+        ? null
+        : { ...base, dimension: dim, undated: true }
       : bounded(day, day);
   const targetKey = JSON.stringify(target);
   useEffect(() => {
@@ -118,17 +114,15 @@ export function Calendar({
   const counts = new Map<string, number>(),
     matching: Task[] = [];
   for (const row of rows ?? []) {
-    const d =
-      dim === "planned"
-        ? row.planned_date
-        : dueDay(row, base.timezone || timezone());
+    const d = dim === "planned" ? row.planned_date : dueDay(row);
     if (d) counts.set(d, (counts.get(d) || 0) + 1);
     if (d === day) matching.push(row);
   }
-  const daily = day === "undated" ? undated : rows && matching;
+  const daily = !target ? [] : day === "undated" ? undated : rows && matching;
   const shift = (n: number) => {
-    const next = new Date(origin.getFullYear(), origin.getMonth() + n, 1, 12);
-    const str = localDay(next);
+    const next = new Date(origin);
+    next.setUTCMonth(next.getUTCMonth() + n);
+    const str = next.toISOString().slice(0, 10);
     setMonth(str.slice(0, 7));
     setDay(str);
   };
@@ -150,6 +144,7 @@ export function Calendar({
           </button>
           <h2>
             {origin.toLocaleDateString(lang, {
+              timeZone: "UTC",
               month: "long",
               year: "numeric",
             })}
@@ -246,7 +241,7 @@ export function Calendar({
           <button
             className="calendar-task"
             key={task.id}
-            onClick={() => open(task)}
+            onClick={() => target && open(task, target)}
           >
             {task.title}
           </button>

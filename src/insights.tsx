@@ -291,23 +291,27 @@ export function Statistics({
   revision,
 }: {
   data: WorkspaceMeta;
-  scope: Query;
+  scope: Query | null;
   revision: number;
 }) {
   const t = useText(),
-    [s, setStats] = useState<Stats | null>(null),
+    [result, setStats] = useState<{ key: string; value: Stats } | null>(null),
     [filtered, setFiltered] = useState(false),
     [error, setError] = useState("");
   const tagNames = useMemo(
     () => new Map(data.tags.map((tag) => [tag.id, tag.name])),
     [data.tags],
   );
+  const query = filtered ? scope : { timezone: timezone() };
+  const key = JSON.stringify([query, revision]);
+  const s = result?.key === key ? result.value : null;
   useEffect(() => {
     let alive = true;
     setError("");
-    void call<Stats>("stats", filtered ? scope : { timezone: timezone() })
+    if (!query) return;
+    void call<Stats>("stats", query)
       .then((r) => {
-        if (alive) setStats(r);
+        if (alive) setStats({ key, value: r });
       })
       .catch((e) => {
         if (alive) setError(errorMessage(e));
@@ -315,7 +319,7 @@ export function Statistics({
     return () => {
       alive = false;
     };
-  }, [filtered, JSON.stringify(scope), revision]);
+  }, [key]);
   return (
     <div className="page-stack">
       <div className="inline wrap">
@@ -331,6 +335,11 @@ export function Statistics({
         </select>
         <span className="meta">{s?.timezone || timezone()}</span>
       </div>
+      {!query && (
+        <p role="status">
+          {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
+        </p>
+      )}
       {s && (
         <>
           <div className="metrics">

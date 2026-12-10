@@ -28,11 +28,13 @@ type EventRecord = {
 };
 export function TaskExtras({
   task,
+  editorVersion,
   refresh,
   close,
 }: {
   task: Task;
-  refresh: (savedRule?: Task) => void;
+  editorVersion: string;
+  refresh: (savedExtension?: Task) => void;
   close: () => void;
 }) {
   const t = useText(),
@@ -40,6 +42,9 @@ export function TaskExtras({
   const [step, setStep] = useState(""),
     [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
+  const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
+    key.startsWith("step."),
+  );
   type Rule = NonNullable<Task["recurrence"]>;
   const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
     null,
@@ -69,7 +74,10 @@ export function TaskExtras({
   const [events, setEvents] = useState<EventRecord[]>([]),
     [eventId, setEventId] = useState(""),
     [field, setField] = useState("");
-  const [confirmation, setConfirmation] = useState(false),
+  // Bind the destructive action to the version actually reviewed. A
+  // background read must not silently upgrade an existing confirmation.
+  const [confirmation, setConfirmation] = useState<string | null>(null),
+    [historyVersion, setHistoryVersion] = useState(""),
     [notice, setNotice] = useState("");
   const labels: Record<string, string> = {
     create_task: t("创建任务", "Created task"),
@@ -82,6 +90,7 @@ export function TaskExtras({
     add_step: t("新增步骤", "Added step"),
     set_step: t("更新步骤", "Updated step"),
     remove_step: t("移除步骤", "Removed step"),
+    resolve_step: t("解决步骤冲突", "Resolved step conflict"),
     add_attachment: t("新增附件", "Added attachment"),
     remove_attachment: t("移除附件", "Removed attachment"),
     set_recurrence: t("设置重复规则", "Set recurrence rule"),
@@ -99,6 +108,21 @@ export function TaskExtras({
     deleted: t("删除状态", "Deletion"),
   };
   function displayValue(field: string, value: unknown): string {
+    if (field.startsWith("step.")) {
+      if (value === null) return t("已移除", "Removed");
+      if (
+        typeof value === "object" &&
+        "title" in value &&
+        typeof value.title === "string" &&
+        "completed" in value &&
+        typeof value.completed === "boolean"
+      )
+        return (
+          value.title +
+          " · " +
+          (value.completed ? t("已完成", "Completed") : t("待完成", "Open"))
+        );
+    }
     if (value === null) return t("未设置", "Unset");
     if (field === "priority")
       return value === "important"
@@ -135,10 +159,46 @@ export function TaskExtras({
       id: task.id,
       ...input,
     });
+    const extension =
+      op === "set_recurrence" ||
+      op.endsWith("_step") ||
+      op.endsWith("_attachment");
     refresh(
-      op === "set_recurrence" && "version" in result ? result : undefined,
+      extension &&
+        input.expected_version === task.version &&
+        "version" in result
+        ? result
+        : undefined,
     );
     setNotice(t("本机已保存", "Saved on this device"));
+  };
+  const changeItem = async (
+    op:
+      | "add_step"
+      | "set_step"
+      | "remove_step"
+      | "resolve_step"
+      | "add_attachment"
+      | "remove_attachment",
+    input: Record<string, unknown>,
+  ) => {
+    try {
+      await mutate(op, { ...input, expected_version: task.version });
+    } catch (error) {
+      if (!errorMessage(error).includes("stale_version")) throw error;
+      refresh();
+      throw new Error(
+        op.endsWith("_attachment")
+          ? t(
+              "任务已更新，附件操作未执行。请核对最新内容。",
+              "The task changed. Review the latest attachments before trying again.",
+            )
+          : t(
+              "任务已更新，步骤未保存。请核对最新内容。",
+              "The task changed. Review the latest steps before trying again.",
+            ),
+      );
+    }
   };
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
     const saving = op === "set_recurrence";
@@ -164,12 +224,36 @@ export function TaskExtras({
       );
     }
   };
+  const confirmChange = async (
+    op: "delete_task" | "restore_field",
+    version: string,
+  ) => {
+    try {
+      await mutate(op, {
+        expected_version: version,
+        ...(op === "restore_field" ? { event_id: eventId, field } : {}),
+      });
+      close();
+    } catch (error) {
+      if (!errorMessage(error).includes("stale_version")) throw error;
+      setConfirmation(null);
+      setField("");
+      refresh();
+      throw new Error(
+        t(
+          "任务已更新，本次操作未执行。请重新打开任务，核对后再确认。",
+          "The task changed. No action was taken. Reopen the task and review it before confirming.",
+        ),
+      );
+    }
+  };
   const loadHistory = async () => {
     try {
       const r = await call<{ events: EventRecord[] }>("history", {
         id: task.id,
       });
       setEvents(r.events);
+      setHistoryVersion(editorVersion);
       setEventId("");
       setField("");
     } catch (e) {
@@ -194,37 +278,71 @@ export function TaskExtras({
         <summary>
           <ListChecks size={17} />
           {t("任务步骤", "Steps")} <small>{task.steps?.length || 0}</small>
+          {stepConflicts.length > 0 && (
+            <small>{t("有冲突待处理", "Review conflicts")}</small>
+          )}
         </summary>
         <div className="section-body">
-          {task.steps?.map((s) => (
-            <div className="line" key={s.id}>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={s.completed}
-                  onChange={(e) =>
-                    void run(() =>
-                      mutate("set_step", {
-                        step_id: s.id,
-                        completed: e.target.checked,
-                      }),
-                    )
-                  }
-                />
-                {s.title}
-              </label>
-              <button
-                type="button"
-                className="icon"
-                aria-label={t("移除步骤", "Remove step")}
-                onClick={() =>
-                  void run(() => mutate("remove_step", { step_id: s.id }))
-                }
-              >
-                <Trash2 size={15} />
-              </button>
+          {stepConflicts.map(([key, choices]) => (
+            <div className="conflict" key={key + ":" + task.version}>
+              {t(
+                "步骤冲突，请选择保留的结果",
+                "Step conflict. Choose the result to keep.",
+              )}
+              {choices.map((candidate, i) => (
+                <div key={i} className="line">
+                  <span id={key + "-" + i}>{displayValue(key, candidate)}</span>
+                  <button
+                    type="button"
+                    aria-describedby={key + "-" + i}
+                    onClick={() =>
+                      void run(() =>
+                        changeItem("resolve_step", {
+                          step_id: key.slice("step.".length),
+                          candidate,
+                        }),
+                      )
+                    }
+                  >
+                    {candidate === null
+                      ? t("确认移除", "Keep removed")
+                      : t("保留此版本", "Keep this version")}
+                  </button>
+                </div>
+              ))}
             </div>
           ))}
+          {task.steps?.map((s) =>
+            task.conflicts?.["step." + s.id] ? null : (
+              <div className="line" key={s.id}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={s.completed}
+                    onChange={(e) =>
+                      void run(() =>
+                        changeItem("set_step", {
+                          step_id: s.id,
+                          completed: e.target.checked,
+                        }),
+                      )
+                    }
+                  />
+                  {s.title}
+                </label>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={t("移除步骤", "Remove step")}
+                  onClick={() =>
+                    void run(() => changeItem("remove_step", { step_id: s.id }))
+                  }
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ),
+          )}
           <div className="inline">
             <input
               aria-label={t("步骤名称", "Step title")}
@@ -237,7 +355,7 @@ export function TaskExtras({
               disabled={!step.trim()}
               onClick={() =>
                 void run(async () => {
-                  await mutate("add_step", { title: step });
+                  await changeItem("add_step", { title: step });
                   setStep("");
                 })
               }
@@ -285,7 +403,7 @@ export function TaskExtras({
                   aria-label={t("移除附件", "Remove attachment")}
                   onClick={() =>
                     void run(() =>
-                      mutate("remove_attachment", { attachment_id: a.id }),
+                      changeItem("remove_attachment", { attachment_id: a.id }),
                     )
                   }
                 >
@@ -299,7 +417,7 @@ export function TaskExtras({
             onClick={() =>
               void run(async () => {
                 const path = await open({ multiple: false });
-                if (path) await mutate("add_attachment", { path });
+                if (path) await changeItem("add_attachment", { path });
               })
             }
           >
@@ -453,7 +571,8 @@ export function TaskExtras({
         <div className="section-body">
           {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
             <div key={k} className="conflict">
-              {t("并发候选", "Concurrent values")} · {labels[k] || k}
+              {t("并发候选", "Concurrent values")} ·{" "}
+              {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
               <ul>
                 {v.map((val, i) => (
                   <li key={i}>{displayValue(k, val)}</li>
@@ -515,13 +634,9 @@ export function TaskExtras({
                   <button
                     type="button"
                     onClick={() =>
-                      void run(async () => {
-                        await mutate("restore_field", {
-                          event_id: eventId,
-                          field,
-                        });
-                        close();
-                      })
+                      void run(() =>
+                        confirmChange("restore_field", historyVersion),
+                      )
                     }
                   >
                     <RotateCcw size={15} />
@@ -541,17 +656,14 @@ export function TaskExtras({
       )}
       {confirmation ? (
         <div className="actions">
-          <button type="button" onClick={() => setConfirmation(false)}>
+          <button type="button" onClick={() => setConfirmation(null)}>
             {t("取消", "Cancel")}
           </button>
           <button
             type="button"
             className="danger"
             onClick={() =>
-              void run(async () => {
-                await mutate("delete_task", {});
-                close();
-              })
+              void run(() => confirmChange("delete_task", confirmation))
             }
           >
             {t("移至回收站", "Move to trash")}
@@ -561,7 +673,7 @@ export function TaskExtras({
         <button
           type="button"
           className="danger"
-          onClick={() => setConfirmation(true)}
+          onClick={() => setConfirmation(editorVersion)}
         >
           <Trash2 size={15} />
           {t("删除任务", "Delete task")}

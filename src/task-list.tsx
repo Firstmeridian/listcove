@@ -18,7 +18,6 @@ import {
   call,
   dueDay,
   labelOf,
-  timezone,
   useDate,
   useLanguage,
   useText,
@@ -175,8 +174,8 @@ type Props = {
   sort: string;
   setSort: (s: string) => void;
   canMove: boolean;
-  selected: string[];
-  select: (ids: string[]) => void;
+  selected: ReadonlyMap<string, "checking" | "selected">;
+  select: (task: Task, checked: boolean) => void;
   open: (t: Task) => void;
   write: (op: string, input: Record<string, unknown>) => Promise<void>;
   ready: boolean;
@@ -199,7 +198,6 @@ export function TaskList({
     lang = useLanguage(),
     format = useDate(),
     [selection, setSelection] = useState(false);
-  const zone = timezone();
   const lists = new Map(data.lists.map((c) => [c.id, labelOf(c, lang)])),
     tags = new Map(available(data.tags).map((c) => [c.id, c.name]));
   const container = useRef<HTMLDivElement>(null);
@@ -292,7 +290,7 @@ export function TaskList({
           <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
         </details>
       )}
-      {sort === "manual" && !canMove && (
+      {sort === "manual" && ready && !canMove && (
         <p className="meta">
           {shared?.sort && shared.sort !== "manual"
             ? t("保存手动排序后可移动任务。", "Save manual sort to move tasks.")
@@ -302,10 +300,12 @@ export function TaskList({
               )}
         </p>
       )}
-      <div className="tasks" ref={container}>
+      {/* Keep the scroll geometry during a refresh without leaving the
+          preceding revision's controls available to the mouse or keyboard. */}
+      <div className="tasks" ref={container} inert={!ready} aria-busy={!ready}>
         {rows.map((task, i) => {
           const done = task.state === "completed";
-          const due = dueDay(task, zone);
+          const due = dueDay(task);
           const ids = task.tag_ids || [];
           return (
             <div
@@ -328,14 +328,9 @@ export function TaskList({
                 <input
                   type="checkbox"
                   aria-label={t("选择任务", "Select task") + " " + task.title}
-                  checked={selected.includes(task.id)}
-                  onChange={(e) =>
-                    select(
-                      e.target.checked
-                        ? [...selected, task.id]
-                        : selected.filter((id) => id !== task.id),
-                    )
-                  }
+                  checked={selected.has(task.id)}
+                  disabled={selected.get(task.id) === "checking"}
+                  onChange={(e) => select(task, e.target.checked)}
                 />
               )}
               {view === "trash" ? (
@@ -343,7 +338,12 @@ export function TaskList({
                   className="icon"
                   title={t("恢复", "Restore")}
                   aria-label={t("恢复任务", "Restore task")}
-                  onClick={() => void write("restore_task", { id: task.id })}
+                  onClick={() =>
+                    void write("restore_task", {
+                      id: task.id,
+                      expected_version: task.version,
+                    })
+                  }
                 >
                   <RotateCcw size={18} />
                 </button>

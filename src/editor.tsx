@@ -325,9 +325,9 @@ export function Editor({
               />
             </div>
           </div>
-          <div className="columns">
+          <div className="columns date-fields">
             <label>
-              {t("计划日期", "Planned date")}
+              <span>{t("计划日期", "Planned date")}</span>
               <input
                 type="date"
                 value={plan}
@@ -335,19 +335,21 @@ export function Editor({
               />
             </label>
             <div className="field">
-              <label htmlFor={quick ? "quick-due" : "detail-due"}>
-                {t("截止要求", "Due")}
-              </label>
-              {!quick && (
-                <select
-                  aria-label={t("截止类型", "Due type")}
-                  value={dueMode}
-                  onChange={(e) => setDueMode(e.target.value)}
-                >
-                  <option value="date">{t("日期", "Date")}</option>
-                  <option value="time">{t("当地时刻", "Local time")}</option>
-                </select>
-              )}
+              <div className="due-heading">
+                <label htmlFor={quick ? "quick-due" : "detail-due"}>
+                  {t("截止要求", "Due")}
+                </label>
+                {!quick && (
+                  <select
+                    aria-label={t("截止类型", "Due type")}
+                    value={dueMode}
+                    onChange={(e) => setDueMode(e.target.value)}
+                  >
+                    <option value="date">{t("日期", "Date")}</option>
+                    <option value="time">{t("当地时刻", "Local time")}</option>
+                  </select>
+                )}
+              </div>
               <input
                 id={quick ? "quick-due" : "detail-due"}
                 type={dueMode === "date" ? "date" : "datetime-local"}
@@ -370,20 +372,22 @@ export function Editor({
               />
             </label>
           )}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={important}
-              onChange={(e) => editField(setImportant, e.target.checked)}
-            />
-            <Star size={15} />
-            {t("标记重要", "Mark important")}
-          </label>
-          {original && (
-            <p className="meta">
-              {t("创建时间", "Created")} · {formatDate(original.created_at)}
-            </p>
-          )}
+          <div className="line editor-meta">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={important}
+                onChange={(e) => editField(setImportant, e.target.checked)}
+              />
+              <Star size={15} />
+              {t("标记重要", "Mark important")}
+            </label>
+            {original && (
+              <p className="meta">
+                {t("创建时间", "Created")} · {formatDate(original.created_at)}
+              </p>
+            )}
+          </div>
           {error && (
             <div role="alert" className="error">
               {error}

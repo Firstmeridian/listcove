@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -122,8 +123,7 @@ function Workspace({
   const t = useText(),
     formatDate = useDate(),
     lang = prefs.lang;
-  const [page, setPage] = useState(() => localRead("page", "all")),
-    [compact, setCompact] = useState(() => localRead("compact", false));
+  const [page, setPage] = useState(() => localRead("page", "all"));
   const [drawer, setDrawer] = useState(false),
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width: 720px)").matches,
@@ -233,9 +233,6 @@ function Workspace({
     m.addEventListener("change", change);
     return () => m.removeEventListener("change", change);
   }, []);
-  useEffect(() => {
-    localWrite("compact", compact);
-  }, [compact]);
   useEffect(() => {
     localWrite("filters", filters);
   }, [filters]);
@@ -416,78 +413,38 @@ function Workspace({
     (byGroup.get(id) || []).map((l) =>
       nav("list/" + l.id, labelOf(l, lang), l.id === "inbox" ? Inbox : Folder),
     );
-  const sidebar = (
-    <>
-      <header className="brand">
-        <div className="brand-mark">
-          <Layers3 size={21} />
-        </div>
-        <b>ListCove</b>
-        {narrow && (
-          <button
-            className="icon"
-            aria-label={t("关闭导航", "Close navigation")}
-            onClick={() => setDrawer(false)}
-          >
-            <X size={17} />
-          </button>
-        )}
-      </header>
-      <nav className="nav-scroll">
-        <section>
-          <h3>{t("工作区", "Workspace")}</h3>
-          {navRows(tasks)}
-        </section>
-        <section>
-          <h3>{t("我的清单", "My lists")}</h3>
-          {listNav("")}
-          {groups.map((g) => (
-            <div key={g.id}>
-              <p className="group-label" title={g.name}>
-                {g.name}
-              </p>
-              {listNav(g.id)}
-            </div>
-          ))}
-        </section>
-        <section>
-          <h3>{t("管理", "Manage")}</h3>
-          {navRows(tools)}
-          {navRows(recovery)}
-        </section>
-      </nav>
-      <footer className="rail-bottom">
-        {!narrow && (
-          <button
-            className="subtle"
-            aria-label={t("展开或折叠侧栏", "Expand or collapse sidebar")}
-            onClick={() => setCompact(!compact)}
-          >
-            {compact ? (
-              <PanelLeftOpen size={18} />
-            ) : (
-              <PanelLeftClose size={18} />
-            )}
-            <span>{t("折叠侧栏", "Collapse sidebar")}</span>
-          </button>
-        )}
-      </footer>
-    </>
+  const navigation = (
+    <nav className="nav-scroll">
+      <section>
+        <h3>{t("工作区", "Workspace")}</h3>
+        {navRows(tasks)}
+      </section>
+      <section>
+        <h3>{t("我的清单", "My lists")}</h3>
+        {listNav("")}
+        {groups.map((g) => (
+          <div key={g.id}>
+            <p className="group-label" title={g.name}>
+              {g.name}
+            </p>
+            {listNav(g.id)}
+          </div>
+        ))}
+      </section>
+      <section>
+        <h3>{t("管理", "Manage")}</h3>
+        {navRows(tools)}
+        {navRows(recovery)}
+      </section>
+    </nav>
   );
   return (
-    <div
-      className={
-        "shell " +
-        (compact && !narrow ? "compact " : "") +
-        (drawer ? "drawer-open" : "")
-      }
+    <WorkspaceShell
+      navigation={navigation}
+      narrow={narrow}
+      drawer={drawer}
+      closeDrawer={() => setDrawer(false)}
     >
-      {!narrow && <aside className="sidebar">{sidebar}</aside>}
-      {narrow && drawer && (
-        <Modal title={t("导航", "Navigation")} close={() => setDrawer(false)}>
-          <aside className="mobile-sidebar">{sidebar}</aside>
-        </Modal>
-      )}
       <div className="main-shell">
         <div className="top-bar">
           <div className="inline">
@@ -504,10 +461,18 @@ function Workspace({
             <i>/</i>
             <b>{name}</b>
           </div>
-          <button className="subtle status" onClick={() => go("devices")}>
-            <span className="online-dot" />
-            {t("本机工作区", "On this device")}
-          </button>
+          <div className="workspace-status">
+            {message && (
+              <div className="save-feedback" role="status">
+                <Check size={15} />
+                {message}
+              </div>
+            )}
+            <button className="subtle status" onClick={() => go("devices")}>
+              <span className="online-dot" />
+              {t("本机工作区", "On this device")}
+            </button>
+          </div>
         </div>
         <main ref={main}>
           <div className="page">
@@ -686,12 +651,64 @@ function Workspace({
           </div>
         </main>
       </div>
-      {message && (
-        <div className="toast" role="status">
-          <Check size={16} />
-          {message}
-        </div>
+    </WorkspaceShell>
+  );
+}
+
+// Collapsing the rail changes its layout only. Keeping that state here lets
+// React reuse the workspace children, even with thousands of visible tasks.
+function WorkspaceShell({
+  navigation,
+  children,
+  narrow,
+  drawer,
+  closeDrawer,
+}: {
+  navigation: ReactNode;
+  children: ReactNode;
+  narrow: boolean;
+  drawer: boolean;
+  closeDrawer: () => void;
+}) {
+  const t = useText();
+  const [compact, setCompact] = useState(() => localRead("compact", false));
+  useEffect(() => {
+    localWrite("compact", compact);
+  }, [compact]);
+  return (
+    <div className={compact && !narrow ? "shell compact" : "shell"}>
+      {!narrow && (
+        <aside className="sidebar">
+          <header className="brand">
+            <div className="brand-mark">
+              <Layers3 size={21} />
+            </div>
+            <b>ListCove</b>
+          </header>
+          {navigation}
+          <footer className="rail-bottom">
+            <button
+              className="subtle"
+              aria-label={t("展开或折叠侧栏", "Expand or collapse sidebar")}
+              aria-expanded={!compact}
+              onClick={() => setCompact((value) => !value)}
+            >
+              {compact ? (
+                <PanelLeftOpen size={18} />
+              ) : (
+                <PanelLeftClose size={18} />
+              )}
+              <span>{t("折叠侧栏", "Collapse sidebar")}</span>
+            </button>
+          </footer>
+        </aside>
       )}
+      {narrow && drawer && (
+        <Modal title={t("导航", "Navigation")} close={closeDrawer}>
+          <aside className="mobile-sidebar">{navigation}</aside>
+        </Modal>
+      )}
+      {children}
     </div>
   );
 }

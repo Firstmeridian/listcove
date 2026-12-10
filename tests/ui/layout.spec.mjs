@@ -51,6 +51,8 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   await page.getByLabel("打开导航").click();
   const d = page.getByRole("dialog");
   await expect(d).toBeVisible();
+  await expect(d.getByRole("button", { name: /^关闭/ })).toHaveCount(1);
+  await expect(d).toHaveCSS("margin-left", "0px");
   await page.keyboard.press("Shift+Tab");
   expect(await d.evaluate((x) => x.contains(document.activeElement))).toBe(
     true,
@@ -67,6 +69,30 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   await page.screenshot({ path: testInfo.outputPath("narrow-draft.png") });
   await q.getByRole("button", { name: "取消", exact: true }).click();
   await expect(input).toHaveValue("");
+});
+
+test("桌面导航完整显示默认分组，收起后折叠按钮与图标列对齐", async ({
+  page,
+}) => {
+  const trash = page.locator('[data-nav="trash"]');
+  await expect(trash).toBeInViewport({ ratio: 1 });
+  const toggle = page.getByLabel("展开或折叠侧栏");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const centers = await page.locator(".sidebar").evaluate(async (rail) => {
+    await Promise.all(
+      rail.getAnimations().map((animation) => animation.finished),
+    );
+    return [".brand-mark", "[data-nav=all] svg", ".rail-bottom svg"].map(
+      (sel) => {
+        const box = rail.querySelector(sel).getBoundingClientRect();
+        return box.x + box.width / 2;
+      },
+    );
+  });
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
 });
 
 test("展开草稿和选择器响应减少动态效果偏好且可立即输入", async ({ page }) => {

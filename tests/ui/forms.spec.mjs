@@ -458,6 +458,44 @@ test("共享排序点击替代、双语、短窄窗与折叠偏好", async ({ ap
   await page.setViewportSize({ width: 1000, height: 760 });
   await expect(page.locator(".shell")).toHaveClass(/compact/);
 });
+test("桌面详情日期并排对齐，窄窗长清单和标签不挤出任务操作", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const name = "LongWorkList".repeat(12);
+  const list = await call("create_list", { name });
+  const tag = await call("create_tag", { name: "Research".repeat(15) });
+  await call("save_task", {
+    task: { title: "核对日期", list_id: list.id, tag_ids: [tag.id] },
+  });
+  await page.reload();
+  const row = page.locator(".task-content");
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  for (const mode of ["date", "time"]) {
+    await dialog.getByLabel("截止类型").selectOption(mode);
+    const offsets = await dialog
+      .locator(".date-fields input")
+      .evaluateAll((inputs) => inputs.map((input) => input.offsetTop));
+    expect(offsets).toHaveLength(2);
+    expect(offsets[0]).toBe(offsets[1]);
+  }
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 360, height: 600 });
+  await expect(row.locator(".tag")).toHaveText("#" + tag.name);
+  await expect(page.getByLabel("标记重要 核对日期")).toBeInViewport();
+  expect(
+    await row.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+  await page.getByLabel("打开导航").click();
+  await jump(page, "list/" + list.id);
+  await expect(page.locator("h1")).toHaveAttribute("title", name);
+  expect(
+    await page
+      .locator("main")
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+});
 test("步骤和真实附件经界面备份恢复至全新工作区", async ({ app }) => {
   const { page, call, files, directory, restart } = app;
   const bytes = Buffer.from([0, 11, 255, 247, 11, 42, 10]);

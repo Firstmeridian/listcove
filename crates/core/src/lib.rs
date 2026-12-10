@@ -310,8 +310,9 @@ impl Workspace {
         key: &str,
         check_new_write: impl FnOnce(&Self, &Value) -> Result<()>,
     ) -> Result<Value> {
+        // Match JSON Schema maxLength, which counts Unicode scalar values, not UTF-8 bytes.
         ensure!(
-            !client_id.is_empty() && !key.is_empty() && key.len() <= 256,
+            !client_id.is_empty() && !key.is_empty() && key.chars().nth(256).is_none(),
             "invalid_idempotency_key"
         );
         input.sort_all_objects();

@@ -20,6 +20,62 @@ fn tool_error(reply: &Value) -> Result<Value> {
 }
 
 #[test]
+fn mcp_counts_unicode_key_characters_and_replays_the_exact_key() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut ws = Workspace::open(root.path())?;
+    access::init(ws.connection())?;
+    let client = access::settings(&mut ws, "ai_create", json!({"name":"Writer"}))?;
+    let token = client["token"].as_str().unwrap();
+    access::settings(
+        &mut ws,
+        "ai_grant",
+        json!({"id":client["id"],"tools":["create_tasks"],"list_ids":["inbox"]}),
+    )?;
+    let args = |key: &str| {
+        json!({
+            "tasks":[{"title":"Once per key","list_id":"inbox"}],"idempotency_key":key
+        })
+    };
+    let mut receipts = Vec::new();
+    for key in [
+        "保".repeat(86),
+        "🪄".repeat(256),
+        format!("{}a", "🪄".repeat(255)),
+    ] {
+        let saved = call(&mut ws, token, "create_tasks", args(&key))?;
+        assert_eq!(saved["isError"], false, "{saved}");
+        receipts.push((key, saved));
+    }
+    let heads = ws.sync_heads()?;
+    drop(ws);
+    let mut ws = Workspace::open(root.path())?;
+    for (key, saved) in &receipts {
+        assert_eq!(&call(&mut ws, token, "create_tasks", args(key))?, saved);
+        let mut other = args(key);
+        other["tasks"][0]["title"] = json!("Different");
+        let conflict = call(&mut ws, token, "create_tasks", other)?;
+        assert_eq!(tool_error(&conflict)?["code"], "idempotency_conflict");
+    }
+    for key in [
+        "".to_string(),
+        "保".repeat(257),
+        "🪄".repeat(257),
+        "a".repeat(257),
+    ] {
+        let rejected = call(&mut ws, token, "create_tasks", args(&key))?;
+        let error = tool_error(&rejected)?;
+        assert_eq!(error["code"], "invalid_input");
+        assert_eq!(error["field"], "/idempotency_key");
+        let direct = ws.command_idempotent("create_tasks", json!({}), "local", &key);
+        assert_eq!(direct.unwrap_err().to_string(), "invalid_idempotency_key");
+    }
+    assert_eq!(heads, ws.sync_heads()?);
+    let rows = call(&mut ws, token, "search_tasks", json!({}))?;
+    assert_eq!(rows["structuredContent"]["total"], 3);
+    Ok(())
+}
+
+#[test]
 fn mcp_paginates_all_read_tools_with_json_schema_integers() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut ws = Workspace::open(root.path())?;

@@ -17,6 +17,11 @@ type Counts = {
   groups: number;
   tags: number;
   lists: number;
+  completed: number;
+  deleted: number;
+  attachments: number;
+  files: number;
+  series_rules: number;
   digest: string;
   warnings?: string[];
 };
@@ -27,15 +32,17 @@ export function DataSettings({
   refresh,
 }: {
   data: WorkspaceMeta;
-  query: Query;
+  query: Query | null;
   selected: string[];
   refresh: () => void;
 }) {
   const t = useText(),
     lang = useLanguage();
+  const count = (n: number, zh: string, en: string) =>
+    `${n} ${t(zh, n === 1 ? en : en + "s")}`;
   const [scope, setScope] = useState("all"),
-    [list, setList] = useState("inbox"),
-    [group, setGroup] = useState("");
+    [chosenList, setList] = useState("inbox"),
+    [chosenGroup, setGroup] = useState("");
   const [completed, setCompleted] = useState(true),
     [deleted, setDeleted] = useState(false),
     [files, setFiles] = useState(false),
@@ -56,6 +63,25 @@ export function DataSettings({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  // Never let a native select show a fallback while the request keeps a
+  // removed category ID. Both the control and its request use the live ID.
+  const lists = scope === "list" ? available(data.lists) : [],
+    groups = scope === "group" ? available(data.groups) : [],
+    list = lists.some((l) => l.id === chosenList) ? chosenList : "",
+    group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
+  const emptyFilter = scope === "filter" && query === null;
+  const filterLists = scope === "filter" ? query?.list_ids : undefined;
+  const unavailable = new Set(Array.isArray(filterLists) ? filterLists : []);
+  if (unavailable.size) {
+    for (const item of data.lists) {
+      if (!item.deleted) unavailable.delete(item.id);
+    }
+  }
+  const canPreview =
+    !emptyFilter &&
+    !unavailable.size &&
+    (scope !== "list" || !!list) &&
+    (scope !== "group" || !!group);
   const options = {
     scope,
     include_completed: completed,
@@ -73,7 +99,7 @@ export function DataSettings({
             : {}),
   };
   const key = JSON.stringify(options),
-    valid = preview?.key === key && preview.data === data;
+    valid = canPreview && preview?.key === key && preview.data === data;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -82,19 +108,39 @@ export function DataSettings({
       await fn();
     } catch (e) {
       const message = errorMessage(e);
-      setError(
-        message.includes("restore_requires_fresh_workspace")
-          ? t(
-              "请在全新安装的空工作区恢复此备份。",
-              "Restore this backup into an empty workspace in a fresh installation.",
-            )
-          : message.includes("invalid warnings")
-            ? t(
-                "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
-                "The warnings field must be an array of strings. Correct the file and choose it again.",
-              )
-            : message,
-      );
+      if (message.includes("restore_requires_fresh_workspace"))
+        setError(
+          t(
+            "请在全新安装的空工作区恢复此备份。",
+            "Restore this backup into an empty workspace in a fresh installation.",
+          ),
+        );
+      else if (message.includes("invalid warnings"))
+        setError(
+          t(
+            "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
+            "The warnings field must be an array of strings. Correct the file and choose it again.",
+          ),
+        );
+      else if (message.includes("duplicate_tag"))
+        setError(
+          t(
+            "文件中有任务重复引用同一个标签。请修正后重新选择文件。",
+            "A task references the same tag more than once. Correct the file and choose it again.",
+          ),
+        );
+      else if (
+        message.includes("list_not_found") ||
+        message.includes("group_not_found")
+      ) {
+        setError(
+          t(
+            "分类已不可用，请重新选择导出范围。",
+            "This category is unavailable. Choose the export scope again.",
+          ),
+        );
+        refresh();
+      } else setError(message);
     } finally {
       setBusy(false);
     }
@@ -131,7 +177,7 @@ export function DataSettings({
             onChange={(e) => setGroup(e.target.value)}
           >
             <option value="">{t("选择分组", "Choose group")}</option>
-            {available(data.groups).map((g) => (
+            {groups.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
               </option>
@@ -144,12 +190,35 @@ export function DataSettings({
             value={list}
             onChange={(e) => setList(e.target.value)}
           >
-            {available(data.lists).map((g) => (
+            {!list && <option value="">{t("选择清单", "Choose list")}</option>}
+            {lists.map((g) => (
               <option key={g.id} value={g.id}>
                 {labelOf(g, lang)}
               </option>
             ))}
           </select>
+        )}
+        {((scope === "list" && !list) ||
+          (scope === "group" && chosenGroup && !group)) && (
+          <p className="meta">
+            {t(
+              "分类已不可用，请重新选择导出范围。",
+              "This category is unavailable. Choose the export scope again.",
+            )}
+          </p>
+        )}
+        {emptyFilter && (
+          <p className="meta">
+            {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
+          </p>
+        )}
+        {unavailable.size > 0 && (
+          <p className="meta">
+            {t(
+              "筛选中的清单已不可用，请返回任务列表重新设置筛选。",
+              "A filtered list is unavailable. Return to the task list to update your filters.",
+            )}
+          </p>
         )}
         {scope === "selected" && (
           <p>
@@ -198,9 +267,10 @@ export function DataSettings({
         </p>
         <div className="inline wrap">
           <button
-            disabled={scope === "group" && !group}
+            disabled={!canPreview}
             onClick={() =>
               void run(async () => {
+                setPreview(null);
                 const result = await call<{
                   tasks: number;
                   files: number;
@@ -281,13 +351,48 @@ export function DataSettings({
           <div className="section-body">
             <code>{incoming.path}</code>
             <p>
-              {incoming.report.tasks} {t("项任务", "tasks")} ·{" "}
-              {incoming.report.lists} {t("个清单", "lists")} ·{" "}
-              {incoming.report.tags} {t("个标签", "tags")}
+              {count(incoming.report.tasks, "项任务", "task")} ·{" "}
+              {count(incoming.report.groups, "个分组", "group")} ·{" "}
+              {count(incoming.report.lists, "个清单", "list")} ·{" "}
+              {count(incoming.report.tags, "个标签", "tag")}
             </p>
-            {incoming.report.warnings?.map((w, index) => (
-              <p key={index}>{w}</p>
-            ))}
+            <p>
+              {t(
+                `已完成 ${incoming.report.completed} 项`,
+                `Completed ${incoming.report.completed}`,
+              )}{" "}
+              ·{" "}
+              {t(
+                `回收站 ${incoming.report.deleted} 项`,
+                `In trash ${incoming.report.deleted}`,
+              )}{" "}
+              ·{" "}
+              {t(
+                `附件 ${incoming.report.attachments} 个（${incoming.report.files} 个独立文件）`,
+                `Attachments ${incoming.report.attachments} (${count(incoming.report.files, "个独立文件", "distinct file")})`,
+              )}
+            </p>
+            {incoming.report.series_rules > 0 && (
+              <p>
+                {t(
+                  `含 ${incoming.report.series_rules} 条重复规则`,
+                  `Recurrence rules ${incoming.report.series_rules}`,
+                )}
+              </p>
+            )}
+            <p className="meta">
+              {t(
+                "导入当前值的副本，不包含冲突候选、历史记录和共享视图。",
+                "Copies keep current values and omit conflict candidates, history and shared views.",
+              )}
+            </p>
+            {incoming.report.warnings
+              ?.filter(
+                (w) => w !== "snapshot_without_history_conflicts_or_views",
+              )
+              .map((w, index) => (
+                <p key={index}>{w}</p>
+              ))}
             <button
               className="primary"
               onClick={() =>

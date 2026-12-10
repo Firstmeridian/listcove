@@ -512,16 +512,18 @@ fn five_export_scopes_match_shared_queries_and_dependencies() -> Result<()> {
         let preview = call(&mut w, "preview_export", options.clone());
         let doc = call(&mut w, "export_json", options);
         let lists = doc["lists"].as_array().unwrap();
-        assert_eq!(preview["tasks"], 1);
-        assert_eq!(doc["tasks"][0]["list_id"], list["id"]);
-        assert!(lists.iter().any(|l| l["id"] == list["id"]));
+        // Neither deleted list contributes tasks to the old group. The trash
+        // option still controls whether the list tombstones are present.
+        assert_eq!(preview["tasks"], 0);
+        assert_eq!(doc["tasks"], json!([]));
+        assert_eq!(lists.iter().any(|l| l["id"] == list["id"]), include_deleted);
         assert_eq!(
             lists.iter().any(|l| l["id"] == empty["id"]),
             include_deleted
         );
         assert_eq!(
             call(&mut w, "preview_import", json!({"document":doc}))["tasks"],
-            1
+            0
         );
     }
     Ok(())

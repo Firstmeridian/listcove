@@ -124,14 +124,34 @@ impl Workspace {
                 "include_series",
             ],
         )?;
-        let scope = v["scope"].as_str().unwrap_or("all");
+        let scope = match v.get("scope") {
+            Some(scope) => scope.as_str().context("invalid export scope")?,
+            None => "all",
+        };
+        // A missing or mismatched scope must never silently discard a selector.
+        for (key, owner) in [
+            ("group_id", "group"),
+            ("list_id", "list"),
+            ("ids", "selected"),
+            ("query", "filter"),
+        ] {
+            ensure!(
+                v.get(key).is_none() || scope == owner,
+                "invalid export scope"
+            );
+        }
         let all = scope == "all";
         let lists = self.rows("list")?;
         let groups = self.rows("group")?;
         let tags = self.rows("tag")?;
         let lists_in_group: BTreeSet<_> = if scope == "group" {
             let gid = id(v, "group_id")?;
-            ensure!(groups.iter().any(|g| g["id"] == gid), "group_not_found");
+            ensure!(
+                groups
+                    .iter()
+                    .any(|g| g["id"] == gid && g["deleted"] != true),
+                "group_not_found"
+            );
             lists
                 .iter()
                 .filter(|l| l["group_id"] == gid)
@@ -147,7 +167,21 @@ impl Workspace {
         };
         if scope == "list" {
             let lid = id(v, "list_id")?;
-            ensure!(lists.iter().any(|l| l["id"] == lid), "list_not_found");
+            ensure!(
+                lists.iter().any(|l| l["id"] == lid && l["deleted"] != true),
+                "list_not_found"
+            );
+        }
+        if scope == "filter"
+            && let Some(ids) = v["query"]["list_ids"].as_array().filter(|a| !a.is_empty())
+        {
+            let mut missing: BTreeSet<_> = ids.iter().filter_map(Value::as_str).collect();
+            for list in &lists {
+                if list["deleted"] != true {
+                    missing.remove(string(list, "id")?);
+                }
+            }
+            ensure!(missing.is_empty(), "list_not_found");
         }
         let include_deleted = option(v, "include_deleted", false)?;
         let include_completed = option(v, "include_completed", true)?;
@@ -158,7 +192,12 @@ impl Workspace {
             "all" => rows,
             "group" => rows
                 .into_iter()
-                .filter(|t| lists_in_group.contains(t["list_id"].as_str().unwrap()))
+                // A deleted list can be exported as trash metadata. Its tasks
+                // are unassigned and no longer belong to the former group.
+                .filter(|t| {
+                    t["unassigned"] != true
+                        && lists_in_group.contains(t["list_id"].as_str().unwrap())
+                })
                 .collect(),
             "list" => rows
                 .into_iter()
@@ -346,6 +385,9 @@ impl Workspace {
         let mut file_refs = BTreeMap::new();
         let files = d["files"].as_object().context("invalid_files")?;
         let mut occurrences = BTreeSet::new();
+        // Counts describe the validated rows, not optional flags supplied by a file.
+        let (mut completed, mut deleted, mut attachments, mut series_rules) =
+            (0usize, 0usize, 0usize, 0usize);
         for task in objects(d, "tasks")? {
             if let Some(rule) = task.get("recurrence").filter(|r| !r.is_null()) {
                 ensure!(
@@ -357,6 +399,7 @@ impl Workspace {
                     &["start", "until", "frequency", "interval", "timezone"],
                 )?;
                 recurrence::validate(rule)?;
+                series_rules += 1;
             }
             if !task["series_id"].is_null() {
                 let original = day(string(task, "original_date")?)?;
@@ -369,11 +412,13 @@ impl Workspace {
             }
             title(task, "title")?;
             ensure!(refs["lists"].contains(id(task, "list_id")?), "unknown_list");
-            let tags = strings(&task["tag_ids"])?;
-            ensure!(
-                tags.iter().all(|id| refs["tags"].contains(id)),
-                "unknown_tag"
-            );
+            let mut names = BTreeSet::new();
+            for tag in objects(task, "tag_ids")? {
+                let tag = tag.as_str().context("invalid_id")?;
+                valid_id(tag)?;
+                ensure!(refs["tags"].contains(tag), "unknown_tag");
+                ensure!(names.insert(tag), "duplicate_tag");
+            }
             ensure!(
                 matches!(task["state"].as_str(), Some("open" | "completed")),
                 "invalid state"
@@ -390,13 +435,15 @@ impl Workspace {
             chrono::DateTime::parse_from_rfc3339(string(task, "updated_at")?)?;
             if task["state"] == "completed" {
                 chrono::DateTime::parse_from_rfc3339(string(task, "completed_at")?)?;
+                completed += 1;
             } else {
                 ensure!(task["completed_at"].is_null(), "invalid completed_at");
             }
             for k in ["planned_date", "due", "reminder"] {
                 date_fields(k, &task[k])?;
             }
-            let mut names = BTreeSet::new();
+            deleted += usize::from(task["deleted"] == true);
+            names.clear();
             for step in objects(task, "steps")? {
                 keys(step, &["id", "title", "completed"])?;
                 ensure!(names.insert(id(step, "id")?), "duplicate step");
@@ -405,6 +452,7 @@ impl Workspace {
             }
             names.clear();
             for a in objects(task, "attachments")? {
+                attachments += 1;
                 keys(a, &["id", "sha256", "size", "name"])?;
                 ensure!(names.insert(id(a, "id")?), "duplicate attachment");
                 let (hash, n) = crate::transfer::validate_attachment(a)?;
@@ -426,9 +474,12 @@ impl Workspace {
             }
         }
         ensure!(file_refs.len() == files.len(), "unused_attachment");
-        Ok(
-            json!({"tasks":refs["tasks"].len(),"groups":refs["groups"].len(),"lists":refs["lists"].len(),"tags":refs["tags"].len(),"files":files.len(),"warnings":warnings}),
-        )
+        Ok(json!({
+            "tasks": refs["tasks"].len(), "groups": refs["groups"].len(),
+            "lists": refs["lists"].len(), "tags": refs["tags"].len(),
+            "completed": completed, "deleted": deleted, "series_rules": series_rules,
+            "attachments": attachments, "files": files.len(), "warnings": warnings
+        }))
     }
     pub(crate) fn import_document(
         &self,

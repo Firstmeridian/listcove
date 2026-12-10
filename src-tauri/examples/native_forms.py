@@ -75,6 +75,11 @@ def capture(receipt):
         if actual!=expected:
             raise RuntimeError("Closed workspace did not reopen with the same two IDs and titles")
         receipt["reopened"]=actual
+        row=next(t for t in snap["tasks"] if t["id"]==evidence["mcp"]["created_id"])
+        leap={"at":"2016-12-31T23:59:60Z","timezone":"UTC"}
+        if row["notes"]!="Only the notes changed" or row["due"]!=leap or row["reminder"]!=leap:
+            raise RuntimeError("Native notes edit changed a stored time or failed to persist")
+        receipt["reopened_edit"]={k:row[k] for k in ("notes","due","reminder")}
 
 
 def main():

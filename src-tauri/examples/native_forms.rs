@@ -19,11 +19,12 @@ fn adapter(exe: &std::path::Path, token: &str, id: &str) -> Result<Value> {
         .stdin(Stdio::piped())
         .spawn()?;
     let mut pipe = child.stdin.take().unwrap();
+    let leap = json!({"at":"2016-12-31T23:59:60Z","timezone":"UTC"});
     let inputs = [
         json!({"id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Window acceptance","version":"1"}}}),
         json!({"method":"notifications/initialized"}),
         json!({"id":2,"method":"tools/call","params":{"name":"get_task","arguments":{"id":id}}}),
-        json!({"id":3,"method":"tools/call","params":{"name":"create_tasks","arguments":{"tasks":[{"title":"ListCove MCP to window","notes":format!("MCP read native task {id}"),"list_id":"inbox"}],"idempotency_key":"window-roundtrip"}}}),
+        json!({"id":3,"method":"tools/call","params":{"name":"create_tasks","arguments":{"tasks":[{"title":"ListCove MCP to window","notes":format!("MCP read native task {id}"),"list_id":"inbox","due":leap,"reminder":leap}],"idempotency_key":"window-roundtrip"}}}),
     ];
     for mut r in inputs {
         r["jsonrpc"] = json!("2.0");

@@ -30,12 +30,22 @@
     (await wait(() => findTask("ListCove MCP to window"))).click();
     const detail = await wait(() => document.querySelector("#detail-title"));
     if (detail.value !== "ListCove MCP to window") throw Error("Wrong task in detail form");
-    const notes = detail.closest("form").querySelector("textarea").value;
+    const form = detail.closest("form");
+    const area = form.querySelector("textarea");
+    const notes = area.value;
     if (notes !== "MCP read native task " + task.id) throw Error("Detail form does not contain MCP-written notes");
     const updated = await invoke("dispatch", {op:"snapshot",input:{}});
     const mcpRows = updated.tasks.filter(t => t.title === detail.value && t.notes === notes);
     if (mcpRows.length !== 1) throw Error("Expected one MCP-created task");
-    await emit("qc-native-result", {passed:true, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
+    const times = [...form.querySelectorAll('input[type="datetime-local"]')].map(node => node.value);
+    const instant = new Date("2016-12-31T23:59:59Z");
+    const minute = new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    if (times.length !== 2 || times.some(value => value !== minute)) throw Error("Incorrect local leap-second minute");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, "Only the notes changed");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    form.querySelector('button[type="submit"]').click();
+    await wait(() => !detail.isConnected);
+    await emit("qc-native-result", {passed:true, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {
     await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});

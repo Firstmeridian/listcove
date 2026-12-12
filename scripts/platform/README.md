@@ -23,6 +23,20 @@ python3 scripts/platform/install_smoke.py --packages artifacts/packages --driver
 python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg.json
 ```
 
+## WebView 版本回执
+
+安装脚本在夹具、升级、全新安装恢复三个阶段分别写入 `install.json` 的 `stages[].webview`。WSLg 工作流在 `wslg.json` 的 `guest.webview` 记录 Linux 端运行时。在发行版中单独执行 `wslg_smoke.py` 时，该字段位于顶层 `webview`。复现时一并比对平台、CPU 架构、应用版本和运行时。WSLg 总回执的 `version` 是候选包版本，`guest.machine` 是 Linux 端架构。
+
+[版本探针](webview_runtime.py)在应用窗口出现后记录引擎 `engine`、版本 `version`、取值来源 `source` 和证据类型 `evidence`。三个平台的版本号含义不同。
+
+| 平台 | 证据类型 | 如何解读 |
+| --- | --- | --- |
+| macOS | `installed` | [WKWebView 所在系统 WebKit 框架](https://v2.tauri.app/reference/webview-versions/)的 `CFBundleVersion`，只证明已安装的框架构建号。 |
+| Windows | `child-process` | 按本次 ListCove PID 匹配直属 `msedgewebview2.exe` 子进程，读取其文件的产品版本。[共用的浏览器进程](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-model)可能无法直接匹配。 |
+| Ubuntu 和 WSLg | `mapped-package` | 对照进程映射文件与 [dpkg 记录](https://manpages.debian.org/bookworm/dpkg/dpkg-query.1.en.html)，路径、设备号、inode 均匹配后记录 `libwebkit2gtk-4.1-0` 的发行版包版本，含发行版修订号。4.1 仅标识接口系列。 |
+
+缺少工具、无法读取或结果不明确时，`version` 和 `evidence` 均为 `unknown`。探针只补充诊断信息，窗口出现、安装升级和恢复的原有断言保持不变。旧回执没有该字段时按未测处理。可在仓库根运行 `python3 -m unittest scripts.platform.test_webview_runtime`，复核取值来源、歧义和失败路径。Linux 文件标识用例需要支持 Unix 设备号。
+
 ## 平台命令核对
 
 2026-12-08，Mac 与 Windows 安装版在两台物理设备间完成局域网配对、离线编辑与重启、自动重连和手动同步。双方在手动同步前已核对到同一任务的 Windows 标题和 Mac 备注。[跨机验收](../../docs/verification/physical-lan.md)

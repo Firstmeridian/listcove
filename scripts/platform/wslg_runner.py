@@ -142,7 +142,7 @@ def exercise(name, path, record, image, local_packages):
         def linux_path(item):
             return capture(*root, "wslpath", "-a", "-u", str(item.resolve()))
 
-        record.update(package=deb.name, package_sha256=info["sha256"])
+        record.update(package=deb.name, version=info["version"], package_sha256=info["sha256"])
         record["stage"] = "install candidate DEB"
         capture(*apt, "install", "-y", linux_path(deb), timeout=650)
         record["stage"] = "observe candidate window"

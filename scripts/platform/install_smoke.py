@@ -17,6 +17,11 @@ import time
 import uuid
 from pathlib import Path
 
+if __package__:
+    from .webview_runtime import webview_receipt
+else:
+    from webview_runtime import webview_receipt
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = platform.system()
@@ -267,6 +272,7 @@ def installed_window(exe, env, workspace, helper, phase):
                 raise TimeoutError("Installed app window or local host unavailable")
             phase["window"] = window
             phase["startup_seconds"] = round(time.monotonic()-started,3)
+            phase["webview"] = webview_receipt(app.pid)
             yield
         finally:
             app.terminate()
@@ -303,7 +309,7 @@ def run_smoke(args, tmp, receipt):
     for stage in ("fixture","candidate"):
         notification_id = None
         pkg, info = (fixture_pkg, fixture_info) if stage=="fixture" else metadata(args.packages.resolve()/stage)
-        phase = {"phase":stage,"package":str(pkg),"version":info["version"],
+        phase = {"phase":stage,"package":str(pkg),"version":info["version"],"webview":webview_receipt(),
                  "sha256":info["sha256"],"source_revision":info["git_head"]}
         receipt["stages"].append(phase)
         if stage == "fixture":
@@ -381,7 +387,7 @@ def verify_restore(pkg, info, old_env, driver, workspace, tmp, helper, task_id, 
     result = invoke(workspace,"backup",path=str(backup))
     # Remove the input file, then exercise restore into an unused application data root.
     attachment.unlink()
-    phase={"phase":"candidate-clean-install-restore","package":str(pkg),"version":info["version"],
+    phase={"phase":"candidate-clean-install-restore","package":str(pkg),"version":info["version"],"webview":webview_receipt(),
            "sha256":info["sha256"],"source_revision":info["git_head"]}
     receipt["stages"].append(phase)
     exe=fresh_install(pkg,info,tmp,phase)

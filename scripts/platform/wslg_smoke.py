@@ -10,6 +10,11 @@ import tempfile
 import time
 from pathlib import Path
 
+if __package__:
+    from .webview_runtime import webview_receipt
+else:
+    from webview_runtime import webview_receipt
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -34,10 +39,10 @@ def main():
         for block in iter(lambda: source.read(1024*1024),b""):
             digest.update(block)
     checksum=digest.hexdigest()
-    receipt={"platform":platform.platform(),"distribution":os.environ.get("WSL_DISTRO_NAME"),
+    receipt={"platform":platform.platform(),"machine":platform.machine(),"distribution":os.environ.get("WSL_DISTRO_NAME"),
              "display":os.environ["DISPLAY"],"wslg_socket":str(wslg_socket),
              "wslg":Path("/mnt/wslg/versions.txt").read_text(),
-             "binary":str(exe),"sha256":checksum}
+             "binary":str(exe),"sha256":checksum,"webview":webview_receipt()}
     try:
         with tempfile.TemporaryDirectory(prefix="listcove-wslg-") as root:
             env=dict(os.environ,LISTCOVE_WORKSPACE=root,GDK_BACKEND="x11")
@@ -57,6 +62,7 @@ def main():
                             title=subprocess.run([xdotool,"getwindowname",handle],capture_output=True,text=True).stdout.strip()
                             windows[handle]={"title":title,"width":int(values["WIDTH"]),"height":int(values["HEIGHT"])}
                         if windows:
+                            receipt["webview"] = webview_receipt(app.pid)
                             receipt.update(pid=app.pid,visible_windows=list(windows),geometry=windows,result="passed")
                             if args.observe_host:
                                 time.sleep(3)

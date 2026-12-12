@@ -12,6 +12,22 @@ PR #1 修订的构建和回执由各次推送的四项 CI 作业保留。安装�
 
 2026-12-08，安装版在 Apple M4 Mac 与独立 Windows 设备之间完成局域网配对和离线重启。重连后两边自动显示 Windows 编辑的标题和 Mac 编辑的备注，手动同步前后各保留同一项任务。此次 Windows 界面值来自设备使用者回读，Mac 另核对了落盘投影、heads 及对端确认摘要。[双机实测与脱敏回执](physical-lan.md)
 
+<a name="webview-runtime"></a>
+## WebView 运行时与排查
+
+ListCove 使用各平台的 [WebView 运行时](https://v2.tauri.app/reference/webview-versions/)。即使安装包版本相同，操作系统、发行版和更新状态也可能使实际渲染引擎不同。两台设备有表现差异时，先对照运行时版本，再用相同任务和操作复测布局、JavaScript API、日期时间、输入法、焦点、滚动或动画。窗口空白也要检查运行时是否损坏或过旧。
+
+| 平台 | 运行时 | 缺失或过旧可能造成的影响 | 安装与排查 |
+| --- | --- | --- | --- |
+| macOS | WKWebView（WebKit） | 系统通常自带，旧版 WebKit 可能出现显示或交互异常 | 通过系统更新维护，无需单独安装。[打包配置](../../src-tauri/tauri.conf.json)中的最低系统版本 11.0 不代表已在每个系统版本验收。 |
+| Windows | Microsoft Edge WebView2 | 无法补装时可能安装失败，运行时损坏可能导致应用无法启动 | 当前 NSIS 包沿用 [Tauri 默认引导方式](https://v2.tauri.app/distribute/windows-installer/#downloaded-bootstrapper)，缺失时尝试联网补装。离线设备应提前准备匹配架构的 [Evergreen 独立安装程序](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，先安装运行时。 |
+| 普通 Linux（DEB） | WebKitGTK 4.1 | [软件包依赖](https://v2.tauri.app/distribute/debian/)无法满足，或启动时找不到动态库 | 在安装包目录执行 `sudo apt install ./ListCove_0.1.0_amd64.deb` 以解析依赖。离线安装需提前备齐匹配发行版和架构的依赖包，包括 `libwebkit2gtk-4.1-0`。 |
+| WSLg | Linux 发行版内的 WebKitGTK 4.1 | Linux 应用可能无法安装或打开窗口 | 在 WSL 的 Linux 发行版内按上行安装，并核对 [WSLg 图形环境](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)。Windows 的 WebView2 无法替代该库。 |
+
+上表用于排查兼容性风险。本轮没有卸载或破坏运行时来模拟故障。对时间差异还需核对具体日期、时区和时区规则版本，仅凭 WebView 版本无法确定换算原因。见 [BUG-0029](../bugs.md#bug-0029) 和 [BUG-0044](../bugs.md#bug-0044)。
+
+后续验收在操作系统、CPU 架构和安装包版本之外，按阶段记录 [WebView 版本和证据来源](../../scripts/platform/README.md#webview-版本回执)。Windows 取应用的 WebView2 子进程文件版本，Linux 和 WSLg 取进程映射库对应的发行包版本，macOS 记录系统 WebKit 框架构建号。无法确认时记为 `unknown`，旧回执没有记录的项目保留为未测。
+
 ## 升级和全新恢复
 
 0.0.9 夹具由固定的旧源 `d341568` 生成。先由该安装版通过 stdio 创建中文标题的任务。三个操作系统均在旧版写入后及新版启动前读得 SQLite `user_version=1`，0.1.0 安装版首次打开原工作区后读得 2。原凭据仍能读回同一任务 ID 和标题。三个安装包均核对了实际安装目录内的 MIT 正文与第三方声明。

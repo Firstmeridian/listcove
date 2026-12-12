@@ -69,3 +69,63 @@ fn resolve_half_hour_fold_and_reject_missing_local_times() -> Result<()> {
     assert_eq!(ws.sync_heads()?, heads);
     Ok(())
 }
+
+#[test]
+fn bundled_clock_matches_updated_transitions_and_keeps_zone_names() -> Result<()> {
+    let dir = TempDir::new()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let before = ws.sync_heads()?;
+    assert_eq!(jiff_tzdb::VERSION, "2026f");
+    for (zone, instant, local, offset) in [
+        (
+            "Africa/Casablanca",
+            "2026-09-20T00:59:00Z",
+            "2026-09-20T01:59",
+            "+01:00",
+        ),
+        (
+            "Africa/Casablanca",
+            "2026-09-20T01:00:00Z",
+            "2026-09-20T01:00",
+            "+00:00",
+        ),
+        (
+            "Africa/El_Aaiun",
+            "2026-11-30T23:30:00Z",
+            "2026-11-30T23:30",
+            "+00:00",
+        ),
+        (
+            "America/Vancouver",
+            "2026-12-13T07:30:00Z",
+            "2026-12-13T00:30",
+            "-07:00",
+        ),
+        ("Cuba", "2026-12-13T04:30:00Z", "2026-12-13T00:30", "-04:00"),
+        (
+            "Asia/Kathmandu",
+            "2026-12-13T19:00:00Z",
+            "2026-12-14T00:45",
+            "+05:45",
+        ),
+    ] {
+        let clock = ws.command("desktop_clock", json!({"timezone":zone, "at":instant}))?;
+        assert_eq!(clock, json!({"day":&local[..10],"offset":offset}));
+        let parsed = ws.command(
+            "resolve_editor_time",
+            json!({"timezone":zone,"local":local,"offset":offset}),
+        )?;
+        assert_eq!(parsed["intent"]["at"], instant.replace('Z', ".000Z"));
+    }
+    for invalid in ["Factory", "africa/casablanca", "Not/AZone"] {
+        assert!(
+            ws.command(
+                "desktop_clock",
+                json!({"timezone":invalid,"at":"2026-12-13T12:00:00Z"})
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(ws.sync_heads()?, before);
+    Ok(())
+}

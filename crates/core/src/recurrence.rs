@@ -3,7 +3,6 @@
 //! start date and leaves previously materialized instances and their edits intact.
 use super::*;
 use chrono::{Datelike, Duration, NaiveDate};
-use chrono_tz::Tz;
 
 pub(crate) fn validate(v: &Value) -> Result<Value> {
     let frequency = string(v, "frequency")?;
@@ -13,7 +12,7 @@ pub(crate) fn validate(v: &Value) -> Result<Value> {
     );
     let start = day(string(v, "start")?)?;
     let zone = string(v, "timezone")?;
-    zone.parse::<Tz>()?;
+    zone::data(zone)?;
     let interval = match v.get("interval") {
         None => 1,
         Some(i) => i.as_u64().context("invalid interval")?,

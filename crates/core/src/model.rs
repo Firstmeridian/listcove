@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use automerge::{AutoCommit, ROOT, ReadDoc, transaction::Transactable};
 use chrono::{DateTime, NaiveDate, Utc};
-use chrono_tz::Tz;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,7 +67,7 @@ pub(crate) fn date_fields(k: &str, v: &Value) -> Result<()> {
         "due" | "reminder" => {
             keys(v, &["at", "timezone"])?;
             DateTime::parse_from_rfc3339(string(v, "at")?)?;
-            string(v, "timezone")?.parse::<Tz>()?;
+            crate::zone::data(string(v, "timezone")?)?;
         }
         _ => bail!("invalid_field: {k}"),
     }

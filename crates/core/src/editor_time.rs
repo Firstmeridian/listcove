@@ -1,31 +1,39 @@
 //! Minute-resolution controls use the same zone rules as task queries.
 //! These projections are local to the editor and never enter the document.
 use crate::model::{keys, string};
-use anyhow::{Context, Result, bail};
-use chrono::{DateTime, LocalResult, NaiveDateTime, Offset, SecondsFormat, TimeZone, Utc};
-use chrono_tz::Tz;
+use crate::zone;
+use anyhow::{Context, Result};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::{Value, json};
 
 const MINUTE: &str = "%Y-%m-%dT%H:%M";
 
-fn clock(local: DateTime<Tz>, ambiguous: bool) -> Value {
+// Resolve the desktop clock with the same rules as "today" and due dates.
+// The supplied instant also lets a caller check a transition without
+// changing the system clock.
+pub(crate) fn desktop_clock(input: &Value) -> Result<Value> {
+    keys(input, &["timezone", "at"])?;
+    let zone = zone::load(string(input, "timezone")?)?;
+    let at = DateTime::parse_from_rfc3339(string(input, "at")?)?;
+    let local = zone::local(&zone, at)?;
+    Ok(json!({"day":local.date_naive(),"offset":local.offset().to_string()}))
+}
+
+fn clock(local: DateTime<FixedOffset>, ambiguous: bool) -> Value {
     json!({
         "local": local.format(MINUTE).to_string(),
-        "offset": local.offset().fix().to_string(),
+        "offset": local.offset().to_string(),
         "ambiguous": ambiguous,
     })
 }
 
 pub(crate) fn project(task: &Value, timezone: &str) -> Result<Value> {
-    let zone = timezone.parse::<Tz>().context("invalid timezone")?;
+    let zone = zone::load(timezone)?;
     let mut times = json!({"timezone": timezone});
     for field in ["due", "reminder"] {
         if let Some(at) = task[field]["at"].as_str() {
-            let local = DateTime::parse_from_rfc3339(at)?.with_timezone(&zone);
-            let ambiguous = matches!(
-                zone.from_local_datetime(&local.naive_local()),
-                LocalResult::Ambiguous(..)
-            );
+            let local = zone::local(&zone, DateTime::parse_from_rfc3339(at)?)?;
+            let ambiguous = zone::candidates(&zone, local.naive_local())?.len() > 1;
             times[field] = clock(local, ambiguous);
         }
     }
@@ -38,22 +46,20 @@ pub(crate) fn project(task: &Value, timezone: &str) -> Result<Value> {
 pub(crate) fn resolve(input: &Value) -> Result<Value> {
     keys(input, &["timezone", "local", "offset"])?;
     let timezone = string(input, "timezone")?;
-    let zone = timezone.parse::<Tz>().context("invalid timezone")?;
+    let zone = zone::load(timezone)?;
     let wall = NaiveDateTime::parse_from_str(string(input, "local")?, MINUTE)?;
-    let candidates = zone.from_local_datetime(&wall);
-    let local = match candidates {
-        LocalResult::None => bail!("invalid_local_time"),
-        LocalResult::Single(at) => at,
-        LocalResult::Ambiguous(first, second) => {
-            if input["offset"] == second.offset().fix().to_string() {
-                second
-            } else {
-                first
-            }
-        }
-    };
+    let candidates = zone::candidates(&zone, wall)?;
+    let offset = candidates
+        .iter()
+        .find(|o| input["offset"] == o.to_string())
+        .or_else(|| candidates.first())
+        .context("invalid_local_time")?;
+    let local = offset
+        .from_local_datetime(&wall)
+        .single()
+        .context("invalid_local_time")?;
     Ok(json!({
-        "clock": clock(local, matches!(candidates, LocalResult::Ambiguous(..))),
+        "clock": clock(local, candidates.len() > 1),
         "intent": {
             "at": local.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true),
             "timezone": timezone,

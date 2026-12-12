@@ -205,16 +205,17 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         | "delete_group" => {
             let (action, kind) = op.split_once('_').unwrap();
             let obj = id(v, "id")?;
-            e.require(kind, obj)?;
+            let current = e.require(kind, obj)?;
+            check_version(v, &current)?;
             if action == "delete" {
-                keys(v, &["id"])?;
+                keys(v, &["id", "expected_version"])?;
                 ensure!(obj != "inbox", "protected_inbox");
                 field(e.doc, kind, obj, "deleted", &json!(uid()))?;
             } else {
                 if kind == "list" {
-                    keys(v, &["id", "name", "group_id"])?;
+                    keys(v, &["id", "name", "group_id", "expected_version"])?;
                 } else {
-                    keys(v, &["id", "name"])?;
+                    keys(v, &["id", "name", "expected_version"])?;
                 }
                 field(e.doc, kind, obj, "name", &json!(title(v, "name")?))?;
                 if let Some(group) = v.get("group_id") {

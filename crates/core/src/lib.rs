@@ -6,6 +6,7 @@ mod model;
 pub mod query;
 mod recurrence;
 mod transfer;
+mod zone;
 
 use anyhow::{Context, Result, ensure};
 use automerge::{ActorId, AutoCommit, ROOT, ReadDoc};
@@ -371,6 +372,24 @@ impl Workspace {
         }
         Ok(rows)
     }
+    fn task_in_view(&self, v: &Value) -> Result<Value> {
+        let (body,assigned,tags):(String,bool,String)=self.conn.query_row(
+            "SELECT t.body, EXISTS(SELECT 1 FROM object l WHERE l.kind='list' AND l.id=json_extract(t.body,'$.list_id') AND json_extract(l.body,'$.deleted')=0),
+            (SELECT json_group_array(j.value ORDER BY j.key) FROM json_each(t.body,'$.tag_ids') j JOIN object g ON g.kind='tag' AND g.id=j.value WHERE json_extract(g.body,'$.deleted')=0)
+            FROM object t WHERE t.kind='task' AND t.id=?", [id(v,"id")?], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("not_found")?;
+        let mut task: Value = serde_json::from_str(&body)?;
+        if !assigned {
+            task["unassigned"] = json!(true);
+        }
+        task["tag_ids"] = serde_json::from_str(&tags)?;
+        // Check the clicked row against its original view in this
+        // same read. Unrelated edits need not invalidate the click.
+        if let Some(filter) = v.get("expected_query") {
+            ensure!(query::matches_task(&task, filter)?, "task_left_query");
+        }
+        Ok(task)
+    }
+
     pub fn command(&mut self, op: &str, mut v: Value) -> Result<Value> {
         match op {
             "save_task" if v.get("idempotency_key").is_some() => {
@@ -406,21 +425,19 @@ impl Workspace {
                     .collect();
                 Ok(json!({key:rows}))
             }
+            "set_task_completed" | "update_task" | "restore_task"
+                if v.get("expected_query").is_some() =>
+            {
+                // Removing a list or tag can change membership without advancing
+                // the task version. Keep both checks inside this single write host
+                // command, then use the ordinary version-checked mutation.
+                ensure!(v.get("expected_version").is_some(), "missing task version");
+                self.task_in_view(&v)?;
+                v.as_object_mut().unwrap().remove("expected_query");
+                self.change(op, v, None)
+            }
             "get_task" | "check_task_selection" => {
-                let (body,assigned,tags):(String,bool,String)=self.conn.query_row(
-                    "SELECT t.body, EXISTS(SELECT 1 FROM object l WHERE l.kind='list' AND l.id=json_extract(t.body,'$.list_id') AND json_extract(l.body,'$.deleted')=0),
-                    (SELECT json_group_array(j.value ORDER BY j.key) FROM json_each(t.body,'$.tag_ids') j JOIN object g ON g.kind='tag' AND g.id=j.value WHERE json_extract(g.body,'$.deleted')=0)
-                    FROM object t WHERE t.kind='task' AND t.id=?", [id(&v,"id")?], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("not_found")?;
-                let mut task: Value = serde_json::from_str(&body)?;
-                if !assigned {
-                    task["unassigned"] = json!(true);
-                }
-                task["tag_ids"] = serde_json::from_str(&tags)?;
-                // Check the clicked row against its original view in this
-                // same read. Unrelated edits need not invalidate the click.
-                if let Some(filter) = v.get("expected_query") {
-                    ensure!(query::matches_task(&task, filter)?, "task_left_query");
-                }
+                let mut task = self.task_in_view(&v)?;
                 if op == "check_task_selection" {
                     ensure!(
                         v.get("expected_query").is_some() && v.get("expected_version").is_some(),
@@ -436,6 +453,8 @@ impl Workspace {
                 Ok(task)
             }
             "resolve_editor_time" => editor_time::resolve(&v),
+            "desktop_clock" => editor_time::desktop_clock(&v),
+            "list_timezones" => Ok(json!(zone::names().collect::<Vec<_>>())),
             "search_tasks" => {
                 let mut rows = query::search_for_display(&self.tasks()?, &v)?;
                 if v["sort"] == "manual" && v["list_ids"].as_array().is_some_and(|a| a.len() == 1) {

@@ -9,7 +9,8 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
-chrono-tz = "0.10"
+jiff-tzdb = "=1.0.0"
+tz-rs = "0.7.3"
 uuid.workspace = true
 rusqlite = { version = "=0.43.0", features = ["bundled", "blob", "limits"] }
 # This release ships SQLite 3.54.1; Workspace::open also verifies the live connection.

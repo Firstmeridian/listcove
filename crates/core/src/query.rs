@@ -1,7 +1,7 @@
 //! Shared predicates for desktop lists, the calendar, scoped exports and MCP.
+use crate::zone;
 use anyhow::{Context, Result, bail, ensure};
-use chrono::{DateTime, NaiveDate, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -30,27 +30,29 @@ fn date(value: &Value) -> Option<NaiveDate> {
     value.as_str()?.parse().ok()
 }
 
-pub fn due_date(task: &Value, timezone: Tz) -> Option<NaiveDate> {
-    date(&task["due"]["date"]).or_else(|| {
-        let at = DateTime::parse_from_rfc3339(task["due"]["at"].as_str()?).ok()?;
-        Some(at.with_timezone(&timezone).date_naive())
-    })
+fn deadline(task: &Value, zone: &tz::TimeZone) -> Result<(Option<NaiveDate>, Option<NaiveTime>)> {
+    if let Some(at) = task["due"]["at"].as_str() {
+        let local = zone::local(zone, DateTime::parse_from_rfc3339(at)?)?;
+        return Ok((Some(local.date_naive()), Some(local.time())));
+    }
+    Ok((date(&task["due"]["date"]), None))
 }
 
 pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
-    search_with(tasks, input, |task, _| task.clone())
+    search_with(tasks, input, |task, _, _| task.clone())
 }
 
 pub(crate) fn matches_task(task: &Value, input: &Value) -> Result<bool> {
-    Ok(!search_with(std::slice::from_ref(task), input, |_, _| Value::Null)?.is_empty())
+    Ok(!search_with(std::slice::from_ref(task), input, |_, _, _| Value::Null)?.is_empty())
 }
 
 // Only search results need this projection. Never put a query's local day
 // into the shared task, export document, or MCP task schema.
 pub(crate) fn search_for_display(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
-    search_with(tasks, input, |task, day| {
+    search_with(tasks, input, |task, day, time| {
         let mut row = task.clone();
-        if task["due"]["at"].is_string() {
+        if let Some(time) = time {
+            row["due_minute"] = serde_json::json!(time.format("%H:%M").to_string());
             row["due_day"] = serde_json::json!(day);
         }
         row
@@ -60,18 +62,14 @@ pub(crate) fn search_for_display(tasks: &[Value], input: &Value) -> Result<Vec<V
 fn search_with(
     tasks: &[Value],
     input: &Value,
-    project: impl Fn(&Value, Option<NaiveDate>) -> Value,
+    project: impl Fn(&Value, Option<NaiveDate>, Option<NaiveTime>) -> Value,
 ) -> Result<Vec<Value>> {
     let q: Query = serde_json::from_value(input.clone()).context("invalid query")?;
-    let zone: Tz = q
-        .timezone
-        .as_deref()
-        .unwrap_or("UTC")
-        .parse()
-        .context("invalid timezone")?;
-    let today = q
-        .today
-        .unwrap_or_else(|| Utc::now().with_timezone(&zone).date_naive());
+    let zone = zone::load(q.timezone.as_deref().unwrap_or("UTC"))?;
+    let today = match q.today {
+        Some(day) => day,
+        None => zone::local(&zone, Utc::now().fixed_offset())?.date_naive(),
+    };
     let view = q.view.as_deref().unwrap_or("all");
     ensure!(
         matches!(
@@ -117,7 +115,7 @@ fn search_with(
             continue;
         }
         let planned = date(&task["planned_date"]);
-        let due = due_date(task, zone);
+        let (due, time) = deadline(task, &zone)?;
         let active = task["state"] == "open";
         let view_matches = match view {
             "today" => active && (planned == Some(today) || due.is_some_and(|d| d <= today)),
@@ -158,10 +156,10 @@ fn search_with(
         {
             continue;
         }
-        matches.push((task, due));
+        matches.push((task, due, time));
     }
     // Compute civil dates once per task. The caller overlays the shared manual order.
-    matches.sort_by(|(a, ad), (b, bd)| {
+    matches.sort_by(|(a, ad, _), (b, bd, _)| {
         let order = if sort == "due" {
             (ad.is_none(), ad).cmp(&(bd.is_none(), bd))
         } else {
@@ -173,6 +171,6 @@ fn search_with(
     });
     Ok(matches
         .into_iter()
-        .map(|(t, day)| project(t, day))
+        .map(|(t, day, time)| project(t, day, time))
         .collect())
 }

@@ -116,6 +116,8 @@ open -n -a "$PWD/artifacts/mac-reminders/Applications/ListCove.app" --env "LISTC
 
 Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 WebKitGTK 4.1、GTK 等 Tauri 系统依赖；CI 中的完整安装命令随[平台工作流](../.github/workflows)维护。WSLg 使用发行版内的 Linux 二进制，在 Windows 用户会话已开启 WSLg 且 DISPLAY 可用时启动。对原生能力应分别记录安装包、窗口系统和实收结果。
 
+平台验收按安装、升级、全新恢复和 WSLg 启动分别保留操作系统版本、CPU 架构、应用版本及 [WebView 版本与取证方式](verification/platforms.md#webview-runtime)。无法确认运行时时保留 `unknown`。排查时间差异时还应记录时区、样例时刻和可确认的时区数据版本。
+
 ## 仓库维护与发布
 
 现行文档、英文代理入口、依赖锁文件和必要的脱敏回归样本随代码进入 Git。文档版本由 Git 保存，交付 ZIP 留在仓库外。按真实布局忽略构建产物、依赖缓存和应用产生的本机数据库、密钥及日志，保留格式样本与配置所需的 JSON 文件。

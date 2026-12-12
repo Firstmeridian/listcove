@@ -39,20 +39,28 @@
 
 ## 复验命令
 
-在仓库根目录运行下列命令。本次为初次授权预留了十五分钟。已允许通知时会直接运行四个场景。新一轮写入独立回执，以便和现场记录对照。
+按[核对本轮候选](device-handoff.md#核对本轮候选)设置 `listcove_revision`、`listcove_release` 和 `listcove_app`，安装已核对的 DMG。在同一终端执行。仅查看权限时使用以下命令，不会安排提醒或触发授权弹窗。
 
 ```sh
-cargo build --locked -p listcove-host --example form_driver
+python3 scripts/platform/candidate.py --platform macos \
+  --release "$listcove_release" --revision "$listcove_revision" --app "$listcove_app" &&
+"$listcove_app/Contents/MacOS/listcove" --notification-status
+```
+
+要实际验证四个场景，退出已有应用后执行下列命令。脚本先按安装回执核对目标程序的版本、可执行文件 SHA-256 及签名。回执文件名可另选，已有文件不会被覆盖。
+
+```sh
+cargo build --locked -p listcove-host --example form_driver &&
 python3 scripts/platform/macos_reminders.py \
-  --app artifacts/mac-reminders/Applications/ListCove.app \
-  --driver target/debug/examples/form_driver \
-  --receipt artifacts/mac-reminders/recheck.json \
+  --release "$listcove_release" --revision "$listcove_revision" \
+  --app "$listcove_app" --driver target/debug/examples/form_driver \
+  --receipt "artifacts/mac-reminders/recheck-$(date +%Y%m%d-%H%M%S).json" \
   --wait-for-permission 900
 ```
 
 首次授权时，在打开的 ListCove 窗口进入“设置”，勾选“启用此设备提醒”，在 macOS 的授权提示中点“允许”。如果已有拒绝记录，可在“系统设置 → 通知 → ListCove”开启通知。脚本继续运行后，观察者可另外记录看见的横幅标题以及当时的专注模式。
 
-只查询当前状态可省略 `--wait-for-permission`。权限为 `not-determined` 或 `denied` 时退出码为 3。结果为 `passed-submission-checks` 时退出码为 0。出现其他错误时脚本返回失败并记录失败阶段。
+`--wait-for-permission 900` 为授权预留十五分钟。省略该参数仅取消等待，已获授权时仍会执行四项测试。未获授权时退出码为 3，结果为 `passed-submission-checks` 时退出码为 0。
 
 ## 四个场景与证据
 

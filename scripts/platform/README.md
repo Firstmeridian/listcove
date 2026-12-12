@@ -39,6 +39,8 @@ python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg
 
 ## 平台命令核对
 
+实机复验前按[候选核对步骤](../../docs/verification/device-handoff.md#核对本轮候选)检查交付目录或 Actions 解压目录。安装后的摘要取自升级与全新安装回执的 `installed_sha256`。打包及签名可能改变可执行文件，Cargo 构建目录的摘要不适用于这一步。`python3 -m unittest scripts.platform.test_candidate` 覆盖同版本旧副本、提交或阶段不符、安装包及程序摘要不符和两种目录结构。
+
 2026-12-08，Mac 与 Windows 安装版在两台物理设备间完成局域网配对、离线编辑与重启、自动重连和手动同步。双方在手动同步前已核对到同一任务的 Windows 标题和 Mac 备注。[跨机验收](../../docs/verification/physical-lan.md)
 
 WSLg 使用单独的 Windows Server 2025 CI 作业。脚本在该临时 runner 中从微软发行清单取得 Ubuntu 24.04 官方映像，核对 SHA-256 后导入 WSL2。它用普通用户检查内核、WSLg 版本、DISPLAY 和 XWayland 套接字是否确实来自 WSLg，再安装当轮普通 Ubuntu 构建的同一 DEB，记录可见窗口的 PID、标题和尺寸。执行后注销本轮创建的临时发行版。各环境的实测记录见[平台验收](../../docs/verification/platforms.md)。[微软 WSLg 显示诊断](https://github.com/microsoft/wslg/wiki/Diagnosing-%22cannot-open-display%22-type-issues-with-WSLg)

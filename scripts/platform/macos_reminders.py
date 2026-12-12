@@ -4,7 +4,6 @@ import datetime
 import json
 import os
 import platform
-import plistlib
 import sqlite3
 import subprocess
 import sys
@@ -14,7 +13,8 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
-from install_smoke import command, driver_input, file_sha256, installed_window, mcp
+from candidate import candidate_args, verify_candidate
+from install_smoke import command, driver_input, installed_window, mcp
 
 ALLOWED = {"authorized", "provisional"}
 
@@ -83,14 +83,12 @@ def wait_issued(db, phase, ids):
 
 
 def run(args, tmp, result):
-    info = plistlib.loads((args.app / "Contents/Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != "org.listcove.desktop":
-        raise ValueError("Expected the installed ListCove bundle")
-    exe = args.app / "Contents/MacOS" / info["CFBundleExecutable"]
+    candidate = verify_candidate(args.release, args.revision, "macos", args.app)
+    exe = args.app / "Contents/MacOS/listcove"
     command("codesign", "--verify", "--deep", "--strict", args.app)
     signature = command("codesign", "-dv", "--verbose=4", args.app, capture_output=True, text=True).stderr
-    result.update(app=str(args.app), version=info["CFBundleShortVersionString"],
-                  executable_sha256=file_sha256(exe),
+    result.update(app=str(args.app), version=candidate["version"], candidate=candidate,
+                  executable_sha256=candidate["installed_sha256"],
                   codesign=[s for s in signature.splitlines() if s.startswith(("Signature=", "TeamIdentifier=", "CDHash="))])
     state = result["initial_permission"] = permission(exe)
     if state not in ALLOWED and not args.wait_for_permission:
@@ -205,6 +203,7 @@ def run(args, tmp, result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    candidate_args(parser)
     parser.add_argument("--app", required=True, type=Path, help="Existing installed ListCove.app")
     parser.add_argument("--driver", required=True, type=Path)
     parser.add_argument("--receipt", required=True, type=Path)
@@ -213,18 +212,21 @@ def main():
     args = parser.parse_args()
     if platform.system() != "Darwin" or args.wait_for_permission < 0:
         parser.error("macOS and a nonnegative wait are required")
+    if args.receipt.exists():
+        parser.error("Choose a new receipt path")
     args.app, args.driver = args.app.resolve(strict=True), args.driver.resolve(strict=True)
     result = {"platform": platform.platform(), "started_utc": utcnow().isoformat(), "stages": []}
-    try:
-        with tempfile.TemporaryDirectory(prefix="listcove-mac-reminders-") as name:
-            run(args, Path(name).resolve(), result)
-    except Exception as error:
-        result.update(result="failed", error=str(error))
-        raise
-    finally:
-        result["finished_utc"] = utcnow().isoformat()
-        args.receipt.parent.mkdir(parents=True, exist_ok=True)
-        args.receipt.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    args.receipt.parent.mkdir(parents=True, exist_ok=True)
+    with args.receipt.open("x", encoding="utf-8") as output:
+        try:
+            with tempfile.TemporaryDirectory(prefix="listcove-mac-reminders-") as name:
+                run(args, Path(name).resolve(), result)
+        except Exception as error:
+            result.update(result="failed", error=str(error))
+            raise
+        finally:
+            result["finished_utc"] = utcnow().isoformat()
+            output.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(f"{result['result']} · {args.receipt}")
     return 3 if result["result"] == "awaiting-permission" else 0
 

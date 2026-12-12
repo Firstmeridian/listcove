@@ -355,7 +355,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             changed[k] = val.clone();
         }
         "resolve_step" => {
-            keys(v, &["id", "step_id", "expected_version", "candidate"])?;
+            e.check_extension(v, &row, &["step_id", "candidate"])?;
             // A removed step has no visible row. Resolve its original register,
             // and never treat an omitted candidate as an explicit removal.
             ensure!(
@@ -377,8 +377,13 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             changed[key] = choice.clone();
         }
         "add_step" | "set_step" | "remove_step" => {
+            let fields: &[&str] = match op {
+                "add_step" => &["title"],
+                "remove_step" => &["step_id"],
+                _ => &["step_id", "title", "completed"],
+            };
+            e.check_extension(v, &row, fields)?;
             let (sid, step) = if op == "add_step" {
-                keys(v, &["id", "title", "expected_version"])?;
                 (uid(), json!({"title":title(v,"title")?,"completed":false}))
             } else {
                 let sid = id(v, "step_id")?;
@@ -390,13 +395,8 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                     .filter(|s| s.is_object())
                     .context("step_not_found")?;
                 if op == "remove_step" {
-                    keys(v, &["id", "step_id", "expected_version"])?;
                     step = Value::Null;
                 } else {
-                    keys(
-                        v,
-                        &["id", "step_id", "expected_version", "title", "completed"],
-                    )?;
                     if v.get("title").is_some() {
                         step["title"] = json!(title(v, "title")?);
                     }

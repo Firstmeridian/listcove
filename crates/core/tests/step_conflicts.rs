@@ -51,7 +51,11 @@ fn resolve_the_original_step_after_either_concurrent_outcome() -> Result<()> {
                 .find(|s| s["id"] != sid)
                 .unwrap();
             let choice = if keep { completed } else { Value::Null };
-            let args = json!({"id":id,"step_id":sid,"expected_version":added["version"],"candidate":choice});
+            let mut args = json!({"id":id,"step_id":sid,"expected_version":added["version"],"candidate":choice});
+            if deletion_visible {
+                args["expected_list_version"] =
+                    a.command("workspace_meta", json!({}))?["lists"][0]["version"].clone();
+            }
             let before = a.sync_heads()?;
             for (key, val) in [
                 ("expected_version", Some(merged["version"].clone())),

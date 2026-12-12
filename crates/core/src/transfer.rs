@@ -182,7 +182,7 @@ impl Workspace {
         let row = e.require("task", tid)?;
         commands::check_version(v, &row)?;
         let (aid, meta) = if op == "add_attachment" {
-            keys(v, &["id", "path", "expected_version"])?;
+            e.check_extension(v, &row, &["path"])?;
             let path = Path::new(string(v, "path")?);
             let name = path
                 .file_name()
@@ -194,7 +194,7 @@ impl Workspace {
             self.store_verified_blob(&hash, &bytes, batch)?;
             (uid(), json!({"name":name,"size":bytes.len(),"sha256":hash}))
         } else {
-            keys(v, &["id", "attachment_id", "expected_version"])?;
+            e.check_extension(v, &row, &["attachment_id"])?;
             let aid = id(v, "attachment_id")?;
             ensure!(
                 row["attachments"]

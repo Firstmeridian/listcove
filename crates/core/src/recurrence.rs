@@ -65,17 +65,10 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
     commands::check_version(v, &row)?;
     ensure!(row["series_id"].is_null(), "occurrence_cannot_be_series");
     if op == "set_recurrence" {
-        keys(
+        e.check_extension(
             v,
-            &[
-                "id",
-                "expected_version",
-                "frequency",
-                "start",
-                "timezone",
-                "until",
-                "interval",
-            ],
+            &row,
+            &["frequency", "start", "timezone", "until", "interval"],
         )?;
         let rule = validate(v)?;
         carry_coverage(e.doc, series, &row["recurrence"], &rule)?;

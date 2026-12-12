@@ -324,6 +324,110 @@ fn series_generation_checks_known_list_deletion_and_keeps_offline_instances() ->
 }
 
 #[test]
+fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches() -> Result<()> {
+    let (dir, mut w) = ws()?;
+    let path = dir.path().join("proof.txt");
+    let list = w.command("create_list", json!({"name":"A"}))?;
+    let task = w.command(
+        "save_task",
+        json!({"task":{"list_id":list["id"],"title":"Check"}}),
+    )?;
+    let id = &task["id"];
+    let step = w.command("add_step", json!({"id":id,"title":"Initial"}))?;
+    let sid = &step["steps"][0]["id"];
+    let before = w.sync_heads()?;
+    let mut add = json!({"id":id,"title":"Second","expected_list_version":list["version"]});
+    assert_eq!(
+        w.command("add_step", add.clone()).unwrap_err().to_string(),
+        "expected_version_required"
+    );
+    add["expected_version"] = step["version"].clone();
+    add["expected_list_version"] = Value::Null;
+    assert_eq!(
+        w.command("add_step", add.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    assert_eq!(w.sync_heads()?, before);
+
+    let renamed = w.command("rename_list", json!({"id":list["id"],"name":"B"}))?;
+    add["expected_list_version"] = list["version"].clone();
+    assert_eq!(
+        w.command("add_step", add.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    add["expected_list_version"] = renamed["version"].clone();
+    let reviewed = w.command("add_step", add)?;
+    let (_peer_dir, mut peer) = fork(&w)?;
+    peer.command("delete_list", json!({"id":list["id"]}))?;
+    w.sync_merge(&peer.sync_snapshot()?)?;
+    assert_eq!(get(&mut w, id)["version"], reviewed["version"]);
+    let before = w.sync_heads()?;
+    let rule = json!({"frequency":"daily","start":"2026-12-01","timezone":"UTC"});
+    for (op, mut args) in [
+        // No file exists yet. Reject the stale target before trying to read it.
+        ("add_attachment", json!({"path":path})),
+        ("remove_attachment", json!({"attachment_id":"missing"})),
+        ("add_step", json!({"title":"Next"})),
+        ("set_step", json!({"step_id":sid,"completed":true})),
+        ("remove_step", json!({"step_id":sid})),
+        ("resolve_step", json!({"step_id":sid,"candidate":null})),
+        ("set_recurrence", rule.clone()),
+    ] {
+        args["id"] = id.clone();
+        args["expected_version"] = reviewed["version"].clone();
+        args["expected_list_version"] = renamed["version"].clone();
+        assert_eq!(
+            w.command(op, args).unwrap_err().to_string(),
+            "stale_version",
+            "{op}"
+        );
+    }
+    assert_eq!(w.sync_heads()?, before);
+    drop(w);
+    let mut w = Workspace::open(dir.path())?;
+    let mut row = get(&mut w, id);
+    assert_eq!(row["unassigned"], true);
+    assert_eq!(row["version"], reviewed["version"]);
+    fs::write(&path, b"evidence")?;
+    // Null means the user has now seen that this task is unassigned.
+    for (op, mut args) in [
+        ("add_step", json!({"title":"Next"})),
+        ("set_step", json!({"step_id":sid,"completed":true})),
+        ("remove_step", json!({"step_id":sid})),
+        ("set_recurrence", rule),
+        ("add_attachment", json!({"path":path})),
+    ] {
+        args["id"] = id.clone();
+        args["expected_version"] = row["version"].clone();
+        args["expected_list_version"] = Value::Null;
+        row = w.command(op, args)?;
+    }
+    assert_eq!(row["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(row["recurrence"]["frequency"], "daily");
+    let cleaned = w.command(
+        "remove_attachment",
+        json!({
+            "id":id,"attachment_id":row["attachments"][0]["id"],
+            "expected_version":row["version"],"expected_list_version":null
+        }),
+    )?;
+    assert_eq!(cleaned["attachments"], json!([]));
+    for (op, mut args) in [
+        ("generate_occurrences", json!({"through":"2026-12-02"})),
+        ("delete_task", json!({})),
+    ] {
+        args["id"] = id.clone();
+        args["expected_version"] = cleaned["version"].clone();
+        args["expected_list_version"] = Value::Null;
+        assert_eq!(
+            w.command(op, args).unwrap_err().to_string(),
+            "unknown_field: expected_list_version"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn scoped_exchange_and_native_restore_with_real_file() -> Result<()> {
     let (dir, mut a) = ws()?;
     let raw = b"test\x00attachment\r\n\xff";

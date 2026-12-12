@@ -335,6 +335,32 @@ impl<'a> Edit<'a> {
     pub fn require(&self, kind: &str, id: &str) -> Result<Value> {
         self.active_row(kind, id)?.context("not_found")
     }
+    // A task version binds the list ID, but a rename or deletion changes
+    // only the list. Check both before applying an independent editor action.
+    pub fn check_extension(&self, v: &Value, task: &Value, fields: &[&str]) -> Result<()> {
+        for k in v.as_object().context("invalid_object")?.keys() {
+            ensure!(
+                matches!(
+                    k.as_str(),
+                    "id" | "expected_version" | "expected_list_version"
+                ) || fields.contains(&k.as_str()),
+                "unknown_field: {k}"
+            );
+        }
+        if let Some(expected) = v.get("expected_list_version") {
+            ensure!(
+                v.get("expected_version").is_some(),
+                "expected_version_required"
+            );
+            let current = self.active_row("list", id(task, "list_id")?)?;
+            // Explicit null is the user's review of an unassigned task.
+            let version = current
+                .as_ref()
+                .map_or(&Value::Null, |list| &list["version"]);
+            ensure!(expected == version, "stale_version");
+        }
+        Ok(())
+    }
     fn active_row(&self, kind: &str, id: &str) -> Result<Option<Value>> {
         valid_id(id)?;
         let row = project(self.doc, kind, id)?;

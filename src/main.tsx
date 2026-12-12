@@ -56,7 +56,12 @@ import { ClockNotice, DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
-import { Calendar, resolveScope, type FilterScope } from "./calendar";
+import {
+  Calendar,
+  calendarFocus,
+  resolveScope,
+  type FilterScope,
+} from "./calendar";
 import { Settings } from "./settings";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
@@ -750,9 +755,7 @@ function Workspace({
                     close={closeDetail}
                     fallback={() =>
                       calendar
-                        ? document.querySelector(
-                            ".day[aria-pressed=true], #day-undated[aria-pressed=true]",
-                          )
+                        ? calendarFocus(detail.id, detail.openedFrom)
                         : document.querySelector("input[type=search]")
                     }
                   >

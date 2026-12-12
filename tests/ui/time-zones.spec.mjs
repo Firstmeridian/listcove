@@ -934,3 +934,47 @@ test("日历自动日期在换区途中切走仍约束当前筛选，手选日�
     "true",
   );
 });
+
+for (const existing of [true, false]) {
+  test(`日历自动日期跨午夜后随时钟更新，${existing ? "打开任务再取消" : "当天新增再保存"}时保留操作日`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    const refocusAt = async (utc) => {
+      await page.clock.setFixedTime(new Date(utc));
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    };
+    await page.clock.setFixedTime(new Date("2026-11-29T15:59:00Z"));
+    if (existing) {
+      await call("save_task", {
+        task: { title: "月末安排", planned_date: "2026-11-30" },
+      });
+    }
+    await page.reload();
+    await jump(page, "calendar");
+    const selected = page.locator(".day[aria-pressed=true]");
+    await expect(selected).toHaveAttribute("id", "day-2026-11-29");
+    await refocusAt("2026-11-30T15:59:00Z");
+    await expect(selected).toHaveAttribute("id", "day-2026-11-30");
+
+    const entry = existing
+      ? page.locator(".calendar-task")
+      : page.getByRole("button", { name: "添加任务", exact: true });
+    await entry.click();
+    await expect(dialog(page).getByLabel("计划日期")).toHaveValue("2026-11-30");
+    if (!existing) await dialog(page).locator("#detail-title").fill("月末安排");
+    await refocusAt("2026-11-30T16:01:00Z");
+    await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+    if (existing) {
+      await dialog(page)
+        .getByRole("button", { name: "取消", exact: true })
+        .click();
+    } else {
+      await save(page);
+    }
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(selected).toHaveAttribute("id", "day-2026-11-30");
+    await expect(page.locator(".calendar-task")).toHaveText("月末安排");
+    await expect(entry).toBeFocused();
+  });
+}

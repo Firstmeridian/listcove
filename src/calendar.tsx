@@ -36,6 +36,22 @@ export function resolveScope(scope: FilterScope, today: string) {
   return scope.from && scope.to && scope.from > scope.to ? null : scope;
 }
 
+function taskEntry(id: string, query: Query) {
+  return `calendar-${query.dimension}-${query.undated ? "undated" : query.from}-${id}`;
+}
+
+export function calendarFocus(id?: string, query?: Query) {
+  // A fresh projection can replace the opener while the modal is open.
+  const row =
+    id && query ? document.getElementById(taskEntry(id, query)) : null;
+  return (
+    row ??
+    document.querySelector<HTMLElement>(
+      ".day[aria-pressed=true], #day-undated[aria-pressed=true]",
+    )
+  );
+}
+
 type Props = {
   base: Query;
   revision: number;
@@ -66,6 +82,11 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     setSelection({ day, month: nextMonth });
     localWrite("calendar.day", day);
     localWrite("month", nextMonth);
+  };
+  // Opening a task or creating one makes the displayed date an explicit
+  // choice. Keep its panel and focus target even if midnight passes.
+  const pinDay = () => {
+    if (!selection) selectDay(day);
   };
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
@@ -231,12 +252,13 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
             </h2>
           </div>
           <button
-            onClick={() =>
+            onClick={() => {
+              pinDay();
               create(
                 dim === "planned" && day !== "undated" ? day : undefined,
                 dim === "due" && day !== "undated" ? day : undefined,
-              )
-            }
+              );
+            }}
           >
             <Plus size={16} />
             {t("添加任务", "Add task")}
@@ -246,7 +268,12 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
           <button
             className="calendar-task"
             key={task.id}
-            onClick={() => target && open(task, target)}
+            id={target ? taskEntry(task.id, target) : undefined}
+            onClick={() => {
+              if (!target) return;
+              pinDay();
+              open(task, target);
+            }}
           >
             {task.title}
             {dim === "due" && task.due_minute && (

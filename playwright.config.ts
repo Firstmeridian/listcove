@@ -20,7 +20,10 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev -- --port 1436",
+    command:
+      process.env.LISTCOVE_TEST_PRODUCTION === "1"
+        ? "npm run build && npm exec -- vite preview --host 127.0.0.1 --port 1436 --strictPort"
+        : "npm run dev -- --port 1436",
     url: "http://127.0.0.1:1436",
     reuseExistingServer: false,
     timeout: 30000,

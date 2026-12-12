@@ -29,6 +29,7 @@
 | 共享结构、历史或格式迁移 | 新增共享结构时即构造两个离线分支，检查并发次序、候选和最终状态。变更格式时验证旧样本、离线副本、恢复或停止写入的路径。 |
 | 同步、MCP 和数据交换 | 按影响验证配对身份、缺失依赖补齐、断连重连、授权范围、幂等重试、部分导出和备份恢复。业务 JSON 往返和原生历史恢复各自使用相应样本。 |
 | UI、提醒与桌面能力 | 实际操作受影响的用户路径。涉及输入、布局或系统接口时，按需检查中文输入法、键盘、窄窗、通知权限与退出/恢复。注明 WSLg、原生桌面或实际安装包环境。 |
+| 多个草稿或异步操作 | 从每种焦点和退出方式检查已提交字段、剩余输入、实际命令次数及重启结果。分别在另一窗口首次创建、刷新前后和拖动中途插入写入。失败重试要覆盖版本未变、已选内容仍在及旧回执晚到。 |
 
 具体场景由[项目规格](specs/listcove-spec.md)、[数据契约](implementation/02-data-sync-mcp.md)和[UI 契约](implementation/03-ui-ux.md)定义。选择能证明这次结果的检查即可。改动交互文案或文档路径时，可用实际入口、链接和术语一致性核验。
 
@@ -87,6 +88,8 @@ PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复
 | macOS 原生窗口写入、MCP 创建含闰秒的任务、只改备注并重启 | 先执行 `npm run build` 并构建 `form_driver`，再运行 `cargo build --locked -p listcove --features custom-protocol --bin listcove --example native_forms` 和 `python3 src-tauri/examples/native_forms.py --receipt .verify/native-window-last.json` |
 | 组成员与 JSON 预览、步骤并发冲突、当地时间换算 | `cargo test --locked -p listcove-core --test scoped_exchange --test step_conflicts --test editor_time` |
 | 旧版本操作、导入导出、连续编辑与时区切换 | 构建 `form_driver` 后运行 `npm run test:ui -- revisions.spec.mjs exchange.spec.mjs steps.spec.mjs time-zones.spec.mjs`。覆盖条件见[本轮回执](verification/receipts/pr1-review-fixes.json)。 |
+| 初始字段、旧事件与首次共享排序 | `cargo test --locked -p listcove-core --test initial_history --test view_version` 和 `cargo test --locked -p listcove-core --lib history::tests` |
+| 键盘、组合草稿、交错保存与读取失败 | 构建 `form_driver` 后运行 `npm run test:ui -- editor-drafts view-version read-recovery revisions time-zones exchange`。在 macOS 终端运行 `LISTCOVE_TEST_PRODUCTION=1 npm run test:ui` 会先构建生产资源，再从本机预览服务执行全套用例。[复验回执](verification/receipts/pr1-save-recovery.json) |
 
 只复验闰秒、导入错误、规则及日历旧状态时，构建 `form_driver` 后运行 `npm run test:ui -- --grep '闰秒|预览.*警告|规则|日历维度'`。
 
@@ -123,6 +126,8 @@ Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面或 WSLg 需要 We
 现行文档、英文代理入口、依赖锁文件和必要的脱敏回归样本随代码进入 Git。文档版本由 Git 保存，交付 ZIP 留在仓库外。按真实布局忽略构建产物、依赖缓存和应用产生的本机数据库、密钥及日志，保留格式样本与配置所需的 JSON 文件。
 
 使用项目实际采用的 Rust/TypeScript 格式与类型检查配置。新增依赖说明用途、版本及许可。一次提交聚焦一个可审查的行为或修复。提交标题和正文均用英文。标题以动词原形开头，用简短的祈使句具体说明实现、修复或验证的行为，例如 `Preserve task edits when reopening details`。简单改动只写标题。需要背景时，标题后空一行，在正文中说明原因、关键取舍或行为影响；直接涉及工作包时可在正文引用实际编号（例如 `T-002`）。短期分支或 worktree 可支持并行工作，已有更改应完整保留。
+
+交付前读回 PR 正文。PR #1 曾只核对头提交、检查状态和产物，遗漏正文中固定到上一版的文档、CI 和安装包链接。以后将候选提交与正文引用、CI 运行及每份归档来源逐个比对。区分归档摘要和包内文件摘要，历史现场回执注明适用版本。更新后重新读取正文和头提交，若分支有新写入则重新核对。
 
 先把本地可重复执行的核心检查接入 CI，再按平台增加构建、兼容和恢复检查。发布时按本次承诺的功能与平台核对安装、升级、数据迁移和备份恢复，用根 README 和 Release Notes 或 CHANGELOG 给用户可执行的说明。提交、远端合并和实际发布分别据实记录。
 

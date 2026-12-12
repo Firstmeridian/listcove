@@ -44,16 +44,36 @@
 | 类型、格式与静态构建 | `npm run check`、`npm run format:check`、`npm run build` | macOS 已通过，产物为 `dist/` |
 | 独立 Rust 检查 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan` | 实测结果随[当前任务表](status.md)记录 |
 | SQLite 运行时版本 | `cargo test --locked -p listcove-core actual_sqlite_version_reopen_and_atomic_receipts -- --nocapture` | 使用真实临时工作区连接，断言 3.54.1 |
-| 原生开发窗口 | `npm run tauri -- dev` | macOS 开发入口及握手见[窗口回执](verification/dev-window.md)。WSLg 另列。 |
+| 原生开发窗口 | `npm run tauri -- dev` | 可用[临时工作区](#macos-ui)试用界面。macOS 开发入口及握手见[窗口回执](verification/dev-window.md)。WSLg 另列。 |
 | 真实宿主的界面验收 | `cargo build --locked -p listcove-host --example form_driver` 后执行 `npm run test:ui` | 浏览器安装、输入法和五类导出见[界面回执](verification/ui.md) |
 | 核心与局域网全项 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture` | 包含性能、真实回环 TLS 和实际组播，需可用的 IPv4 网络接口 |
 | Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
 | 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 产出 fixture 和 candidate；平台与验收结果见[平台脚本](../scripts/platform/README.md) |
 
+<a name="macos-ui"></a>
+
+### 在 macOS 临时工作区试用界面
+
+按上文准备好开发环境后，在仓库根目录、同一个终端执行以下两条命令。整段执行一次就会创建一个空工作区。
+
+```sh
+listcove_ui_dir="$(mktemp -d -t listcove-ui)" &&
+CARGO_HOME="$PWD/.verify/resolver-cache" \
+LISTCOVE_WORKSPACE="$listcove_ui_dir" \
+npm run tauri -- dev
+```
+
+- `CARGO_HOME` 复用本机已准备好的 Rust 依赖缓存。使用默认 Cargo 缓存时，可省略这一行。`LISTCOVE_WORKSPACE` 指定临时目录，测试任务和附件保存在其中。可用 `printf '%s\n' "$listcove_ui_dir"` 查看路径。
+- 测完按 ⌘Q 正常退出。若启动命令仍在运行，可在终端按 Ctrl+C。退出后目录会保留，系统可能定期清理临时文件。
+- 要核对重启后数据是否仍在，在同一终端只重跑第二条命令，即从 `CARGO_HOME=` 到 `npm run tauri -- dev` 的三行。已换终端时先将 `listcove_ui_dir` 设为之前记录的目录，避免使用空变量。
+
+### PR 回归验证
+
 PR #1 修订用 macOS 26.1 arm64、Rust 1.100.1、Node 24.23.0、npm 11.21.3 复验。可独立运行下列回归，或使用上表的完整套件。
 
 | 检查 | 命令 |
 | --- | --- |
+| 显示时区、快速新增、失效筛选、分类并发与栏目动画 | 构建 `form_driver` 后执行 `npm run test:ui -- time-zones revisions navigation`，另见[原生与生产构建实测](verification/receipts/pr1-final-review.json) |
 | 完整备份超过 128 MiB、旧包恢复、失败后重试 | `cargo test --locked -p listcove-core --test archive -- --nocapture` |
 | 两端离线各添附件后收敛、空设备接收超过 128 MiB 的实际载荷 | `cargo test --locked -p listcove-lan --test workspaces offline_attachment_union_syncs_and_pairs_above_legacy_capacity` |
 | 混合版本的双向 TLS、小包与超限提示 | `cargo test --locked -p listcove-lan mixed_version_tls_preserves_v1_frames_and_remote_upgrade_message` |

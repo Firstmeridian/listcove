@@ -965,6 +965,11 @@ details[open] > summary::after {
 .zone-setting {
   max-width: 43rem;
 }
+.stats-scope select {
+  min-width: 0;
+  max-width: calc(100% - 3rem);
+  text-overflow: ellipsis;
+}
 .metric span {
   font-size: 0.85rem;
   color: var(--muted);

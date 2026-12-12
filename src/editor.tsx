@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
+import { zoneLabel } from "./zone-picker";
 import { Picker } from "./controls";
 import {
   available,
   call,
   errorMessage,
   useClock,
+  useLanguage,
   useDate,
   useText,
   type Category,
@@ -39,6 +41,7 @@ export function Editor({
   refresh,
 }: Props) {
   const t = useText(),
+    lang = useLanguage(),
     formatDate = useDate();
   const original = useRef(task).current;
   const [title, setTitle] = useState(original?.title ?? ""),
@@ -361,7 +364,7 @@ export function Editor({
               <span>{t("所属清单", "List")}</span>
               <Picker
                 label={t("所属清单", "List")}
-                empty={t("待归置 · 选择清单", "Unassigned · Choose a list")}
+                empty={t("请重新选择清单", "Choose a new list")}
                 items={[...available(snapshot.lists), ...newLists]}
                 selected={[effectiveList]}
                 change={(ids) => setChosenList(ids[0])}
@@ -386,8 +389,8 @@ export function Editor({
           {zone !== editZone && (
             <p className="meta" role="status">
               {t(
-                `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按 ${editZone} 保存。`,
-                `The time zone changed. This draft still uses ${editZone} for due times and reminders.`,
+                `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(editZone, lang)}时间保存。`,
+                `The time zone changed. This draft still uses ${zoneLabel(editZone, lang)} time for due times and reminders.`,
               )}
             </p>
           )}

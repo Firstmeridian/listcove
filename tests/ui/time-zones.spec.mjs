@@ -56,7 +56,7 @@ test.describe("System time zone changes", () => {
     held.release();
     await switchZone("Asia/Hong_Kong");
     await expect(dialog(page)).toContainText("系统时区已改变");
-    await expect(dialog(page)).toContainText("仍按 America/New_York 保存");
+    await expect(dialog(page)).toContainText("仍按纽约时间保存");
     await save(page);
     await expect(dialog(page)).toHaveCount(0);
     await app.restart();
@@ -223,14 +223,14 @@ test.describe("Pacific/Kiritimati", () => {
   });
 });
 
-async function setZone(page, zone) {
+async function setZone(page, zone, label = zone) {
   await jump(page, "settings");
   const picker = page.getByRole("button", { name: "显示时区" });
   await picker.click();
   const search = page.getByRole("textbox", { name: "搜索选项" });
   await search.fill(zone);
-  await page.getByRole("radio", { name: zone, exact: true }).click();
-  await expect(picker).toHaveText(zone);
+  await page.getByRole("radio", { name: label, exact: true }).click();
+  await expect(picker).toHaveText(label);
 }
 
 test("切换本机时区后今天、日历、统计和编辑器一致，重启不改原始时刻", async ({
@@ -250,12 +250,17 @@ test("切换本机时区后今天、日历、统计和编辑器一致，重启�
   await page.reload();
   await jump(page, "today");
   await expect(row(page, "明日")).toBeVisible();
-  await setZone(page, "Africa/Casablanca");
+  await setZone(page, "Africa/Casablanca", "卡萨布兰卡");
   await expect(page.locator(".eyeline")).toContainText("2026年11月30日");
   await jump(page, "stats");
   await page.getByLabel("统计范围").selectOption("true");
   await expect(page.locator(".metrics strong").first()).toHaveText("1");
-  await expect(page.locator(".page-stack")).toContainText("Africa/Casablanca");
+  await expect(page.locator("main")).not.toContainText("Africa/Casablanca");
+  const help = page.getByRole("button", { name: "这些数字如何统计？" });
+  await help.hover();
+  await expect(page.getByRole("tooltip")).toContainText("按卡萨布兰卡时间统计");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await jump(page, "today");
   await expect(row(page, "时区边界")).toContainText("11月30日 23:30");
   await expect(row(page, "明日")).toHaveCount(0);
@@ -289,21 +294,21 @@ test("快速新增和日历均可指定具体截止与提醒，切换设置保�
 }) => {
   const { page, call } = app;
   const q = page.locator(".composer");
-  await setZone(page, "America/New_York");
+  await setZone(page, "New York", "纽约");
   await jump(page, "all");
   await q.locator("#quick-title").fill("快速时刻");
   await q.getByLabel("截止类型").selectOption("time");
   await q.locator("#quick-due").fill("2026-12-10T15:00");
   await q.getByLabel("提醒时间", { exact: true }).fill("2026-12-10T14:30");
   await setZone(page, "UTC");
-  await expect(page.locator(".eyeline")).toContainText("UTC");
+  await expect(page.locator(".eyeline")).not.toContainText("UTC");
   await jump(page, "all");
   await q.locator("#quick-title").click();
   await expect(q.getByLabel("提醒时间", { exact: true })).toHaveValue(
     "2026-12-10T14:30",
   );
   await expect(q).toContainText("显示时区已改变");
-  await expect(q).toContainText("仍按 America/New_York 保存");
+  await expect(q).toContainText("仍按纽约时间保存");
   await q.getByRole("button", { name: "保存", exact: true }).click();
   await expect(row(page, "快速时刻")).toContainText("20:00");
   const task = (await call("snapshot")).tasks[0];
@@ -389,4 +394,129 @@ test("快速新增切回日期并清空后，隐藏的时分不再锁定旧清�
     list_id: list.id,
     due: null,
   });
+});
+
+test("常用城市可扩展和跨语言搜索，旧别名仍可精确选择且不重复加载", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.evaluate(() => {
+    const native = window.__TAURI_INTERNALS__.invoke;
+    window.zoneLoads = 0;
+    window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+      if (args?.op === "list_timezones") window.zoneLoads++;
+      return native(cmd, args);
+    };
+  });
+  await jump(page, "settings");
+  const picker = page.getByRole("button", { name: "显示时区" });
+  await expect(picker).toHaveText("跟随系统（香港）");
+  await picker.click();
+  const all = page.getByRole("button", { name: "查看全部城市" });
+  await expect(all).toBeVisible();
+  const options = page.getByRole("radio");
+  expect(await options.count()).toBeLessThan(40);
+  await expect(page.locator(".pick-options")).not.toContainText("Asia/");
+  await all.click();
+  expect(await options.count()).toBeGreaterThan(350);
+  await expect(
+    page.getByRole("radio", { name: "利马", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("radio", { name: "纽约", exact: true }),
+  ).toHaveCount(1);
+  const search = page.getByRole("textbox", { name: "搜索选项" });
+  await search.fill("加德满都");
+  await page.getByRole("radio", { name: "加德满都", exact: true }).click();
+  const selected = () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem("listcove.preferences")).timezone,
+    );
+  await expect.poll(selected).toBe("Asia/Kathmandu");
+  await expect(page.locator(".eyeline")).not.toContainText("Asia/");
+  await picker.click();
+  await search.fill("Asia/Katmandu");
+  await expect(options).toHaveCount(1);
+  await options.click();
+  await expect.poll(selected).toBe("Asia/Katmandu");
+  await expect(picker).toHaveText("加德满都");
+  await picker.click();
+  await expect(
+    page.getByRole("radio", { name: "加德满都", exact: true }),
+  ).toBeChecked();
+  expect(await selected()).toBe("Asia/Katmandu");
+  await search.fill("Beijing");
+  await page.getByRole("radio", { name: "北京 / 上海", exact: true }).click();
+  await expect.poll(selected).toBe("Asia/Shanghai");
+  await page.getByLabel("界面语言").selectOption("en");
+  await expect(
+    page.getByRole("button", { name: "Display time zone" }),
+  ).toHaveText("Beijing / Shanghai");
+  expect(await page.evaluate(() => window.zoneLoads)).toBe(1);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Display time zone" }),
+  ).toHaveText("Beijing / Shanghai");
+  expect(await selected()).toBe("Asia/Shanghai");
+});
+
+test("规则使用固定城市，重启和修改显示时区不改变已存规则", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "出差报告" } });
+  await page.reload();
+  const open = async () => {
+    await row(page, "出差报告").click();
+    await dialog(page).getByText("重复任务", { exact: true }).click();
+  };
+  await open();
+  const button = dialog(page).getByRole("button", { name: "规则时区" });
+  await expect(button).toHaveText("香港");
+  await button.click();
+  await expect(
+    dialog(page).getByRole("radio", { name: /跟随系统/ }),
+  ).toHaveCount(0);
+  await dialog(page).getByRole("textbox", { name: "搜索选项" }).fill("伦敦");
+  await dialog(page).getByRole("radio", { name: "伦敦", exact: true }).click();
+  await dialog(page)
+    .getByRole("button", { name: "保存重复规则", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await call("get_task", { id })).recurrence?.timezone)
+    .toBe("Europe/London");
+  await page.keyboard.press("Escape");
+  await setZone(page, "东京", "东京");
+  await app.restart();
+  await jump(page, "all");
+  await open();
+  await expect(button).toHaveText("伦敦");
+  expect((await call("get_task", { id })).recurrence.timezone).toBe(
+    "Europe/London",
+  );
+});
+
+test("旧 WebView 不支持列举时区时仍能选择城市，目录读取失败可重试", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.evaluate(() => {
+    Object.defineProperty(Intl, "supportedValuesOf", { value: undefined });
+    const native = window.__TAURI_INTERNALS__.invoke;
+    let fail = true;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (args?.op === "list_timezones" && fail) {
+        fail = false;
+        throw Error("temporary failure");
+      }
+      return native(cmd, args);
+    };
+  });
+  await jump(page, "settings");
+  const picker = page.getByRole("button", { name: "显示时区" });
+  await picker.click();
+  await expect(page.getByRole("alert")).toContainText("时区列表加载失败");
+  await page.keyboard.press("Escape");
+  await picker.click();
+  await page.getByRole("radio", { name: "东京", exact: true }).click();
+  await expect(picker).toHaveText("东京");
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

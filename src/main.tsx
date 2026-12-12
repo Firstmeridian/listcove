@@ -49,6 +49,7 @@ import {
   type WorkspaceMeta,
   type Prefs,
 } from "./model";
+import { TaskViewHelp } from "./page-help";
 import { Modal } from "./controls";
 import { DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
@@ -80,7 +81,7 @@ const tools: RouteEntry[] = [
   ["settings", "设置", "Settings", Settings2],
 ];
 const recovery: RouteEntry[] = [
-  ["unassigned", "待归置", "Unassigned", FolderInput],
+  ["unassigned", "未归属清单", "Unassigned", FolderInput],
   ["trash", "回收站", "Trash", Trash2],
 ];
 const allRoutes = [...tasks, ...tools, ...recovery];
@@ -565,15 +566,13 @@ function Workspace({
         </div>
         <main ref={main}>
           <div className="page">
-            <header className="page-heading">
+            <header className="page-heading help-anchor">
               <div>
-                <div className="eyeline">
-                  {formatDate(day)}
-                  {prefs.timezone && <span> · {zone}</span>}
+                <div className="eyeline">{formatDate(day)}</div>
+                <div className="page-title" key={page}>
+                  <h1 title={name}>{name}</h1>
+                  <TaskViewHelp page={page} />
                 </div>
-                <h1 key={page} title={name}>
-                  {name}
-                </h1>
               </div>
               {!taskPage && (
                 <button

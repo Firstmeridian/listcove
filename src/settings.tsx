@@ -1,81 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, RefreshCw, Settings2 } from "lucide-react";
-import { call, errorMessage, useClock, useText, type Prefs } from "./model";
-import { Picker } from "./controls";
-
-function TimeZoneSetting({
-  prefs,
-  change,
-}: {
-  prefs: Prefs;
-  change: (p: Prefs) => void;
-}) {
-  const { system, zone, unsupported } = useClock();
-  const t = useText();
-  const [zones, setZones] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    void call<string[]>("list_timezones")
-      .then((names) => {
-        if (!active) return;
-        // Only offer display zones supported by both the WebView and the core.
-        const browser =
-          typeof Intl.supportedValuesOf === "function"
-            ? new Set(Intl.supportedValuesOf("timeZone"))
-            : undefined;
-        setZones(
-          names
-            .filter((name) => {
-              if (name === "UTC" || browser?.has(name)) return true;
-              // supportedValuesOf omits aliases such as Asia/Kathmandu on some WebViews.
-              try {
-                new Intl.DateTimeFormat("en", { timeZone: name });
-                return true;
-              } catch {
-                return false;
-              }
-            })
-            .sort(),
-        );
-      })
-      .catch((e) => {
-        if (active) setError(errorMessage(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const follow = t(`跟随系统 (${system})`, `Follow system (${system})`);
-  return (
-    <div className="field zone-setting">
-      <span>{t("显示时区", "Display time zone")}</span>
-      <Picker
-        label={t("显示时区", "Display time zone")}
-        selected={[prefs.timezone || "system"]}
-        empty={unsupported || prefs.timezone || follow}
-        items={[
-          { id: "system", name: follow, deleted: false },
-          ...zones.map((id) => ({ id, name: id, deleted: false })),
-        ]}
-        change={([id]) =>
-          change({ ...prefs, timezone: id === "system" ? undefined : id })
-        }
-      />
-      <p className="meta">
-        {t(
-          "用于本机的「今天」、日历和任务时间。切换时区不会改变已设提醒的触发时刻。",
-          "Applies to Today, the calendar and time entry on this device. Existing reminders keep their scheduled instant.",
-        )}
-      </p>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
+import { call, errorMessage, useText, type Prefs } from "./model";
+import { ZonePicker } from "./zone-picker";
 
 interface ReminderState {
   enabled: boolean;
@@ -215,13 +141,24 @@ export function Settings({
             </select>
           </label>
         </div>
-        <TimeZoneSetting prefs={prefs} change={change} />
+        <ZonePicker
+          followSystem
+          label={t("显示时区", "Display time zone")}
+          value={prefs.timezone}
+          change={(timezone) => change({ ...prefs, timezone })}
+        />
+        <p className="meta">
+          {t(
+            "用于本机的「今天」、日历和任务时间。切换时区不会改变已设提醒的触发时刻。",
+            "Applies to Today, the calendar and time entry on this device. Existing reminders keep their scheduled instant.",
+          )}
+        </p>
       </section>
       <fieldset className="panel section-body" disabled={busy}>
         <div className="section-heading">
           <h2>
             <Bell />
-            {t("本机运行期提醒", "On-device reminders")}
+            {t("本机提醒", "On-device reminders")}
           </h2>
           <button type="button" onClick={() => void run()}>
             <RefreshCw size={16} />
@@ -231,7 +168,14 @@ export function Settings({
         {reminder && (
           <>
             <p className="meta">
-              {reminder.platform} · {t("通知权限", "Notification permission")} ·{" "}
+              {reminder.platform === "macos"
+                ? "macOS"
+                : reminder.platform === "windows"
+                  ? "Windows"
+                  : reminder.platform === "linux"
+                    ? "Linux"
+                    : reminder.platform}{" "}
+              · {t("通知权限", "Notification permission")} ·{" "}
               {permissions[reminder.permission] || reminder.permission}
             </p>
             {reminder.last_error && (
@@ -254,7 +198,7 @@ export function Settings({
         )}
         <p>
           {t(
-            "应用运行时投递。启动或从睡眠恢复后汇总仍有效的错过提醒。",
+            "应用运行时发送提醒。启动或唤醒后，会汇总错过且仍有效的提醒。",
             "Delivered while ListCove runs. On launch or wake, still-relevant missed reminders are summarized.",
           )}
         </p>

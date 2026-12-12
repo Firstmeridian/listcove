@@ -216,7 +216,7 @@ test("设置页重试并刷新通知权限和最近投递错误", async ({ page 
   });
   await refresh.click();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByText("macos · 通知权限 · 已拒绝")).toBeVisible();
+  await expect(page.getByText("macOS · 通知权限 · 已拒绝")).toBeVisible();
   await expect(page.getByRole("status")).toContainText(
     "最近投递错误 · Delivery refused by operating system",
   );
@@ -229,7 +229,7 @@ test("设置页重试并刷新通知权限和最近投递错误", async ({ page 
     };
   });
   await refresh.click();
-  await expect(page.getByText("macos · 通知权限 · 已允许")).toBeVisible();
+  await expect(page.getByText("macOS · 通知权限 · 已允许")).toBeVisible();
   await expect(page.getByText("最近投递错误")).toHaveCount(0);
   for (const [permission, label] of [
     ["disabled-by-application", "此应用的通知已关闭"],
@@ -254,7 +254,7 @@ test("设置页重试并刷新通知权限和最近投递错误", async ({ page 
   const toggle = page.getByRole("checkbox", { name: "启用此设备提醒" });
   await toggle.click();
   await expect(page.getByRole("alert")).toContainText("Authorization denied");
-  await expect(page.getByText("macos · 通知权限 · 已拒绝")).toBeVisible();
+  await expect(page.getByText("macOS · 通知权限 · 已拒绝")).toBeVisible();
   await expect(page.getByText("最近投递错误")).toHaveCount(0);
   await expect(toggle).not.toBeChecked();
 });

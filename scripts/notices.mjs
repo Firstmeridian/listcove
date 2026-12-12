@@ -47,6 +47,7 @@ for (const [dir,p] of Object.entries(lock.packages)) {
   const m=JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8"));
   record(`npm: ${m.name} ${m.version}`,m.license,`https://www.npmjs.com/package/${m.name}/v/${m.version}`,notices(dir,false));
 }
+record("Unicode CLDR 48: Simplified Chinese exemplar cities","Unicode-3.0","https://github.com/unicode-org/cldr/tree/release-48",["licenses/Unicode-3.0.txt"]);
 const collection=["ListCove — third-party dependencies",`Build target: ${host}`,...packages.sort(),"License and notice texts",...[...texts].sort(([a],[b])=>a.localeCompare(b)).map(([id,text])=>`${id}\n${text}`)].join("\n\n");
 fs.writeFileSync("src-tauri/resources/licenses/Third-party.txt",collection+"\n");
 console.log(`Collected ${packages.length} package entries and ${texts.size} distinct notices for ${host}`);

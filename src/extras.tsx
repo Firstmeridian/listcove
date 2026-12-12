@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ZonePicker } from "./zone-picker";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Paperclip,
@@ -517,23 +518,21 @@ export function TaskExtras({
                 />
               </label>
             </div>
-            <label>
-              {t("规则时区", "Rule timezone")}
-              <input
-                value={rule.timezone}
-                onChange={(e) => editRule({ timezone: e.target.value })}
-              />
-            </label>
+            <ZonePicker
+              label={t("规则时区", "Rule time zone")}
+              value={rule.timezone}
+              change={(timezone) => editRule({ timezone })}
+            />
             <p className="meta">
               {t(
-                "新规则默认使用本机显示时区。保存后，切换显示时区不会改动规则。",
-                "New rules start in the display time zone. Changing it later leaves saved rules unchanged.",
+                "保存后的规则不随显示时区改变。选择生成截止日后，点击「生成实例」创建任务。新任务有计划日期，不继承截止要求和提醒。",
+                "Saved rules keep their time zone. Choose an end date and click Generate occurrences. Each new task gets a planned date without a due date or reminder.",
               )}
             </p>
             {task.conflicts?.recurrence && (
               <p role="status">
                 {t(
-                  "规则有并发版本。请确认并保存一条规则后再生成。",
+                  "重复规则有多个版本。请确认并保存一条规则后再生成。",
                   "Concurrent rules require a decision. Save the intended rule before generating occurrences.",
                 )}
               </p>
@@ -607,7 +606,7 @@ export function TaskExtras({
         <div className="section-body">
           {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
             <div key={k} className="conflict">
-              {t("并发候选", "Concurrent values")} ·{" "}
+              {t("冲突版本", "Conflicting versions")} ·{" "}
               {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
               <ul>
                 {v.map((val, i) => (

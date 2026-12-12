@@ -86,6 +86,7 @@ test("解决重复规则冲突后可在原详情保存备注", async ({ app }) =
   const notes = dialog.getByLabel("备注");
   await notes.fill("规则待确认");
   await dialog.getByText("重复任务", { exact: true }).click();
+  await expect(dialog.getByText(/重复规则有多个版本/)).toBeVisible();
   await combo(dialog, "频率").selectOption("monthly");
   const pending = app.holdNextReply("set_recurrence");
   try {
@@ -98,7 +99,7 @@ test("解决重复规则冲突后可在原详情保存备注", async ({ app }) =
   } finally {
     pending.release();
   }
-  await expect(dialog.getByText(/规则有并发版本/)).toHaveCount(0);
+  await expect(dialog.getByText(/重复规则有多个版本/)).toHaveCount(0);
   await button(dialog, "保存").click();
   await expect(dialog).toHaveCount(0);
   await app.restart();
@@ -500,7 +501,7 @@ test("勾选时核对旧行范围，复核中不导出部分选择，允许跨�
   ).toEqual([a.id, b.id].sort());
 });
 
-test("已删清单旧行无法编辑，原任务可从待归置明确打开", async ({ app }) => {
+test("已删清单旧行无法编辑，原任务可从未归属清单明确打开", async ({ app }) => {
   const { page, call } = app;
   const list = await call("create_list", { name: "待删除" });
   const task = await call("save_task", {

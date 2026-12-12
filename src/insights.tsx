@@ -6,12 +6,15 @@ import {
   Activity,
   RefreshCw,
 } from "lucide-react";
+import { zoneLabel } from "./zone-picker";
+import { PageHelp } from "./page-help";
 import { Picker } from "./controls";
 import {
   available,
   call,
   errorMessage,
   useClock,
+  useLanguage,
   useDate,
   useText,
   type Query,
@@ -209,6 +212,12 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
             {t("服务可用", "Service available")} · stdio · {state.executable}
           </p>
         )}
+        <p className="meta">
+          {t(
+            "新客户端默认可读取所有清单。需要限制范围时，请先修改授权，再把配置交给客户端。",
+            "New clients can read all lists by default. To restrict access, change permissions before sharing the configuration.",
+          )}
+        </p>
         <form
           className="inline wrap"
           onSubmit={(e) => {
@@ -255,8 +264,8 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
           <div className="section-body">
             <p>
               {t(
-                "复制到客户端配置。此配置含访问凭据，请妥善保管。",
-                "Copy into the client configuration. Keep this credential private.",
+                "请将配置复制到客户端并妥善保管。访问凭据仅显示这一次，离开页面或隐藏后无法再次查看。",
+                "Copy the configuration to your client and keep it private. You cannot view this credential again after leaving the page or hiding it.",
               )}
             </p>
             <textarea
@@ -349,9 +358,11 @@ export function Statistics({
     [data.tags],
   );
   const { zone } = useClock();
+  const lang = useLanguage();
   const query = filtered ? scope : { timezone: zone };
   const key = JSON.stringify([query, revision]);
   const s = result?.key === key ? result.value : null;
+  const city = zoneLabel(s?.timezone ?? zone, lang);
   useEffect(() => {
     let alive = true;
     setError("");
@@ -369,18 +380,27 @@ export function Statistics({
   }, [key]);
   return (
     <div className="page-stack">
-      <div className="inline wrap">
+      <div className="inline help-anchor stats-scope">
         <select
           aria-label={t("统计范围", "Statistics scope")}
           value={String(filtered)}
           onChange={(e) => setFiltered(e.target.value === "true")}
         >
-          <option value="false">{t("整个工作区", "Entire workspace")}</option>
+          <option value="false">
+            {t("全部任务（不含回收站）", "All tasks excluding Trash")}
+          </option>
           <option value="true">
             {t("当前任务筛选", "Current task filter")}
           </option>
         </select>
-        <span className="meta">{s?.timezone || zone}</span>
+        <PageHelp
+          label={t("这些数字如何统计？", "How are these numbers calculated?")}
+        >
+          {t(
+            `按${city}时间统计。「当前已完成」只算现在已完成的任务。「累计完成次数」统计所选范围内标记完成的次数，重新打开后再次完成会再计一次。`,
+            `Dates use ${city} time. Currently completed counts tasks that are complete now. Total completions counts each time a task in this scope was marked complete, including after reopening it.`,
+          )}
+        </PageHelp>
       </div>
       {!query && (
         <p role="status">
@@ -405,7 +425,7 @@ export function Statistics({
           {s.completion_actions !== undefined && (
             <div className="panel inline">
               <Activity size={18} />
-              {t("历史完成动作", "Historical completion actions")}{" "}
+              {t("累计完成次数", "Total completions")}{" "}
               <b>{s.completion_actions}</b>
             </div>
           )}
@@ -416,8 +436,8 @@ export function Statistics({
             </h2>
             <p className="meta">
               {t(
-                "每项任务按稳定身份计数，同一任务可计入多个标签。",
-                "Counts use unique task identities. A task may contribute to several tags.",
+                "每个标签分别计数，同一任务可能出现在多个标签下。",
+                "Each tag is counted separately. A task can appear under multiple tags.",
               )}
             </p>
             {s.by_tag.map((row) => (

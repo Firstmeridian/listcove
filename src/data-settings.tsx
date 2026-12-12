@@ -120,8 +120,8 @@ export function DataSettings({
       if (message.includes("restore_requires_fresh_workspace"))
         setError(
           t(
-            "请在全新安装的空工作区恢复此备份。",
-            "Restore this backup into an empty workspace in a fresh installation.",
+            "此工作区已使用过。请在尚未使用过的空工作区恢复备份。",
+            "This workspace has already been used. Restore the backup in a new, unused workspace.",
           ),
         );
       else if (message.includes("invalid warnings"))
@@ -251,7 +251,7 @@ export function DataSettings({
               checked={completed}
               onChange={(e) => setCompleted(e.target.checked)}
             />
-            {t("含已完成", "Include completed")}
+            {t("包含已完成任务", "Include completed tasks")}
           </label>
           <label className="check">
             <input
@@ -259,7 +259,7 @@ export function DataSettings({
               checked={deleted}
               onChange={(e) => setDeleted(e.target.checked)}
             />
-            {t("含回收站", "Include trash")}
+            {t("包含回收站中的任务", "Include tasks in Trash")}
           </label>
           <label className="check">
             <input
@@ -267,7 +267,7 @@ export function DataSettings({
               checked={files}
               onChange={(e) => setFiles(e.target.checked)}
             />
-            {t("含附件", "Include attachments")}
+            {t("包含附件", "Include attachments")}
           </label>
           <label className="check">
             <input
@@ -280,8 +280,8 @@ export function DataSettings({
         </div>
         <p className="meta">
           {t(
-            "JSON 交换当前值。原生备份保留历史、并发候选和附件。",
-            "JSON exchanges current values. Native backups retain history, concurrent values and attachments.",
+            "JSON 适合按范围导出任务。要保留历史记录、冲突版本和全部附件，请使用下方的完整备份。",
+            "Use JSON to export a selection of tasks. To keep history, conflicting versions and all attachments, use a full backup below.",
           )}
         </p>
         <div className="inline wrap">
@@ -350,7 +350,7 @@ export function DataSettings({
       <fieldset disabled={busy} className="panel section-body">
         <h2>
           <FileUp />
-          {t("导入 JSON 副本", "Import JSON copies")}
+          {t("导入 JSON", "Import JSON")}
         </h2>
         <button
           onClick={() =>
@@ -401,8 +401,8 @@ export function DataSettings({
             )}
             <p className="meta">
               {t(
-                "导入当前值的副本，不包含冲突候选、历史记录和共享视图。",
-                "Copies keep current values and omit conflict candidates, history and shared views.",
+                "导入会创建副本，不会覆盖已有任务。副本只保留导出时的内容，不包含冲突版本、历史记录和共享视图。",
+                "Importing creates copies without overwriting existing tasks. Copies retain the exported values and omit conflicting versions, history and shared views.",
               )}
             </p>
             {incoming.report.warnings
@@ -435,12 +435,12 @@ export function DataSettings({
       <fieldset disabled={busy} className="panel section-body">
         <h2>
           <ArchiveRestore />
-          {t("原生备份与恢复", "Native backup and restore")}
+          {t("完整备份与恢复", "Full backup and restore")}
         </h2>
         <p>
           {t(
-            "备份包含工作区历史和附件。请在全新工作区恢复，随后重新配对设备。",
-            "Backups include workspace history and attachments. Restore into a fresh workspace, then pair your devices again.",
+            "完整备份包含工作区历史和附件。只能在尚未使用过的空工作区恢复。恢复后，请重新配对设备并重新授权 AI 客户端。",
+            "A full backup includes workspace history and attachments. Restore it only in a new, unused workspace. After restoring, pair your devices again and reauthorize AI clients.",
           )}
         </p>
         <div className="inline wrap">
@@ -493,8 +493,8 @@ export function DataSettings({
                     refresh();
                     setMessage(
                       t(
-                        "恢复完成，请重新配对设备",
-                        "Restored. Pair your devices again.",
+                        "恢复完成。请重新配对设备并重新授权 AI 客户端。",
+                        "Backup restored. Pair your devices again and reauthorize AI clients.",
                       ),
                     );
                   })

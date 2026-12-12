@@ -335,7 +335,7 @@ export function TaskList({
       {shared && Object.keys(shared.conflicts || {}).length > 0 && (
         <details className="conflict">
           <summary>
-            {t("共享排列有并发候选", "Concurrent shared order candidates")}
+            {t("共享排序有多个版本", "Multiple versions of the shared order")}
           </summary>
           <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
         </details>
@@ -422,8 +422,9 @@ export function TaskList({
                   {!list && (
                     <span>
                       {task.unassigned
-                        ? t("待归置", "Unassigned")
-                        : lists.get(task.list_id) || t("待归置", "Unassigned")}
+                        ? t("未归属清单", "Unassigned")
+                        : lists.get(task.list_id) ||
+                          t("未归属清单", "Unassigned")}
                     </span>
                   )}
                   {task.planned_date && (
@@ -447,7 +448,7 @@ export function TaskList({
                   {Object.keys(task.conflicts || {}).length > 0 && (
                     <span className="inline">
                       <AlertCircle size={13} />
-                      {t("有并发候选", "Has conflicts")}
+                      {t("有冲突待处理", "Review conflicts")}
                     </span>
                   )}
                 </span>
@@ -513,7 +514,16 @@ export function TaskList({
             <div className="empty-icon">
               <ListChecks size={29} />
             </div>
-            <h3>{t("此视图暂无任务", "No tasks in this view")}</h3>
+            {query.view === "unassigned" && !!query.list_ids?.length ? (
+              <p>
+                {t(
+                  "指定清单会隐藏未归属的任务。请在「筛选」中选择「全部清单」。",
+                  "Filtering by list hides unassigned tasks. Choose “All lists” in Filters to include them.",
+                )}
+              </p>
+            ) : (
+              <h3>{t("此视图暂无任务", "No tasks in this view")}</h3>
+            )}
           </div>
         )}
       </div>

@@ -80,7 +80,7 @@ for (const kind of ["list", "group"]) {
   );
 }
 
-test("分组导出的副本不会夹带待归置任务", async ({ app }) => {
+test("分组导出的副本不会夹带未归属清单任务", async ({ app }) => {
   const { page, call, files } = app;
   const group = await call("create_group", { name: "项目" });
   const former = await call("create_list", {
@@ -158,7 +158,8 @@ test("导入预览说明实际状态、附件与冲突边界，拒绝重复标�
   await expect(panel).toContainText("已完成 1 项");
   await expect(panel).toContainText("回收站 1 项");
   await expect(panel).toContainText("附件 1 个");
-  await expect(panel).toContainText("不包含冲突候选");
+  await expect(panel).toContainText("导入会创建副本，不会覆盖已有任务");
+  await expect(panel).toContainText("不包含冲突版本、历史记录和共享视图");
   await expect(panel).not.toContainText("snapshot_without_history");
   const bad = JSON.parse(original);
   bad.tasks[0].tag_ids.push(tag.id);

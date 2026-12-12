@@ -501,6 +501,9 @@ test("步骤和真实附件经界面备份恢复至全新工作区", async ({ ap
     sha256: digest,
   });
   await jump(page, "data");
+  await expect(page.getByText(/完整备份包含工作区历史/)).toContainText(
+    "只能在尚未使用过的空工作区恢复。恢复后，请重新配对设备并重新授权 AI 客户端。",
+  );
   files.save = path.join(directory, "workspace.lcb");
   await page.getByRole("button", { name: "创建备份…" }).click();
   await expect(page.locator("main").getByRole("status")).toContainText(
@@ -510,7 +513,7 @@ test("步骤和真实附件经界面备份恢复至全新工作区", async ({ ap
   await page.getByRole("button", { name: "选择备份…" }).click();
   await page.getByRole("button", { name: "恢复到本机" }).click();
   await expect(page.locator("main").getByRole("alert")).toContainText(
-    "请在全新安装的空工作区恢复此备份",
+    "请在尚未使用过的空工作区恢复备份",
   );
   expect((await call("snapshot")).tasks).toEqual(before.tasks);
   await restart(true);
@@ -518,7 +521,7 @@ test("步骤和真实附件经界面备份恢复至全新工作区", async ({ ap
   await page.getByRole("button", { name: "选择备份…" }).click();
   await page.getByRole("button", { name: "恢复到本机" }).click();
   await expect(page.locator("main").getByRole("status")).toContainText(
-    "恢复完成",
+    "恢复完成。请重新配对设备并重新授权 AI 客户端。",
   );
   const recovered = await call("snapshot");
   expect(recovered.writer_id).not.toBe(before.writer_id);
@@ -854,6 +857,7 @@ test("授权配置、撤销和当前完成数与历史动作", async ({ app }) =
   await page.getByLabel("客户端名称").fill("本机测试");
   await page.getByRole("button", { name: "添加只读客户端" }).click();
   const config = page.getByLabel("MCP 客户端配置");
+  await expect(page.getByText(/访问凭据仅显示这一次/)).toBeVisible();
   const profile = JSON.parse(await config.inputValue()).mcpServers.listcove;
   expect(profile.command).toBe((await call("ai_state")).executable);
   expect(profile.args).toEqual(["--mcp"]);
@@ -928,7 +932,7 @@ test("授权配置、撤销和当前完成数与历史动作", async ({ app }) =
   await expect(
     page
       .locator(".panel.inline")
-      .filter({ hasText: "历史完成动作" })
+      .filter({ hasText: "累计完成次数" })
       .locator("b"),
   ).toHaveText("1");
 });

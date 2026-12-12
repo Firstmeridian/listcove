@@ -75,7 +75,10 @@ export function Modal({
 
 type PickerProps = {
   label: string;
-  items: Category[];
+  items: (Category & { terms?: string; exactOnly?: boolean })[];
+  preview?: { limit: number; label: string };
+  onOpen?: () => void;
+  searchHint?: string;
   selected: string[];
   multiple?: boolean;
   change: (ids: string[]) => void;
@@ -88,6 +91,9 @@ type PickerProps = {
 export function Picker({
   label,
   items,
+  preview,
+  onOpen,
+  searchHint,
   selected,
   multiple,
   change,
@@ -104,6 +110,7 @@ export function Picker({
     trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
+    [showAll, setShowAll] = useState(false),
     [adding, setAdding] = useState(false),
     [name, setName] = useState("");
   const searchRef = useRef<HTMLInputElement>(null),
@@ -112,6 +119,7 @@ export function Picker({
     setOpen(false);
     setAdding(false);
     setSearch("");
+    setShowAll(false);
   };
   useEffect(() => {
     if (!open) return;
@@ -133,14 +141,19 @@ export function Picker({
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
   const needle = search.trim().toLocaleLowerCase();
-  const matching = open
+  const matches = open
     ? items.filter((x) => {
+        if (x.exactOnly) return x.id.toLowerCase() === needle;
+        if (x.terms) return x.terms.includes(needle);
         const name = labelOf(x, lang).toLocaleLowerCase();
         return (
           name.includes(needle) || name.replaceAll("_", " ").includes(needle)
         );
       })
     : [];
+  const limited =
+    preview && !needle && !showAll && matches.length > preview.limit;
+  const matching = limited ? matches.slice(0, preview.limit) : matches;
   const chooseSingle = (value: string) => {
     change([value]);
     close();
@@ -175,7 +188,11 @@ export function Picker({
         aria-label={label}
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) return close();
+          onOpen?.();
+          setOpen(true);
+        }}
       >
         <span title={names.join(", ")}>
           {names.length
@@ -193,7 +210,7 @@ export function Picker({
               ref={searchRef}
               value={search}
               aria-label={t("搜索选项", "Search options")}
-              placeholder={t("搜索…", "Search…")}
+              placeholder={searchHint ?? t("搜索…", "Search…")}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -244,6 +261,18 @@ export function Picker({
               </label>
             ))}
           </div>
+          {limited && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setShowAll(true);
+                searchRef.current?.focus();
+              }}
+            >
+              {preview.label}
+            </button>
+          )}
           {children}
           {create &&
             (adding ? (

@@ -161,3 +161,86 @@ test("栏目使用淡出和淡入，连续切换只提交最后一次选择并�
   expect(await page.evaluate(() => window.routeFades)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("未归属清单说明删除后的去向，打开原任务可重选清单并保存", async ({
+  app,
+}, info) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "临时清单" });
+  const task = await call("save_task", {
+    task: { title: "仍需办理", list_id: list.id },
+  });
+  await page.reload();
+  await jump(page, "catalog");
+  await button(page, "清单").click();
+  const rows = page.locator("section.rows");
+  await button(rows, "删除分类").click();
+  await expect(rows).toContainText("未归属清单");
+  await button(rows, "确认删除").click();
+  await expect(rows).not.toContainText("临时清单");
+  await button(page, "未归属清单").click();
+  await expect(page.getByRole("heading", { name: "未归属清单" })).toBeVisible();
+  const row = page.locator(".task-content");
+  await expect(row).toContainText("仍需办理");
+  const trigger = button(page, "为什么任务没有所属清单？");
+  const panel = page.getByRole("tooltip");
+  await trigger.hover();
+  await expect(panel).toContainText("原先所属的清单已被删除");
+  await expect(trigger).toHaveAccessibleDescription(/所属清单.*保存/);
+  await panel.hover();
+  await expect(panel).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("unassigned.png"),
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await button(page, "筛选").click();
+  const filter = button(page, "清单筛选");
+  await filter.click();
+  await page.getByRole("checkbox", { name: "收集箱" }).check();
+  await filter.click();
+  await expect(page.locator(".empty-tasks")).toContainText("选择「全部清单」");
+  await filter.click();
+  await button(page, "全部清单").click();
+  await filter.click();
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  const picker = button(dialog, "所属清单");
+  await expect(picker).toContainText("选择清单");
+  await picker.click();
+  await dialog.getByRole("radio", { name: "收集箱" }).click();
+  await expect(picker).toHaveText("收集箱");
+  await button(dialog, "保存").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await app.restart();
+  await jump(page, "list/inbox");
+  await expect(row).toContainText("仍需办理");
+  expect(await call("get_task", { id: task.id })).toMatchObject({
+    list_id: "inbox",
+  });
+});
+
+test("任务栏目按需解释日期规则，切换后不保留前一个提示", async ({ app }) => {
+  const { page } = app;
+  const panel = page.getByRole("tooltip");
+  const trigger = page.locator(".page-heading .page-help button");
+  await expect(trigger).toHaveCount(0);
+  await jump(page, "today");
+  await trigger.tap();
+  await expect(panel).toContainText("逾期");
+  await jump(page, "planned");
+  await expect(
+    page.getByRole("heading", { name: "已计划", exact: true }),
+  ).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 410 });
+  await trigger.tap();
+  await expect(panel).toContainText("计划日期或截止日期");
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await button(page, "筛选").tap();
+  await expect(panel).toBeHidden();
+  await page.locator("#quick-title").tap();
+  await expect(page.locator("#quick-title")).toBeFocused();
+});

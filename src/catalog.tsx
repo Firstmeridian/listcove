@@ -1,12 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import {
-  CircleHelp,
-  Pencil,
-  Trash2,
-  Tags,
-  Folder,
-  FolderTree,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
   call,
@@ -18,83 +11,36 @@ import {
   type Task,
   type WorkspaceMeta,
 } from "./model";
+import { PageHelp } from "./page-help";
 
 function CategoryHelp() {
   const t = useText();
-  const id = useId();
-  const anchor = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<"hint" | "pinned" | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(null);
-    };
-    const outside = (event: Event) => {
-      if (!anchor.current?.contains(event.target as Node)) setOpen(null);
-    };
-    document.addEventListener("keydown", escape);
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    return () => {
-      document.removeEventListener("keydown", escape);
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("focusin", outside);
-    };
-  }, [open]);
-
   return (
-    <div
-      ref={anchor}
-      className="category-help"
-      onPointerEnter={(e) => {
-        if (e.pointerType === "mouse" && !open) setOpen("hint");
-      }}
-      onPointerLeave={() => {
-        if (open === "hint" && !anchor.current?.querySelector(":focus-visible"))
-          setOpen(null);
-      }}
-    >
-      <button
-        type="button"
-        className="icon"
-        onFocus={(e) => {
-          if (e.currentTarget.matches(":focus-visible")) setOpen("hint");
-        }}
-        onClick={() => setOpen(open === "pinned" ? null : "pinned")}
-        aria-label={t("分类有什么区别？", "How do categories work?")}
-        aria-describedby={open ? id : undefined}
-        aria-expanded={!!open}
-      >
-        <CircleHelp size={17} aria-hidden />
-      </button>
-      {open && (
-        <div className="category-hint" role="tooltip" id={id}>
-          <dl>
-            <dt>{t("标签", "Tags")}</dt>
-            <dd>
-              {t(
-                "标记任务的特点，例如「电话」。一项任务可有多个标签。",
-                "Mark tasks across lists, for example “Calls”. A task can have several tags.",
-              )}
-            </dd>
-            <dt>{t("清单", "Lists")}</dt>
-            <dd>
-              {t(
-                "存放任务，例如「采购」。一项任务最多属于一个清单。",
-                "Keep tasks in one place, for example “Shopping”. A task can belong to at most one list.",
-              )}
-            </dd>
-            <dt>{t("分组", "Groups")}</dt>
-            <dd>
-              {t(
-                "把相关清单放在一起，例如把「采购」和「家务」归入「家庭」。",
-                "Organize related lists. For example, group “Shopping” and “Chores” under “Home”.",
-              )}
-            </dd>
-          </dl>
-        </div>
-      )}
-    </div>
+    <PageHelp label={t("分类有什么区别？", "How do categories work?")}>
+      <dl>
+        <dt>{t("标签", "Tags")}</dt>
+        <dd>
+          {t(
+            "标记任务的特点，例如「电话」。一项任务可有多个标签。",
+            "Mark tasks across lists, for example “Calls”. A task can have several tags.",
+          )}
+        </dd>
+        <dt>{t("清单", "Lists")}</dt>
+        <dd>
+          {t(
+            "存放任务，例如「采购」。一项任务最多属于一个清单。",
+            "Keep tasks in one place, for example “Shopping”. A task can belong to at most one list.",
+          )}
+        </dd>
+        <dt>{t("分组", "Groups")}</dt>
+        <dd>
+          {t(
+            "把相关清单放在一起，例如把「采购」和「家务」归入「家庭」。",
+            "Organize related lists. For example, group “Shopping” and “Chores” under “Home”.",
+          )}
+        </dd>
+      </dl>
+    </PageHelp>
   );
 }
 
@@ -139,8 +85,8 @@ export function Catalog({
       search: t("搜索清单", "Search lists"),
       empty: t("尚无清单", "No lists yet"),
       remove: t(
-        "清单中的任务将移至「待归置」。",
-        "Tasks in this list will move to Unassigned.",
+        "任务会保留，可在「未归属清单」中为它们重新选择清单。",
+        "Tasks will be kept. You can choose a new list for them in Unassigned.",
       ),
     },
     group: {
@@ -241,7 +187,7 @@ export function Catalog({
   }, [data]);
   return (
     <div className="page-stack">
-      <div className="segmented catalog-switcher">
+      <div className="segmented help-anchor">
         {(
           [
             ["tag", t("标签", "Tags")],

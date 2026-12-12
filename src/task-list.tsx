@@ -218,6 +218,7 @@ type Props = {
   query: Query;
   list?: string;
   sort: string;
+  failed: boolean;
   choiceVersion?: string | null;
   setSort: (s: string) => void;
   canMove: boolean;
@@ -233,6 +234,7 @@ export function TaskList({
   query,
   list,
   sort,
+  failed,
   choiceVersion,
   setSort,
   canMove,
@@ -309,7 +311,7 @@ export function TaskList({
     expected_query: query,
   });
   return (
-    <section className="task-section">
+    <section className="task-section" hidden={failed}>
       <div className="list-tools">
         <h2>
           {t("任务", "Tasks")} <small>{ready ? rows.length : "…"}</small>

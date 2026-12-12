@@ -55,9 +55,11 @@ const test = base.extend({
     let host = startHost(workspace);
     const files = { open: null, save: null };
     const heldReplies = new Map();
+    const failures = new Set();
     async function attachPage(page) {
       await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
         if (cmd === "dispatch") {
+          if (failures.delete(args.op)) throw Error("模拟读取失败 " + args.op);
           const pending = heldReplies.get(args.op);
           const hold = pending?.matches(args.input);
           if (hold) heldReplies.delete(args.op);
@@ -99,6 +101,7 @@ const test = base.extend({
           await attachPage(second);
           return second;
         },
+        failNextRead: (op) => failures.add(op),
         holdNextReply: (op, matches = () => true) => {
           const received = Promise.withResolvers();
           const resume = Promise.withResolvers();

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useQueryRead } from "./query-read";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChartNoAxesCombined,
   KeyRound,
@@ -160,18 +161,41 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
     [state, setState] = useState<Access | null>(null),
     [error, setError] = useState(""),
     [name, setName] = useState("");
-  const [config, setConfig] = useState(""),
+  const [config, setConfig] = useState<{
+      id: string;
+      name: string;
+      text: string;
+    }>(),
     [busy, setBusy] = useState(false);
   const active = useMemo(() => {
     const lists = available(data.lists);
     return { lists, ids: new Set(lists.map((list) => list.id)) };
   }, [data.lists]);
-  const load = async () => setState(await call<Access>("ai_state"));
+  const request = useRef(0);
+  const load = async () => {
+    const id = ++request.current;
+    const next = await call<Access>("ai_state");
+    if (id !== request.current) return;
+    setState(next);
+    setConfig((previous) =>
+      previous && next.clients.some((client) => client.id === previous.id)
+        ? previous
+        : undefined,
+    );
+  };
   useEffect(() => {
-    void load().catch((e) => setError(errorMessage(e)));
+    const read = load();
+    const id = request.current;
+    void read.catch((e) => {
+      if (id === request.current) setError(errorMessage(e));
+    });
+    return () => {
+      ++request.current;
+    };
   }, []);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
+    ++request.current;
     setBusy(true);
     setError("");
     try {
@@ -222,6 +246,7 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
           className="inline wrap"
           onSubmit={(e) => {
             e.preventDefault();
+            if (config) return;
             void run(async () => {
               const r = await call<{
                 id: string;
@@ -230,8 +255,10 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                 workspace: string;
               }>("ai_create", { name });
               setName("");
-              setConfig(
-                JSON.stringify(
+              setConfig({
+                id: r.id,
+                name: name.trim(),
+                text: JSON.stringify(
                   {
                     mcpServers: {
                       listcove: {
@@ -247,7 +274,7 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                   null,
                   2,
                 ),
-              );
+              });
             });
           }}
         >
@@ -258,23 +285,29 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <button>{t("添加只读客户端", "Add read-only client")}</button>
+          <button disabled={!!config}>
+            {t("添加只读客户端", "Add read-only client")}
+          </button>
         </form>
         {config && (
           <div className="section-body">
+            <strong>
+              {t("客户端配置", "Client configuration")} · {config.name}{" "}
+              <small>{config.id}</small>
+            </strong>
             <p>
               {t(
-                "请将配置复制到客户端并妥善保管。访问凭据仅显示这一次，离开页面或隐藏后无法再次查看。",
-                "Copy the configuration to your client and keep it private. You cannot view this credential again after leaving the page or hiding it.",
+                "请将配置复制到客户端并妥善保管。访问凭据仅显示这一次，离开页面或隐藏后无法再次查看。添加下一个客户端前，请先完成并隐藏这份配置。",
+                "Copy the configuration to your client and keep it private. You cannot view this credential again after leaving the page or hiding it. Finish and hide this configuration before adding another client.",
               )}
             </p>
             <textarea
               readOnly
               rows={8}
-              value={config}
+              value={config.text}
               aria-label={t("MCP 客户端配置", "MCP client configuration")}
             />
-            <button onClick={() => setConfig("")}>
+            <button onClick={() => setConfig(undefined)}>
               {t("完成并隐藏", "Done and hide")}
             </button>
           </div>
@@ -298,7 +331,9 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
             remove={(id) =>
               run(async () => {
                 await call("ai_revoke", { id });
-                setConfig("");
+                setConfig((current) =>
+                  current?.id === id ? undefined : current,
+                );
               })
             }
           />
@@ -350,9 +385,7 @@ export function Statistics({
   revision: number;
 }) {
   const t = useText(),
-    [result, setStats] = useState<{ key: string; value: Stats } | null>(null),
-    [filtered, setFiltered] = useState(false),
-    [error, setError] = useState("");
+    [filtered, setFiltered] = useState(false);
   const tagNames = useMemo(
     () => new Map(data.tags.map((tag) => [tag.id, tag.name])),
     [data.tags],
@@ -360,24 +393,8 @@ export function Statistics({
   const { zone } = useClock();
   const lang = useLanguage();
   const query = filtered ? scope : { timezone: zone };
-  const key = JSON.stringify([query, revision]);
-  const s = result?.key === key ? result.value : null;
+  const { value: s, failure } = useQueryRead<Stats>("stats", query, revision);
   const city = zoneLabel(s?.timezone ?? zone, lang);
-  useEffect(() => {
-    let alive = true;
-    setError("");
-    if (!query) return;
-    void call<Stats>("stats", query)
-      .then((r) => {
-        if (alive) setStats({ key, value: r });
-      })
-      .catch((e) => {
-        if (alive) setError(errorMessage(e));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [key]);
   return (
     <div className="page-stack">
       <div className="inline help-anchor stats-scope">
@@ -450,11 +467,7 @@ export function Statistics({
           </section>
         </>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {failure}
     </div>
   );
 }

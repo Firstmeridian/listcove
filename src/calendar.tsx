@@ -1,7 +1,7 @@
+import { useQueryRead } from "./query-read";
 import { useContext, useState, useEffect } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
-  call,
   dueDay,
   useClock,
   localRead,
@@ -19,50 +19,9 @@ type Props = {
   revision: number;
   open: (task: Task, query: Query) => void;
   create: (planned?: string, due?: string) => void;
-  error: (message: string) => void;
   scope: (query: Query | null) => void;
 };
-// A new filter or date dimension must never expose the previous query's actions.
-function useCalendarTasks(
-  query: Query | null,
-  revision: number,
-  error: Props["error"],
-) {
-  const [result, setResult] = useState<{ key: string; tasks: Task[] } | null>(
-    null,
-  );
-  const key = JSON.stringify([revision, query]);
-  useEffect(() => {
-    if (!query) {
-      setResult(null);
-      return;
-    }
-    let live = true;
-    void call<{ tasks: Task[] }>("search_tasks", query)
-      .then(({ tasks }) => {
-        if (live) setResult({ key, tasks });
-      })
-      .catch((e) => {
-        if (live) {
-          setResult({ key, tasks: [] });
-          error(String(e));
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  return result?.key === key ? result.tasks : null;
-}
-
-export function Calendar({
-  base,
-  revision,
-  open,
-  create,
-  error,
-  scope,
-}: Props) {
+export function Calendar({ base, revision, open, create, scope }: Props) {
   const t = useText(),
     lang = useLanguage(),
     prefs = useContext(Preferences),
@@ -101,11 +60,17 @@ export function Calendar({
     scope(target);
   }, [targetKey]);
   // Choosing another day in this month reuses a single unpaginated query.
-  const rows = useCalendarTasks(bounded(from, to), revision, error);
-  const undated = useCalendarTasks(
+  const monthQuery = bounded(from, to);
+  const monthRead = useQueryRead<{ tasks: Task[] }>(
+    "search_tasks",
+    monthQuery,
+    revision,
+  );
+  const rows = monthQuery ? monthRead.value?.tasks : [];
+  const undated = useQueryRead<{ tasks: Task[] }>(
+    "search_tasks",
     day === "undated" ? target : null,
     revision,
-    error,
   );
   useEffect(() => {
     localWrite("month", month);
@@ -119,7 +84,11 @@ export function Calendar({
     if (d) counts.set(d, (counts.get(d) || 0) + 1);
     if (d === day) matching.push(row);
   }
-  const daily = !target ? [] : day === "undated" ? undated : rows && matching;
+  const daily = !target
+    ? []
+    : day === "undated"
+      ? undated.value?.tasks
+      : rows && matching;
   const shift = (n: number) => {
     const next = new Date(origin);
     next.setUTCMonth(next.getUTCMonth() + n);
@@ -178,7 +147,8 @@ export function Calendar({
           </button>
         </div>
       </div>
-      <div className="calendar-grid">
+      {monthRead.failure}
+      <div className="calendar-grid" aria-busy={monthRead.pending}>
         {weekdays.map((d) => (
           <span className="weekday" key={d}>
             {d}
@@ -194,7 +164,9 @@ export function Calendar({
               key={d}
               className={"day " + (d === today ? "today" : "")}
               id={"day-" + d}
-              aria-label={format(d) + " · " + (counts.get(d) || 0)}
+              aria-label={
+                rows ? format(d) + " · " + (counts.get(d) || 0) : format(d)
+              }
               aria-pressed={day === d}
               onClick={() => setDay(d)}
             >
@@ -214,7 +186,13 @@ export function Calendar({
           ? t("无计划日期", "Without a planned date")
           : t("无截止日期", "Without a due date")}
       </button>
-      <section className="panel" aria-busy={!daily}>
+      {undated.failure}
+      <section
+        className="panel"
+        aria-busy={
+          !!target && (day === "undated" ? undated.pending : monthRead.pending)
+        }
+      >
         <div className="section-heading">
           <div key={dim + day}>
             <div className="meta">

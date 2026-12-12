@@ -1,3 +1,4 @@
+import { useQueryRead } from "./query-read";
 import {
   useCallback,
   useEffect,
@@ -136,20 +137,16 @@ function Workspace({
     );
   const [data, setData] = useState<WorkspaceMeta | null>(null),
     [revision, setRevision] = useState(0),
+    [loadError, setLoadError] = useState(""),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [filters, setFilters] = useState<Query>(() => localRead("filters", {})),
     [sortChoice, setSort] = useState<
       Record<string, { sort: string; version: string | null }>
     >({});
-  const [result, setResult] = useState<{
-      key: string;
-      revision: number;
-      tasks: Task[];
-    } | null>(null),
-    [selection, setSelection] = useState(
-      () => new Map<string, "checking" | "selected">(),
-    );
+  const [selection, setSelection] = useState(
+    () => new Map<string, "checking" | "selected">(),
+  );
   const [detail, setDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0);
   const { day, zone, unsupported } = useClock();
@@ -165,7 +162,7 @@ function Workspace({
     // Earlier builds persisted a disjoint calendar selection as reversed bounds.
     return saved?.from && saved.to && saved.from > saved.to ? null : saved;
   });
-  const activeScope = scope && { ...scope, timezone: zone, today: day };
+  const activeScope = scope ? { ...scope, timezone: zone, today: day } : null;
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =
@@ -184,9 +181,16 @@ function Workspace({
     today: day,
     timezone: zone,
   };
-  const key = JSON.stringify([data?.workspace_id, data?.writer_id, query]);
-  const currentResult = result?.key === key ? result : null;
-  const ready = currentResult?.revision === revision;
+  const workspace = JSON.stringify([data?.workspace_id, data?.writer_id]);
+  const key = JSON.stringify([workspace, query]);
+  const taskRead = useQueryRead<{ tasks: Task[] }>(
+    "search_tasks",
+    taskPage && data ? query : null,
+    revision,
+    60,
+    workspace,
+  );
+  const ready = !!taskRead.value;
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -199,13 +203,15 @@ function Workspace({
         result.writer_id,
         result.revision,
       ]);
-      if (n === requested.current && identity !== currentIdentity.current) {
+      if (n !== requested.current) return;
+      setLoadError("");
+      if (identity !== currentIdentity.current) {
         currentIdentity.current = identity;
         setData(result);
         setRevision((x) => x + 1);
       }
     } catch (e) {
-      if (n === requested.current) setError(errorMessage(e));
+      if (n === requested.current) setLoadError(errorMessage(e));
     }
   }, []);
   const refresh = useCallback(() => {
@@ -251,26 +257,6 @@ function Workspace({
   useEffect(() => {
     if (taskPage) setScope(query);
   }, [key, taskPage]);
-  useEffect(() => {
-    if (!taskPage || !data) return;
-    let alive = true;
-    const timeout = setTimeout(() => {
-      void call<{ tasks: Task[] }>("search_tasks", query)
-        .then((r) => {
-          if (alive) setResult({ key, revision, tasks: r.tasks });
-        })
-        .catch((e) => {
-          if (alive) {
-            setResult(null);
-            setError(errorMessage(e));
-          }
-        });
-    }, 60);
-    return () => {
-      alive = false;
-      clearTimeout(timeout);
-    };
-  }, [key, taskPage, revision]);
   useEffect(() => {
     if (main.current && restoreScroll.current && (!taskPage || ready)) {
       main.current.scrollTop = scroll.current[page] || 0;
@@ -597,6 +583,30 @@ function Workspace({
                 )}
               </p>
             )}
+            {loadError && (
+              <div role="alert" className="error line">
+                <span>{loadError}</span>
+                <div className="inline">
+                  <button
+                    onClick={() => {
+                      setLoadError("");
+                      void load();
+                    }}
+                  >
+                    {t("重试", "Retry")}
+                  </button>
+                  {data && (
+                    <button
+                      className="icon"
+                      aria-label={t("关闭错误", "Dismiss error")}
+                      onClick={() => setLoadError("")}
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {error && (
               <div role="alert" className="error line">
                 <span>{error}</span>
@@ -607,7 +617,7 @@ function Workspace({
                       refresh();
                     }}
                   >
-                    {t("重试", "Retry")}
+                    {t("刷新工作区", "Refresh workspace")}
                   </button>
                   <button
                     className="icon"
@@ -619,7 +629,7 @@ function Workspace({
                 </div>
               </div>
             )}
-            {!data && !error && (
+            {!data && !loadError && (
               <p role="status">{t("正在打开工作区…", "Opening workspace…")}</p>
             )}
             {data && (
@@ -651,13 +661,15 @@ function Workspace({
                     calendar={calendar}
                   />
                 )}
+                {taskRead.failure}
                 {taskPage && (
                   <TaskList
-                    rows={currentResult?.tasks ?? []}
+                    rows={taskRead.previous?.tasks ?? []}
                     data={data}
                     query={query}
                     list={list}
                     sort={sort}
+                    failed={!!taskRead.failure}
                     choiceVersion={sortChoice[page]?.version}
                     setSort={(value) =>
                       setSort((current) => ({
@@ -682,7 +694,6 @@ function Workspace({
                     revision={revision}
                     open={openTask}
                     create={(planned, due) => openDetail({ planned, due })}
-                    error={setError}
                     scope={setScope}
                   />
                 )}

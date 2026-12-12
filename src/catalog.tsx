@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useQueryRead } from "./query-read";
+import { useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
@@ -162,29 +163,25 @@ export function Catalog({
     setNewName(item.name);
     setNewGroup(groups.find((g) => g.id === item.group_id)?.id || "");
   };
-  const [counts, setCounts] = useState<Map<string, number>>(new Map());
-  useEffect(() => {
-    let active = true;
-    void call<{ tasks: Task[] }>("search_tasks", { view: "all" })
-      .then(({ tasks }) => {
-        if (!active) return;
-        const counts = new Map<string, number>();
-        const count = (id: string) => counts.set(id, (counts.get(id) || 0) + 1);
-        for (const list of available(data.lists))
-          if (list.group_id) count(list.group_id);
-        for (const task of tasks) {
-          count(task.list_id);
-          task.tag_ids.forEach(count);
-        }
-        setCounts(counts);
-      })
-      .catch((e) => {
-        if (active) setError(errorMessage(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [data]);
+  // Keep only counts for the catalog, not a second copy of all task bodies.
+  const projectTasks = (tasks: Task[]) => {
+    const totals = new Map<string, number>();
+    const count = (id: string) => totals.set(id, (totals.get(id) || 0) + 1);
+    for (const list of available(data.lists))
+      if (list.group_id) count(list.group_id);
+    for (const task of tasks) {
+      count(task.list_id);
+      task.tag_ids.forEach(count);
+    }
+    return totals;
+  };
+  const { value: counts, failure } = useQueryRead(
+    { projectTasks },
+    { view: "all" },
+    data.revision,
+    0,
+    JSON.stringify([data.workspace_id, data.writer_id]),
+  );
   return (
     <div className="page-stack">
       <div className="segmented help-anchor">
@@ -247,6 +244,7 @@ export function Catalog({
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
+      {failure}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -312,7 +310,7 @@ export function Catalog({
                   )}{" "}
                   {labelOf(item, lang)}{" "}
                   <small>
-                    {counts.get(item.id) || 0}{" "}
+                    {counts ? (counts.get(item.id) ?? 0) : "—"}{" "}
                     {kind === "group"
                       ? t("个清单", "lists")
                       : t("项任务", "tasks")}

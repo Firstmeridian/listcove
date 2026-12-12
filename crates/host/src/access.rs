@@ -104,20 +104,35 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
                         .any(|s| matches!(s.as_str(), "create_list" | "create_tag")),
                     "category creation requires workspace scope"
                 );
-                for id in ids {
-                    ensure!(
-                        entity(db, "list", id)?.is_some_and(|v| v["deleted"] != true),
-                        "list unavailable"
-                    );
-                }
+                ensure!(
+                    active_lists(db, ids)?.len() == ids.len(),
+                    "list unavailable"
+                );
             }
-            ensure!(
-                db.execute(
-                    "UPDATE mcp_client SET tools=?,lists=? WHERE workspace=? AND id=?",
-                    params![json!(tools).to_string(), json!(lists).to_string(), wid, id]
-                )? == 1,
-                "client unavailable"
-            );
+            // A stale editor must not expand a grant a different view has
+            // already narrowed. Compare both fields in the update itself.
+            let expected = args.get("expected");
+            let previous = |key: &str| {
+                expected
+                    .map(|v| v.get(key).map(Value::to_string).context("invalid grant"))
+                    .transpose()
+            };
+            let updated = db.execute(
+                "UPDATE mcp_client SET tools=?1,lists=?2 WHERE workspace=?3 AND id=?4
+                 AND (?5 IS NULL OR (tools=?5 AND lists=?6))",
+                params![
+                    json!(tools).to_string(),
+                    json!(lists).to_string(),
+                    wid,
+                    id,
+                    previous("tools")?,
+                    previous("list_ids")?
+                ],
+            )?;
+            if expected.is_some() && updated == 0 {
+                bail!("stale_permissions");
+            }
+            ensure!(updated == 1, "client unavailable");
             Ok(json!({}))
         }
         "ai_revoke" => {
@@ -133,15 +148,14 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
         _ => bail!("unknown settings command"),
     }
 }
-fn entity(db: &Connection, kind: &str, id: &str) -> Result<Option<Value>> {
-    let raw: Option<String> = db
-        .query_row(
-            "SELECT body FROM object WHERE kind=? AND id=?",
-            params![kind, id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+fn active_lists(db: &Connection, ids: &[String]) -> Result<Vec<String>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT l.id FROM json_each(?1) granted
+         JOIN object l ON l.kind='list' AND l.id=granted.value
+         WHERE json_extract(l.body,'$.deleted')=0",
+    )?;
+    let rows = stmt.query_map([serde_json::to_string(ids)?], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 fn check_task(ws: &Workspace, client: &Client, id: &str) -> Result<()> {
     let list_id: Option<String> = ws
@@ -355,7 +369,7 @@ fn invoke(ws: &mut Workspace, client: &Client, tool: &str, mut args: Value) -> R
 }
 pub fn mcp(ws: &mut Workspace, token: &str, method: &str, params: &Value) -> Result<Value> {
     let wid = ws.workspace_id()?;
-    let client = ws
+    let mut client = ws
         .connection()
         .query_row(
             "SELECT id,name,tools,lists FROM mcp_client WHERE workspace=? AND token_hash=?",
@@ -370,6 +384,12 @@ pub fn mcp(ws: &mut Workspace, token: &str, method: &str, params: &Value) -> Res
         );
     }
     ensure!(method == "tools/call", "method_not_found");
+    // Deleting a list leaves its ID on unassigned tasks. Resolve the grant
+    // once per call, including retries, against the current local projection.
+    // An empty intersection grants no lists, unlike unrestricted None.
+    if let Some(ids) = &mut client.list_ids {
+        *ids = active_lists(ws.connection(), ids)?;
+    }
     let tool = params["name"].as_str().unwrap_or("");
     let result = invoke(
         ws,

@@ -428,6 +428,96 @@ fn legacy_migration_preserves_the_initialization_boundary() -> Result<()> {
 }
 
 #[test]
+fn scoped_client_loses_unassigned_tasks_and_their_tags_after_list_deletion() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    access::init(ws.connection())?;
+    let auth = access::settings(&mut ws, "ai_create", json!({"name":"Scoped"}))?;
+    let full = access::settings(&mut ws, "ai_create", json!({"name":"Workspace"}))?;
+    let token = auth["token"].as_str().unwrap();
+    let full_token = full["token"].as_str().unwrap();
+    let list = ws.command("create_list", json!({"name":"Former"}))?["id"].clone();
+    let tag = ws.command("create_tag", json!({"name":"Former tag"}))?["id"].clone();
+    let grant = json!({
+        "id":auth["id"], "tools":["create_tasks","update_task","set_task_completed"],
+        "list_ids":[list,"inbox"]
+    });
+    access::settings(&mut ws, "ai_grant", grant.clone())?;
+    let batch = json!({"idempotency_key":"original","tasks":[
+        {"title":"Live","list_id":"inbox"}, {"title":"Former","list_id":list}
+    ]});
+    let created = call(&mut ws, token, "create_tasks", batch.clone())?;
+    let ids = &created["structuredContent"]["object_ids"];
+    let id = &ids[1];
+    ws.command("update_task", json!({"id":id,"add_tags":[tag]}))?;
+    let update = json!({"id":id, "notes":"Before", "idempotency_key":"edit"});
+    let saved = call(&mut ws, token, "update_task", update.clone())?;
+    assert_eq!(saved["isError"], false);
+    assert_eq!(call(&mut ws, token, "update_task", update.clone())?, saved);
+    assert_eq!(
+        call(&mut ws, token, "list_tags", json!({}))?["structuredContent"]["total"],
+        1
+    );
+    let mut peer = Workspace::open(&dir.path().join("peer"))?;
+    peer.join_workspace(&ws.workspace_id()?, &ws.sync_snapshot()?)?;
+    peer.command("delete_list", json!({"id":list}))?;
+    ws.sync_merge(&peer.sync_snapshot()?)?;
+    ws.command("update_task", json!({"id":id,"notes":"Private"}))?;
+    drop(ws);
+
+    let mut ws = Workspace::open(dir.path())?;
+    let heads = ws.sync_heads()?;
+    let detail = json!({"id":id});
+    for (op, input) in [
+        ("get_task", detail.clone()),
+        ("create_tasks", batch),
+        ("update_task", update),
+        (
+            "update_task",
+            json!({"id":id,"notes":"Late","idempotency_key":"late"}),
+        ),
+        (
+            "set_task_completed",
+            json!({"id":id,"completed":true,"idempotency_key":"done"}),
+        ),
+        (
+            "update_task",
+            json!({"id":ids[0],"add_tags":[tag],"idempotency_key":"tag"}),
+        ),
+    ] {
+        let denied = call(&mut ws, token, op, input)?;
+        assert_eq!(tool_error(&denied)?["code"], "object_unavailable", "{op}");
+        assert!(!denied.to_string().contains(id.as_str().unwrap()));
+    }
+    assert!(access::settings(&mut ws, "ai_grant", grant).is_err());
+    assert_eq!(ws.sync_heads()?, heads);
+    let scoped = call(&mut ws, token, "search_tasks", json!({}))?;
+    assert_eq!(scoped["structuredContent"]["total"], 1);
+    assert_eq!(scoped["structuredContent"]["tasks"][0]["id"], ids[0]);
+    assert_eq!(
+        call(&mut ws, token, "list_tags", json!({}))?["structuredContent"]["total"],
+        0
+    );
+    let all = call(&mut ws, full_token, "get_task", detail)?;
+    assert_eq!(all["structuredContent"]["notes"], "Private");
+    let unassigned = call(
+        &mut ws,
+        full_token,
+        "search_tasks",
+        json!({"view":"unassigned"}),
+    )?;
+    assert_eq!(unassigned["structuredContent"]["tasks"][0]["id"], *id);
+    let allowed = call(
+        &mut ws,
+        token,
+        "update_task",
+        json!({"id":ids[0],"notes":"Live edit","idempotency_key":"live"}),
+    )?;
+    assert_eq!(allowed["isError"], false);
+    Ok(())
+}
+
+#[test]
 fn mcp_task_detail_and_search_hide_deleted_tags() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut ws = Workspace::open(dir.path())?;

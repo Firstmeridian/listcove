@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   call,
   dueDay,
-  localDay,
+  useClock,
   localRead,
   localWrite,
   Preferences,
@@ -67,10 +67,11 @@ export function Calendar({
     lang = useLanguage(),
     prefs = useContext(Preferences),
     format = useDate();
+  const { day: today } = useClock();
   const [month, setMonth] = useState(() =>
-      localRead("month", localDay().slice(0, 7)),
+      localRead("month", today.slice(0, 7)),
     ),
-    [day, setDay] = useState(() => localRead("calendar.day", localDay()));
+    [day, setDay] = useState(() => localRead("calendar.day", today));
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
   );
@@ -168,7 +169,7 @@ export function Calendar({
           </select>
           <button
             onClick={() => {
-              const d = localDay();
+              const d = today;
               setDay(d);
               setMonth(d.slice(0, 7));
             }}
@@ -191,7 +192,7 @@ export function Calendar({
           return (
             <button
               key={d}
-              className={"day " + (d === localDay() ? "today" : "")}
+              className={"day " + (d === today ? "today" : "")}
               id={"day-" + d}
               aria-label={format(d) + " · " + (counts.get(d) || 0)}
               aria-pressed={day === d}
@@ -244,6 +245,9 @@ export function Calendar({
             onClick={() => target && open(task, target)}
           >
             {task.title}
+            {dim === "due" && task.due_minute && (
+              <span className="meta"> · {task.due_minute}</span>
+            )}
           </button>
         ))}
         {daily?.length === 0 && (

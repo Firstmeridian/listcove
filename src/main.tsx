@@ -39,10 +39,9 @@ import {
   call,
   errorMessage,
   labelOf,
-  localDay,
+  useClock,
   localRead,
   localWrite,
-  timezone,
   useDate,
   useText,
   type Query,
@@ -51,6 +50,7 @@ import {
   type Prefs,
 } from "./model";
 import { Modal } from "./controls";
+import { DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
@@ -59,7 +59,9 @@ import { Settings } from "./settings";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
 import { DataSettings } from "./data-settings";
+import { usePageTransition } from "./navigation";
 import "./style.css";
+import "./navigation.css";
 
 type RouteEntry = [string, string, string, ComponentType<{ size?: number }>];
 const tasks: RouteEntry[] = [
@@ -99,7 +101,9 @@ function App() {
   return (
     <Preferences.Provider value={prefs}>
       <Language.Provider value={prefs.lang}>
-        <Workspace prefs={prefs} setPrefs={setPrefs} />
+        <DesktopTime preference={prefs.timezone}>
+          <Workspace prefs={prefs} setPrefs={setPrefs} />
+        </DesktopTime>
       </Language.Provider>
     </Preferences.Provider>
   );
@@ -144,9 +148,8 @@ function Workspace({
       () => new Map<string, "checking" | "selected">(),
     );
   const [detail, setDetail] = useState<Draft | null>(null),
-    [quickId, setQuickId] = useState(0),
-    [day, setDay] = useState(localDay()),
-    [zone, setZone] = useState(timezone);
+    [quickId, setQuickId] = useState(0);
+  const { day, zone, unsupported } = useClock();
   const nextDetailSession = useRef(0),
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
@@ -154,11 +157,12 @@ function Workspace({
   const [scope, setScope] = useState<Query | null>(() => {
     const saved = localRead<Query | null>("scope", {
       view: "all",
-      timezone: timezone(),
+      timezone: zone,
     });
     // Earlier builds persisted a disjoint calendar selection as reversed bounds.
     return saved?.from && saved.to && saved.from > saved.to ? null : saved;
   });
+  const activeScope = scope && { ...scope, timezone: zone, today: day };
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =
@@ -217,18 +221,11 @@ function Workspace({
         else fn();
       })
       .catch(() => {});
-    const onFocus = () => {
-      setDay(localDay());
-      setZone(timezone());
-      refresh();
-    };
-    window.addEventListener("focus", onFocus);
-    const tick = setInterval(() => setDay(localDay()), 60000);
+    window.addEventListener("focus", refresh);
     return () => {
       active = false;
       off?.();
-      window.removeEventListener("focus", onFocus);
-      clearInterval(tick);
+      window.removeEventListener("focus", refresh);
       if (timer.current) clearTimeout(timer.current);
     };
   }, [load, refresh]);
@@ -281,17 +278,26 @@ function Workspace({
     const tick = setTimeout(() => setMessage(""), 3500);
     return () => clearTimeout(tick);
   }, [message]);
+  const transition = usePageTransition();
   function go(next: string) {
-    if (next !== page && main.current && !restoreScroll.current) {
+    if (!main.current) return;
+    if (next !== page && !restoreScroll.current) {
       scroll.current[page] = main.current.scrollTop;
       localWrite("scroll", scroll.current);
     }
-    if (next !== page) restoreScroll.current = true;
-    setPage(next);
+    // The window may close before the next frame's snapshot callback.
     localWrite("page", next);
-    setDrawer(false);
-    setDetail(null);
-    setError("");
+    transition(
+      main.current,
+      () => {
+        if (next !== page) restoreScroll.current = true;
+        setPage(next);
+        setDrawer(false);
+        setDetail(null);
+        setError("");
+      },
+      next === page,
+    );
   }
   const saved = () => {
     refresh();
@@ -309,7 +315,7 @@ function Workspace({
         });
       saved();
     } catch (e) {
-      if (errorMessage(e).includes("stale_version")) {
+      if (/stale_version|task_left_query/.test(errorMessage(e))) {
         refresh();
         setError(
           t(
@@ -561,7 +567,10 @@ function Workspace({
           <div className="page">
             <header className="page-heading">
               <div>
-                <div className="eyeline">{formatDate(day)}</div>
+                <div className="eyeline">
+                  {formatDate(day)}
+                  {prefs.timezone && <span> · {zone}</span>}
+                </div>
                 <h1 key={page} title={name}>
                   {name}
                 </h1>
@@ -576,6 +585,14 @@ function Workspace({
                 </button>
               )}
             </header>
+            {unsupported && (
+              <p role="alert" className="error">
+                {t(
+                  `当前设备无法使用 ${unsupported}，暂用 UTC。请在设置中选择时区。`,
+                  `This device cannot use ${unsupported}. Using UTC until you select a time zone in Settings.`,
+                )}
+              </p>
+            )}
             {error && (
               <div role="alert" className="error line">
                 <span>{error}</span>
@@ -634,7 +651,7 @@ function Workspace({
                   <TaskList
                     rows={currentResult?.tasks ?? []}
                     data={data}
-                    view={page}
+                    query={query}
                     list={list}
                     sort={sort}
                     setSort={(s) => setSort({ ...sortChoice, [page]: s })}
@@ -656,19 +673,25 @@ function Workspace({
                     scope={setScope}
                   />
                 )}
-                {page === "catalog" && <Catalog data={data} updated={saved} />}
+                {page === "catalog" && (
+                  <Catalog data={data} updated={saved} refresh={refresh} />
+                )}
                 {page === "settings" && (
                   <Settings prefs={prefs} change={setPrefs} />
                 )}
                 {page === "ai" && <AiAccess data={data} />}
                 {page === "stats" && (
-                  <Statistics data={data} scope={scope} revision={revision} />
+                  <Statistics
+                    data={data}
+                    scope={activeScope}
+                    revision={revision}
+                  />
                 )}
                 {page === "devices" && <Devices refresh={refresh} />}
                 {page === "data" && (
                   <DataSettings
                     data={data}
-                    query={scope}
+                    query={activeScope}
                     selected={
                       Array.from(selection.values()).includes("checking")
                         ? null

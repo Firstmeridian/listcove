@@ -125,9 +125,22 @@ export function Picker({
   useEffect(() => {
     if (adding) addRef.current?.focus();
   }, [adding]);
+  const selectedIds = new Set(selected);
   const names = items
-    .filter((x) => selected.includes(x.id))
+    .filter((x) => selectedIds.has(x.id))
     .map((x) => labelOf(x, lang));
+  const missing = selectedIds.size - names.length;
+  if (clearLabel && missing > 0)
+    names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
+  const needle = search.trim().toLocaleLowerCase();
+  const matching = open
+    ? items.filter((x) => {
+        const name = labelOf(x, lang).toLocaleLowerCase();
+        return (
+          name.includes(needle) || name.replaceAll("_", " ").includes(needle)
+        );
+      })
+    : [];
   const chooseSingle = (value: string) => {
     change([value]);
     close();
@@ -201,37 +214,35 @@ export function Picker({
             </button>
           )}
           <div className="pick-options">
-            {items
-              .filter((x) =>
-                labelOf(x, lang)
-                  .toLocaleLowerCase()
-                  .includes(search.toLocaleLowerCase()),
-              )
-              .map((x) => (
-                <label className="pick-option" key={x.id}>
-                  <input
-                    type={multiple ? "checkbox" : "radio"}
-                    name={id}
-                    checked={selected.includes(x.id)}
-                    onClick={() => {
-                      // Clicking the already-checked default is an explicit
-                      // choice too. Browsers emit no change event for it.
-                      if (!multiple && selected.includes(x.id))
-                        chooseSingle(x.id);
-                    }}
-                    onChange={() => {
-                      if (!multiple) chooseSingle(x.id);
-                      else
-                        change(
-                          selected.includes(x.id)
-                            ? selected.filter((v) => v !== x.id)
-                            : [...selected, x.id],
-                        );
-                    }}
-                  />
-                  {labelOf(x, lang)}
-                </label>
-              ))}
+            {needle && !matching.length && (
+              <p className="meta" role="status">
+                {t("没有匹配的选项", "No matching options")}
+              </p>
+            )}
+            {matching.map((x) => (
+              <label className="pick-option" key={x.id}>
+                <input
+                  type={multiple ? "checkbox" : "radio"}
+                  name={id}
+                  checked={selectedIds.has(x.id)}
+                  onClick={() => {
+                    // Clicking the already-checked default is an explicit
+                    // choice too. Browsers emit no change event for it.
+                    if (!multiple && selectedIds.has(x.id)) chooseSingle(x.id);
+                  }}
+                  onChange={() => {
+                    if (!multiple) chooseSingle(x.id);
+                    else
+                      change(
+                        selectedIds.has(x.id)
+                          ? selected.filter((v) => v !== x.id)
+                          : [...selected, x.id],
+                      );
+                  }}
+                />
+                {labelOf(x, lang)}
+              </label>
+            ))}
           </div>
           {children}
           {create &&

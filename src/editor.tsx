@@ -5,7 +5,7 @@ import {
   available,
   call,
   errorMessage,
-  timezone,
+  useClock,
   useDate,
   useText,
   type Category,
@@ -14,7 +14,7 @@ import {
   type Task,
 } from "./model";
 import { useEditorTime } from "./editor-clock";
-import { TaskExtras } from "./extras";
+import { TaskExtras, type PendingExtra } from "./extras";
 
 type Props = {
   snapshot: WorkspaceMeta;
@@ -64,12 +64,12 @@ export function Editor({
   const initialTimes = original?.editor_times;
   const [dueTime, setDueTime] = useState(initialTimes?.due?.local ?? ""),
     [reminder, setReminder] = useState(initialTimes?.reminder?.local ?? "");
-  const systemZone = timezone();
+  const { zone, system } = useClock();
   const [enteredZone, setEnteredZone] = useState<string>();
   const editZone =
     initialTimes?.due || initialTimes?.reminder
       ? initialTimes.timezone
-      : (enteredZone ?? systemZone);
+      : (enteredZone ?? zone);
   const deadline = useEditorTime(
     dueMode === "time" ? dueTime : "",
     editZone,
@@ -86,12 +86,16 @@ export function Editor({
   function editClock(field: "due" | "reminder", value: string) {
     const other = field === "due" ? reminder : dueTime;
     setEnteredZone(value || other ? editZone : undefined);
-    if (field === "due") setDueTime(value);
-    else setReminder(value);
+    if (field === "due") {
+      editField(setDueTime, value);
+      if (!value) setDueDate("");
+    } else editField(setReminder, value);
   }
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
+    [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
     [error, setError] = useState("");
+  const inputLocked = busy || pendingExtra === "close";
   const lock = useRef(false),
     composing = useRef(false),
     form = useRef<HTMLFormElement>(null);
@@ -110,7 +114,9 @@ export function Editor({
     "deleted",
   ] as const;
   const editorConflicts = (row: Task) =>
-    Object.entries(row.conflicts).filter(([key]) => !key.startsWith("step."));
+    Object.entries(row.conflicts).filter(
+      ([key]) => key !== "recurrence" && !key.startsWith("step."),
+    );
   const sameContent =
     original &&
     task &&
@@ -137,17 +143,44 @@ export function Editor({
     newTags.length ||
     important ||
     plan ||
-    dueDate,
+    dueDate ||
+    dueTime ||
+    reminder,
   );
   const effectiveList =
     chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
+  const hasUnsavedChanges =
+    !!original &&
+    (title !== original.title ||
+      notes !== original.notes ||
+      effectiveList !== original.list_id ||
+      important !== (original.priority === "important") ||
+      plan !== (original.planned_date ?? "") ||
+      dueMode !== (timedDue ? "time" : "date") ||
+      (dueMode === "time"
+        ? dueTime !== (initialTimes?.due?.local ?? "")
+        : dueDate !==
+          (originalDue && "date" in originalDue ? originalDue.date : "")) ||
+      reminder !== (initialTimes?.reminder?.local ?? "") ||
+      tags.length !== original.tag_ids.length ||
+      tags.some((id, i) => id !== original.tag_ids[i]));
   function editField<T>(setValue: (value: T) => void, value: T) {
     if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
     setValue(value);
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (composing.current || lock.current || resolving) return;
+    if (composing.current || lock.current || resolving || pendingExtra) return;
+    if (dueMode === "time" && !dueTime && dueDate) {
+      setExpanded(true);
+      setError(
+        t(
+          "请填写具体截止时刻，或切回日期。",
+          "Enter a due time or switch back to Date.",
+        ),
+      );
+      return;
+    }
     if (!title.trim()) {
       setError(t("请填写任务标题", "Enter a task title"));
       setExpanded(true);
@@ -211,6 +244,7 @@ export function Editor({
       });
       persisted = true;
     } catch (err) {
+      setExpanded(true);
       const message = errorMessage(err);
       setError(
         message.includes("invalid_local_time")
@@ -236,11 +270,11 @@ export function Editor({
       editField(setTags, [...tags, item.id]);
     }
   };
-  return (
+  const taskForm = (
     <form
       ref={form}
       onSubmit={submit}
-      className={quick ? "composer" : "editor"}
+      className={quick ? "composer" : "page-stack"}
       onCompositionStart={() => {
         composing.current = true;
       }}
@@ -277,7 +311,7 @@ export function Editor({
             quick ? t("添加待办", "Add a task") : t("任务标题", "Task title")
           }
           id={quick ? "quick-title" : "detail-title"}
-          disabled={busy}
+          disabled={inputLocked}
           value={title}
           onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
@@ -312,7 +346,7 @@ export function Editor({
         )}
       </div>
       {expanded && (
-        <fieldset className="form-body" disabled={busy}>
+        <fieldset className="form-body" disabled={inputLocked}>
           <label>
             {t("备注", "Notes")}
             <textarea
@@ -349,11 +383,11 @@ export function Editor({
               />
             </div>
           </div>
-          {!quick && systemZone !== editZone && (
+          {zone !== editZone && (
             <p className="meta" role="status">
               {t(
-                `系统时区已改变。本次截止和提醒仍按 ${editZone} 保存。重新打开即可使用新时区。`,
-                `The system time zone changed. Due times and reminders still use ${editZone} for this draft. Reopen to use the new zone.`,
+                `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按 ${editZone} 保存。`,
+                `The time zone changed. This draft still uses ${editZone} for due times and reminders.`,
               )}
             </p>
           )}
@@ -371,27 +405,46 @@ export function Editor({
                 <label htmlFor={quick ? "quick-due" : "detail-due"}>
                   {t("截止要求", "Due")}
                 </label>
-                {!quick && (
-                  <select
-                    aria-label={t("截止类型", "Due type")}
-                    value={dueMode}
-                    onChange={(e) => setDueMode(e.target.value)}
-                  >
-                    <option value="date">{t("日期", "Date")}</option>
-                    <option value="time">{t("当地时刻", "Local time")}</option>
-                  </select>
-                )}
+                <select
+                  aria-label={t("截止类型", "Due type")}
+                  value={dueMode}
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    if (mode === "date" && dueTime)
+                      setDueDate(dueTime.slice(0, 10));
+                    if (mode === "time" && dueTime) {
+                      editClock(
+                        "due",
+                        dueDate ? dueDate + dueTime.slice(10) : "",
+                      );
+                    }
+                    setDueMode(mode);
+                  }}
+                >
+                  <option value="date">{t("日期", "Date")}</option>
+                  <option value="time">{t("具体时刻", "Date and time")}</option>
+                </select>
               </div>
               <input
                 id={quick ? "quick-due" : "detail-due"}
                 type={dueMode === "date" ? "date" : "datetime-local"}
                 value={dueMode === "date" ? dueDate : dueTime}
-                onChange={(e) =>
-                  dueMode === "date"
-                    ? editField(setDueDate, e.target.value)
-                    : editClock("due", e.target.value)
-                }
+                onChange={(e) => {
+                  const value = e.target.value;
+                  // Clearing either type also releases the hidden time,
+                  // including the list and zone pinned by that draft.
+                  if (dueMode === "time" || !value) editClock("due", value);
+                  else editField(setDueDate, value);
+                }}
               />
+              {dueMode === "time" && !dueTime && dueDate && (
+                <span className="meta" role="status">
+                  {t(
+                    `原截止日期为 ${formatDate(dueDate)}。请选择日期和时间。`,
+                    `Previously due ${formatDate(dueDate)}. Choose a date and time.`,
+                  )}
+                </span>
+              )}
               {deadline.hint && (
                 <span className="meta" role="status">
                   {deadline.hint}
@@ -399,21 +452,33 @@ export function Editor({
               )}
             </div>
           </div>
-          {!quick && (
-            <label>
-              {t("提醒时间", "Remind me")} · {editZone}
-              <input
-                type="datetime-local"
-                value={reminder}
-                onChange={(e) => editClock("reminder", e.target.value)}
-              />
-              {alarm.hint && (
-                <span className="meta" role="status">
-                  {alarm.hint}
-                </span>
-              )}
+          <div className="field">
+            <label htmlFor={quick ? "quick-reminder" : "detail-reminder"}>
+              {t("提醒时间", "Remind me")}
             </label>
-          )}
+            <input
+              id={quick ? "quick-reminder" : "detail-reminder"}
+              type="datetime-local"
+              aria-describedby={
+                alarm.hint
+                  ? quick
+                    ? "quick-reminder-hint"
+                    : "detail-reminder-hint"
+                  : undefined
+              }
+              value={reminder}
+              onChange={(e) => editClock("reminder", e.target.value)}
+            />
+            {alarm.hint && (
+              <span
+                className="meta"
+                role="status"
+                id={quick ? "quick-reminder-hint" : "detail-reminder-hint"}
+              >
+                {alarm.hint}
+              </span>
+            )}
+          </div>
           <div className="line editor-meta">
             <label className="check">
               <input
@@ -439,20 +504,34 @@ export function Editor({
             <button type="button" onClick={close}>
               {t("取消", "Cancel")}
             </button>
-            <button className="primary" type="submit" disabled={resolving}>
+            <button
+              className="primary"
+              type="submit"
+              disabled={resolving || !!pendingExtra}
+            >
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
             </button>
           </div>
         </fieldset>
       )}
-      {original && !quick && (
+    </form>
+  );
+  if (quick) return taskForm;
+  // The independent controls in TaskExtras must not affect form validity.
+  return (
+    <div className="editor">
+      {taskForm}
+      {original && (
         <TaskExtras
+          hasDraft={hasUnsavedChanges}
+          busy={busy || !!pendingExtra}
+          setPending={setPendingExtra}
           task={task ?? original}
           editorVersion={expectedVersion ?? original.version}
           refresh={refresh}
           close={close}
         />
       )}
-    </form>
+    </div>
   );
 }

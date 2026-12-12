@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,10 +21,21 @@ import {
   useDate,
   useLanguage,
   useText,
+  type Category,
   type Query,
   type WorkspaceMeta,
   type Task,
 } from "./model";
+
+function useFilterChoices(categories: Category[], selected?: string[]) {
+  return useMemo(() => {
+    const items = available(categories);
+    if (!selected?.length) return { items, active: [], missing: false };
+    const ids = new Set(items.map((item) => item.id));
+    const active = selected.filter((id) => ids.has(id));
+    return { items, active, missing: active.length !== selected.length };
+  }, [categories, selected]);
+}
 
 export function Filters({
   data,
@@ -43,6 +54,13 @@ export function Filters({
     [expanded, setExpanded] = useState(false);
   const update = (patch: Query) => set({ ...filters, ...patch });
   const tags = filters.tag_ids || [];
+  // A specific list overrides the global list filter. Do not change the
+  // dormant selection when clearing unavailable tags on that page.
+  const lists = useFilterChoices(
+    data.lists,
+    list ? undefined : filters.list_ids,
+  );
+  const tagChoices = useFilterChoices(data.tags, filters.tag_ids);
   return (
     <div className="filters">
       <div className="filter-bar">
@@ -65,13 +83,39 @@ export function Filters({
           {t("筛选", "Filters")}
         </button>
       </div>
+      {(lists.missing || tagChoices.missing) && (
+        <div className="inline wrap" role="status">
+          <span className="meta">
+            {lists.missing && tagChoices.missing
+              ? t(
+                  "筛选中的部分清单和标签已失效。",
+                  "Some filtered lists and tags are unavailable.",
+                )
+              : lists.missing
+                ? t("筛选中的清单已失效。", "A filtered list is unavailable.")
+                : t("筛选中的标签已失效。", "A filtered tag is unavailable.")}
+          </span>
+          <button
+            type="button"
+            className="link"
+            onClick={() =>
+              update({
+                ...(lists.missing ? { list_ids: lists.active } : {}),
+                ...(tagChoices.missing ? { tag_ids: tagChoices.active } : {}),
+              })
+            }
+          >
+            {t("移除失效条件", "Remove unavailable filters")}
+          </button>
+        </div>
+      )}
       {expanded && (
         <div className="filter-options">
           {!list && (
             <Picker
               label={t("清单筛选", "Filter lists")}
               empty={t("全部清单", "All lists")}
-              items={available(data.lists)}
+              items={lists.items}
               selected={filters.list_ids || []}
               change={(ids) => update({ list_ids: ids })}
               multiple
@@ -82,7 +126,7 @@ export function Filters({
             <Picker
               label={t("标签筛选", "Filter tags")}
               empty={t("不限标签", "Any tag")}
-              items={available(data.tags)}
+              items={tagChoices.items}
               selected={tags}
               change={(ids) => update({ tag_ids: ids })}
               multiple
@@ -169,7 +213,7 @@ export function Filters({
 type Props = {
   rows: Task[];
   data: WorkspaceMeta;
-  view: string;
+  query: Query;
   list?: string;
   sort: string;
   setSort: (s: string) => void;
@@ -183,7 +227,7 @@ type Props = {
 export function TaskList({
   rows,
   data,
-  view,
+  query,
   list,
   sort,
   setSort,
@@ -237,6 +281,12 @@ export function TaskList({
     });
   };
   const shared = data.views.find((v) => v.id === list);
+  const inTrash = query.view === "trash";
+  const rowContext = (task: Task) => ({
+    id: task.id,
+    expected_version: task.version,
+    expected_query: query,
+  });
   return (
     <section className="task-section">
       <div className="list-tools">
@@ -333,17 +383,12 @@ export function TaskList({
                   onChange={(e) => select(task, e.target.checked)}
                 />
               )}
-              {view === "trash" ? (
+              {inTrash ? (
                 <button
                   className="icon"
                   title={t("恢复", "Restore")}
                   aria-label={t("恢复任务", "Restore task")}
-                  onClick={() =>
-                    void write("restore_task", {
-                      id: task.id,
-                      expected_version: task.version,
-                    })
-                  }
+                  onClick={() => void write("restore_task", rowContext(task))}
                 >
                   <RotateCcw size={18} />
                 </button>
@@ -357,9 +402,8 @@ export function TaskList({
                   }
                   onClick={() =>
                     void write("set_task_completed", {
-                      id: task.id,
+                      ...rowContext(task),
                       completed: !done,
-                      expected_version: task.version,
                     })
                   }
                 >
@@ -370,7 +414,7 @@ export function TaskList({
               )}
               <button
                 className="task-content"
-                disabled={view === "trash"}
+                disabled={inTrash}
                 onClick={() => open(task)}
               >
                 <strong>{task.title}</strong>
@@ -390,6 +434,7 @@ export function TaskList({
                   {due && (
                     <span>
                       {t("截止", "Due")} {format(due)}
+                      {task.due_minute && " " + task.due_minute}
                     </span>
                   )}
                   {ids.map((id) =>
@@ -407,7 +452,7 @@ export function TaskList({
                   )}
                 </span>
               </button>
-              {view !== "trash" && (
+              {!inTrash && (
                 <button
                   className={
                     "icon star " +
@@ -419,8 +464,7 @@ export function TaskList({
                   aria-pressed={task.priority === "important"}
                   onClick={() =>
                     void write("update_task", {
-                      id: task.id,
-                      expected_version: task.version,
+                      ...rowContext(task),
                       priority:
                         task.priority === "important" ? "normal" : "important",
                     })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Link2, Monitor } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { call, errorMessage, useText } from "./model";
+import { call, errorMessage, useText, useClock, useLanguage } from "./model";
 
 type Device = {
   id: string;
@@ -26,6 +26,8 @@ type Status = {
 };
 export function Devices({ refresh }: { refresh: () => void }) {
   const t = useText();
+  const { zone } = useClock();
+  const lang = useLanguage();
   const [status, setStatus] = useState<Status | null>(null),
     [invite, setInvite] = useState(""),
     [until, setUntil] = useState(0);
@@ -155,7 +157,9 @@ export function Devices({ refresh }: { refresh: () => void }) {
             />
             <p>
               {t("有效至", "Expires at")}{" "}
-              {new Date(until * 1000).toLocaleTimeString()}
+              {new Date(until * 1000).toLocaleTimeString(lang, {
+                timeZone: zone,
+              })}
             </p>
             <textarea
               readOnly
@@ -268,7 +272,9 @@ export function Devices({ refresh }: { refresh: () => void }) {
                 (d.last_sync
                   ? t("最近同步", "Last synced") +
                     " · " +
-                    new Date(d.last_sync * 1000).toLocaleString()
+                    new Date(d.last_sync * 1000).toLocaleString(lang, {
+                      timeZone: zone,
+                    })
                   : t("等待对端", "Waiting for peer"))}
             </span>
             <div className="inline wrap">

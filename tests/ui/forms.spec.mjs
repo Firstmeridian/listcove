@@ -788,6 +788,66 @@ test("系统保存对话框期间工作区变更须重新预览", async ({ app }
   expect(JSON.parse(await readFile(files.save, "utf8")).tasks).toHaveLength(2);
 });
 
+test("AI 授权清单删除后，空范围仍受限，保存时仅保留有效选择", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const { id } = await call("ai_create", { name: "受限访问" });
+  const list = await call("create_list", { name: "旧清单" });
+  await call("ai_grant", { id, tools: ["update_task"], list_ids: [list.id] });
+  await page.reload();
+  await jump(page, "ai");
+  const client = page.locator("details.client");
+  await client.locator("summary").click();
+  const picker = client.getByRole("button", { name: "可访问清单" });
+  await expect(picker).toContainText("旧清单");
+  await call("delete_list", { id: list.id });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(client.getByRole("status")).toContainText("已删除");
+  await expect(picker).toContainText("未选择清单");
+  await expect(client.getByLabel("允许访问所有清单")).not.toBeChecked();
+  const save = client.getByRole("button", { name: "保存授权" });
+  const grants = async () => (await call("ai_state")).clients[0].list_ids;
+  await save.click();
+  await expect.poll(grants).toEqual([]);
+  await expect(client).not.toHaveAttribute("open");
+  await client.locator("summary").click();
+  await picker.click();
+  await client.getByRole("checkbox", { name: "收集箱" }).check();
+  await page.keyboard.press("Escape");
+  await save.click();
+  await expect.poll(grants).toEqual(["inbox"]);
+});
+
+test("旧授权草稿不能恢复另一窗口已收窄的访问范围", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("ai_create", { name: "待审核" });
+  await jump(page, "ai");
+  const client = page.locator("details.client");
+  await client.locator("summary").click();
+  await client.getByLabel("update_task").check();
+  await call("ai_grant", { id, tools: [], list_ids: ["inbox"] });
+  const save = client.getByRole("button", { name: "保存授权" });
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("授权已变更");
+  const grant = async () => (await call("ai_state")).clients[0];
+  await expect(grant()).resolves.toMatchObject({
+    tools: [],
+    list_ids: ["inbox"],
+  });
+  await page.getByRole("button", { name: "刷新状态" }).click();
+  await expect(client).not.toHaveAttribute("open");
+  await client.locator("summary").click();
+  await expect(client.getByLabel("允许访问所有清单")).not.toBeChecked();
+  await expect(client.getByLabel("create_list")).toBeDisabled();
+  await client.getByLabel("update_task").check();
+  await save.click();
+  await expect.poll(grant).toMatchObject({
+    tools: ["update_task"],
+    list_ids: ["inbox"],
+  });
+});
+
 test("授权配置、撤销和当前完成数与历史动作", async ({ app }) => {
   const { page, call } = app;
   await jump(page, "ai");

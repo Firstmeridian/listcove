@@ -10,7 +10,7 @@ import {
 
 type Resolved = { intent: TimeIntent; clock: CivilTime };
 
-// WebView and chrono-tz can ship different time-zone data. Only compare
+// The WebView and Rust core can ship different time-zone data. Only compare
 // them for a local hint. Selection, filtering and saving all use Rust.
 function systemMinute(instant: string, zone: string) {
   const date = displayInstant(instant);

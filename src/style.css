@@ -555,6 +555,18 @@ main {
   flex-wrap: wrap;
   gap: 0.25rem;
 }
+.due-heading label {
+  display: block;
+  min-width: 0;
+}
+.eyeline,
+.due-heading label {
+  overflow-wrap: anywhere;
+}
+.zone-setting .popover {
+  width: 100%;
+  max-width: 100%;
+}
 .due-heading select {
   width: auto;
   padding: 0.13rem 0.4rem;
@@ -949,7 +961,8 @@ details[open] > summary::after {
 .extras .danger {
   margin-top: 0.55rem;
 }
-.pref-grid {
+.pref-grid,
+.zone-setting {
   max-width: 43rem;
 }
 .metric span {

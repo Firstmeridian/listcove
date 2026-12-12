@@ -7,6 +7,170 @@ const focus = (page) =>
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const combo = (root, name) => root.getByRole("combobox", { name, exact: true });
 
+test("失效条件在筛选收起时仍有提示，只按明确选择移除并保留有效条件", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const oldList = await call("create_list", { name: "旧清单" });
+  const liveList = await call("create_list", { name: "现有清单" });
+  const oldTag = await call("create_tag", { name: "旧标签" });
+  const liveTag = await call("create_tag", { name: "现有标签" });
+  await call("create_tasks", {
+    tasks: [
+      {
+        title: "保留这项",
+        list_id: liveList.id,
+        tag_ids: [oldTag.id, liveTag.id],
+      },
+      { title: "没有所选标签", list_id: liveList.id },
+      { title: "不在全局所选清单", tag_ids: [liveTag.id] },
+    ],
+  });
+  await page.reload();
+  await button(page, "筛选").click();
+  for (const [picker, options] of [
+    ["清单筛选", ["旧清单", "现有清单"]],
+    ["标签筛选", ["旧标签", "现有标签"]],
+  ]) {
+    await button(page, picker).click();
+    for (const name of options)
+      await page.getByRole("checkbox", { name, exact: true }).check();
+    if (picker === "标签筛选")
+      await page.getByRole("radio", { name: "全部满足" }).check();
+    await button(page, picker).click();
+  }
+  const rows = page.locator(".task-content");
+  await expect(rows).toHaveCount(1);
+  await call("delete_list", { id: oldList.id });
+  await call("delete_tag", { id: oldTag.id });
+  await app.restart();
+  const remove = button(page, "移除失效条件");
+  await expect(remove).toBeVisible();
+  await expect(page.locator(".empty-tasks")).toBeVisible();
+  await button(page, "筛选").click();
+  for (const picker of ["清单筛选", "标签筛选"])
+    await expect(button(page, picker)).toContainText("1 项已失效");
+  await jump(page, "list/" + liveList.id);
+  await expect(button(page, "清单筛选")).toHaveCount(0);
+  await expect(page.locator(".filters")).toContainText("标签已失效");
+  await remove.click();
+  await expect(rows).toHaveText([/保留这项/]);
+  await jump(page, "all");
+  await expect(button(page, "清单筛选")).toContainText("1 项已失效");
+  await remove.click();
+  await expect(button(page, "清单筛选")).toHaveText("现有清单");
+  await expect(button(page, "标签筛选")).toHaveText("现有标签");
+  await expect(remove).toHaveCount(0);
+  await app.restart();
+  await expect(rows).toHaveText([/保留这项/]);
+});
+
+test("解决重复规则冲突后可在原详情保存备注", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "两端规则" } });
+  const rule = {
+    id,
+    start: "2026-12-12",
+    interval: 1,
+    timezone: "Asia/Hong_Kong",
+  };
+  await call("test_prepare_peer", [
+    { op: "set_recurrence", input: { ...rule, frequency: "weekly" } },
+  ]);
+  await call("set_recurrence", { ...rule, frequency: "daily" });
+  await call("test_merge_peer");
+  await app.restart();
+  expect((await call("get_task", { id })).conflicts.recurrence).toHaveLength(2);
+  await page.locator(".task-content").click();
+  const dialog = page.getByRole("dialog");
+  const notes = dialog.getByLabel("备注");
+  await notes.fill("规则待确认");
+  await dialog.getByText("重复任务", { exact: true }).click();
+  await combo(dialog, "频率").selectOption("monthly");
+  const pending = app.holdNextReply("set_recurrence");
+  try {
+    await button(dialog, "保存重复规则").click();
+    await pending.received;
+    await notes.fill("规则已核对");
+    await expect(button(dialog, "保存")).toBeDisabled();
+    await notes.press("Control+Enter");
+    expect((await call("get_task", { id })).notes).toBe("");
+  } finally {
+    pending.release();
+  }
+  await expect(dialog.getByText(/规则有并发版本/)).toHaveCount(0);
+  await button(dialog, "保存").click();
+  await expect(dialog).toHaveCount(0);
+  await app.restart();
+  const saved = await call("get_task", { id });
+  expect(saved.recurrence.frequency).toBe("monthly");
+  expect(saved.conflicts.recurrence).toBeUndefined();
+  expect(saved.notes).toBe("规则已核对");
+});
+
+for (const [kind, action] of [
+  ["list", "完成"],
+  ["tag", "标记重要"],
+  ["tag", "恢复任务"],
+]) {
+  test(`删除分类后，旧范围中的「${action}」不能只按任务版本写入`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    const category = await call("create_" + kind, { name: "临时分类" });
+    const task = await call("save_task", {
+      task: {
+        title: "旧行",
+        ...(kind === "list"
+          ? { list_id: category.id }
+          : { tag_ids: [category.id] }),
+      },
+    });
+    const trash = action === "恢复任务";
+    const before = trash ? await call("delete_task", { id: task.id }) : task;
+    await page.reload();
+    if (kind === "list") await jump(page, "list/" + category.id);
+    else {
+      if (trash) await jump(page, "trash");
+      await button(page, "筛选").click();
+      await button(page, "标签筛选").click();
+      await page.getByRole("checkbox", { name: "临时分类" }).check();
+      await button(page, "筛选").click();
+    }
+    const target = button(page, trash ? action : action + " 旧行");
+    await expect(target).toBeVisible();
+    await call("delete_" + kind, { id: category.id });
+    const latest = await call("get_task", { id: task.id });
+    expect(latest.version).toBe(before.version);
+    await target.click();
+    await expect(page.getByRole("alert")).toContainText("内容已更新");
+    await app.restart();
+    expect(await call("get_task", { id: task.id })).toEqual(latest);
+  });
+}
+
+test("折叠的无效重复间隔不能阻止独立保存备注", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "测试" } });
+  await page.reload();
+  await page.locator(".task-content").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("备注").fill("保留备注");
+  const section = dialog.getByText("重复任务", { exact: true });
+  await section.click();
+  const interval = dialog.getByLabel("间隔");
+  await interval.fill("366");
+  await expect(button(dialog, "保存重复规则")).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toContainText("1 到 365");
+  await section.click();
+  await button(dialog, "保存").click();
+  await expect(dialog).toHaveCount(0);
+  await app.restart();
+  const task = await call("get_task", { id });
+  expect(task.notes).toBe("保留备注");
+  expect(task.recurrence).toBeFalsy();
+});
+
 test("回收站只能恢复已看到的那一次删除", async ({ app }) => {
   const { page, call } = app;
   const { id } = await call("save_task", { task: { title: "原稿" } });
@@ -47,6 +211,51 @@ async function prepareAction(dialog, action) {
   await combo(dialog, "字段").selectOption("title");
   await expect(dialog.locator("pre")).toHaveText("最初标题");
   return button(dialog, "恢复此字段");
+}
+
+for (const action of ["删除", "恢复标题"]) {
+  test(`${action}前提示放弃草稿，确认等待中不能再编辑`, async ({ app }) => {
+    const { page, call } = app;
+    const { id } = await call("save_task", { task: { title: "最初标题" } });
+    await call("update_task", { id, title: "后来标题" });
+    await page.reload();
+    const dialog = page.getByRole("dialog");
+    await page.locator(".task-content").click();
+    const original = await prepareAction(dialog, action);
+    const notes = dialog.getByRole("textbox", { name: "备注", exact: true });
+    await notes.fill("重要草稿");
+    await expect(original).toHaveCount(0);
+    await expect(dialog).toContainText("放弃草稿");
+    // Keep the first draft via a regular save, then explicitly discard a second one.
+    await button(dialog, "保存").click();
+    await expect(dialog).toHaveCount(0);
+    await page.locator(".task-content").click();
+    await expect(notes).toHaveValue("重要草稿");
+    await notes.fill("明确放弃");
+    await prepareAction(dialog, action);
+    const deleting = action === "删除";
+    const pending = app.holdNextReply(
+      deleting ? "delete_task" : "restore_field",
+    );
+    try {
+      await button(
+        dialog,
+        deleting ? "放弃草稿并移至回收站" : "放弃草稿并恢复此字段",
+      ).click();
+      await pending.received;
+      await expect(notes).toBeDisabled();
+      await expect(dialog.locator("#detail-title")).toBeDisabled();
+    } finally {
+      pending.release();
+    }
+    await expect(dialog).toHaveCount(0);
+    await app.restart();
+    expect(await call("get_task", { id })).toMatchObject({
+      title: deleting ? "后来标题" : "最初标题",
+      deleted: deleting,
+      notes: "重要草稿",
+    });
+  });
 }
 
 for (const action of ["删除", "恢复标题"]) {
@@ -337,4 +546,23 @@ test("旧版保留的倒置日历范围在数据页重启后仍视为空交集",
   await expect(
     page.getByText("当前筛选没有匹配的任务", { exact: true }),
   ).toBeVisible();
+});
+
+test("标签筛选失效后不能用旧条件预览导出", async ({ app }) => {
+  const { page, call } = app;
+  const tag = await call("create_tag", { name: "计划中的标签" });
+  await page.reload();
+  await button(page, "筛选").click();
+  await button(page, "标签筛选").click();
+  await page.getByRole("checkbox", { name: "计划中的标签" }).check();
+  await button(page, "标签筛选").click();
+  await jump(page, "data");
+  await combo(page, "范围").selectOption("filter");
+  await expect(button(page, "预览范围")).toBeEnabled();
+  await call("delete_tag", { id: tag.id });
+  await focus(page);
+  await expect(button(page, "预览范围")).toBeDisabled();
+  await expect(page.getByText(/筛选中的标签已不可用/)).toBeVisible();
+  await combo(page, "范围").selectOption("all");
+  await expect(button(page, "预览范围")).toBeEnabled();
 });

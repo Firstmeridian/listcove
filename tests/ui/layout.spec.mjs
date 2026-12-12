@@ -19,6 +19,10 @@ test.beforeEach(async ({ page }) => {
       unregisterCallback: () => {},
       invoke: async (cmd, args) => {
         if (cmd === "plugin:event|listen") return 1;
+        if (cmd === "dispatch" && args.op === "desktop_clock")
+          return { day: "2026-12-13", offset: "+08:00" };
+        if (cmd === "dispatch" && args.op === "list_timezones")
+          return ["UTC", "Asia/Hong_Kong"];
         if (cmd === "dispatch" && args.op === "workspace_meta") return empty;
         if (cmd === "dispatch" && args.op === "search_tasks") {
           window.queryReads.push(args.input);

@@ -23,6 +23,7 @@ test.describe("System time zone changes", () => {
     app,
   }) => {
     const { page, call } = app;
+    await page.clock.setFixedTime(new Date("2026-12-10T20:30:00Z"));
     const session = await page.context().newCDPSession(page);
     const switchZone = async (timezoneId) => {
       await session.send("Emulation.setTimezoneOverride", { timezoneId });
@@ -55,7 +56,7 @@ test.describe("System time zone changes", () => {
     held.release();
     await switchZone("Asia/Hong_Kong");
     await expect(dialog(page)).toContainText("系统时区已改变");
-    await expect(alarm.locator("..")).toContainText("America/New_York");
+    await expect(dialog(page)).toContainText("仍按 America/New_York 保存");
     await save(page);
     await expect(dialog(page)).toHaveCount(0);
     await app.restart();
@@ -73,9 +74,11 @@ test.describe("System time zone changes", () => {
       .getByRole("button", { name: "取消", exact: true })
       .click();
     await row(page, blank.title).click();
-    await expect(alarm.locator("..")).toContainText("Asia/Hong_Kong");
+    await expect(page.locator(".eyeline")).toHaveText("2026年12月11日");
+    await expect(alarm).toHaveAccessibleName("提醒时间");
     await switchZone("America/New_York");
-    await expect(alarm.locator("..")).toContainText("America/New_York");
+    await expect(page.locator(".eyeline")).toHaveText("2026年12月10日");
+    await expect(dialog(page)).not.toContainText("时区已改变");
     await alarm.fill("2026-12-10T15:30");
     await switchZone("Asia/Hong_Kong");
     await expect(dialog(page)).toContainText("系统时区已改变");
@@ -193,7 +196,9 @@ test.describe("Pacific/Kiritimati", () => {
     await expect(page.locator(".calendar-task")).toHaveCount(0);
     await page.getByRole("button", { name: "下个月" }).click();
     await expect(page.locator("#day-2027-01-01 small")).toHaveText("1");
-    await expect(page.locator(".calendar-task")).toHaveText(task.title);
+    await expect(page.locator(".calendar-task")).toHaveText(
+      task.title + " · 00:30",
+    );
     await page.locator(".calendar-task").click();
     await expect(dialog(page).locator("#detail-due")).toHaveValue(
       "2027-01-01T00:30",
@@ -215,5 +220,173 @@ test.describe("Pacific/Kiritimati", () => {
         timezone: "Pacific/Kiritimati",
       },
     });
+  });
+});
+
+async function setZone(page, zone) {
+  await jump(page, "settings");
+  const picker = page.getByRole("button", { name: "显示时区" });
+  await picker.click();
+  const search = page.getByRole("textbox", { name: "搜索选项" });
+  await search.fill(zone);
+  await page.getByRole("radio", { name: zone, exact: true }).click();
+  await expect(picker).toHaveText(zone);
+}
+
+test("切换本机时区后今天、日历、统计和编辑器一致，重启不改原始时刻", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  await page.clock.setFixedTime(new Date("2026-11-30T23:30:00Z"));
+  const stamp = { at: "2026-11-30T23:30:31Z", timezone: "UTC" };
+  const {
+    tasks: [task],
+  } = await call("create_tasks", {
+    tasks: [
+      { title: "时区边界", due: stamp, reminder: stamp },
+      { title: "明日", planned_date: "2026-12-01" },
+    ],
+  });
+  await page.reload();
+  await jump(page, "today");
+  await expect(row(page, "明日")).toBeVisible();
+  await setZone(page, "Africa/Casablanca");
+  await expect(page.locator(".eyeline")).toContainText("2026年11月30日");
+  await jump(page, "stats");
+  await page.getByLabel("统计范围").selectOption("true");
+  await expect(page.locator(".metrics strong").first()).toHaveText("1");
+  await expect(page.locator(".page-stack")).toContainText("Africa/Casablanca");
+  await jump(page, "today");
+  await expect(row(page, "时区边界")).toContainText("11月30日 23:30");
+  await expect(row(page, "明日")).toHaveCount(0);
+  await calendar(page, "2026-11-30");
+  await expect(page.locator(".calendar-task")).toHaveText("时区边界 · 23:30");
+  await page.locator(".calendar-task").click();
+  const d = dialog(page);
+  await expect(d.getByLabel("提醒时间", { exact: true })).toHaveValue(
+    "2026-11-30T23:30",
+  );
+  await d.getByLabel("备注").fill("仅编辑备注");
+  await save(page);
+  await expect(d).toHaveCount(0);
+  await app.restart();
+  await expect(page.locator(".calendar-task")).toHaveText("时区边界 · 23:30");
+  expect(await call("get_task", { id: task.id })).toMatchObject({
+    notes: "仅编辑备注",
+    due: stamp,
+    reminder: stamp,
+  });
+  await jump(page, "settings");
+  await page.getByRole("button", { name: "显示时区" }).click();
+  await page.getByRole("radio", { name: /跟随系统/ }).click();
+  await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+  await jump(page, "today");
+  await expect(row(page, "明日")).toBeVisible();
+});
+
+test("快速新增和日历均可指定具体截止与提醒，切换设置保留已有时刻草稿", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const q = page.locator(".composer");
+  await setZone(page, "America/New_York");
+  await jump(page, "all");
+  await q.locator("#quick-title").fill("快速时刻");
+  await q.getByLabel("截止类型").selectOption("time");
+  await q.locator("#quick-due").fill("2026-12-10T15:00");
+  await q.getByLabel("提醒时间", { exact: true }).fill("2026-12-10T14:30");
+  await setZone(page, "UTC");
+  await expect(page.locator(".eyeline")).toContainText("UTC");
+  await jump(page, "all");
+  await q.locator("#quick-title").click();
+  await expect(q.getByLabel("提醒时间", { exact: true })).toHaveValue(
+    "2026-12-10T14:30",
+  );
+  await expect(q).toContainText("显示时区已改变");
+  await expect(q).toContainText("仍按 America/New_York 保存");
+  await q.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(row(page, "快速时刻")).toContainText("20:00");
+  const task = (await call("snapshot")).tasks[0];
+  expect(task).toMatchObject({
+    due: { at: "2026-12-10T20:00:00.000Z", timezone: "America/New_York" },
+    reminder: { at: "2026-12-10T19:30:00.000Z", timezone: "America/New_York" },
+  });
+  await calendar(page, "2026-12-10");
+  await page.getByRole("button", { name: "添加任务", exact: true }).click();
+  const d = dialog(page);
+  await d.locator("#detail-title").fill("日历时刻");
+  await expect(d.locator("#detail-due")).toHaveValue("2026-12-10");
+  await d.getByLabel("截止类型").selectOption("time");
+  await save(page);
+  await expect(d.getByRole("alert")).toContainText("截止时刻");
+  await d.locator("#detail-due").fill("2026-12-10T16:00");
+  await d.getByLabel("提醒时间", { exact: true }).fill("2026-12-10T15:30");
+  await save(page);
+  await expect(d).toHaveCount(0);
+  await app.restart();
+  await expect(page.locator(".calendar-task")).toHaveCount(2);
+  expect(
+    (await call("snapshot")).tasks.find((t) => t.title === "日历时刻"),
+  ).toMatchObject({
+    due: { at: "2026-12-10T16:00:00.000Z", timezone: "UTC" },
+    reminder: { at: "2026-12-10T15:30:00.000Z", timezone: "UTC" },
+  });
+});
+
+test("截止类型来回切换保留改过的日期与时分，清空不恢复旧值", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const task = await call("save_task", {
+    task: {
+      title: "改期",
+      due: { at: "2026-11-30T05:30:00Z", timezone: "UTC" },
+    },
+  });
+  await page.reload();
+  await row(page, task.title).click();
+  const d = dialog(page),
+    type = d.getByLabel("截止类型"),
+    due = d.locator("#detail-due");
+  await type.selectOption("date");
+  await expect(due).toHaveValue("2026-11-30");
+  await due.fill("2026-12-01");
+  await type.selectOption("time");
+  await expect(due).toHaveValue("2026-12-01T13:30");
+  await save(page);
+  await expect(d).toHaveCount(0);
+  expect((await call("get_task", { id: task.id })).due.at).toBe(
+    "2026-12-01T05:30:00.000Z",
+  );
+  await row(page, task.title).click();
+  await due.fill("");
+  await type.selectOption("date");
+  await expect(due).toHaveValue("");
+  await type.selectOption("time");
+  await expect(due).toHaveValue("");
+});
+
+test("快速新增切回日期并清空后，隐藏的时分不再锁定旧清单", async ({ app }) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "新清单" });
+  await page.reload();
+  const title = page.locator("#quick-title");
+  await title.focus();
+  const mode = page.locator(".composer").getByLabel("截止类型");
+  await mode.selectOption("time");
+  const due = page.locator("#quick-due");
+  await due.fill("2026-11-30T23:00");
+  await mode.selectOption("date");
+  await due.fill("");
+  await jump(page, "list/" + list.id);
+  await title.fill("新计划");
+  await expect(
+    page.locator(".composer").getByRole("button", { name: "所属清单" }),
+  ).toHaveText("新清单");
+  await title.press("Enter");
+  await expect(row(page, "新计划")).toHaveCount(1);
+  expect((await call("snapshot")).tasks[0]).toMatchObject({
+    list_id: list.id,
+    due: null,
   });
 });

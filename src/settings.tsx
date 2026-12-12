@@ -1,6 +1,81 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, RefreshCw, Settings2 } from "lucide-react";
-import { call, errorMessage, timezone, useText, type Prefs } from "./model";
+import { call, errorMessage, useClock, useText, type Prefs } from "./model";
+import { Picker } from "./controls";
+
+function TimeZoneSetting({
+  prefs,
+  change,
+}: {
+  prefs: Prefs;
+  change: (p: Prefs) => void;
+}) {
+  const { system, zone, unsupported } = useClock();
+  const t = useText();
+  const [zones, setZones] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void call<string[]>("list_timezones")
+      .then((names) => {
+        if (!active) return;
+        // Only offer display zones supported by both the WebView and the core.
+        const browser =
+          typeof Intl.supportedValuesOf === "function"
+            ? new Set(Intl.supportedValuesOf("timeZone"))
+            : undefined;
+        setZones(
+          names
+            .filter((name) => {
+              if (name === "UTC" || browser?.has(name)) return true;
+              // supportedValuesOf omits aliases such as Asia/Kathmandu on some WebViews.
+              try {
+                new Intl.DateTimeFormat("en", { timeZone: name });
+                return true;
+              } catch {
+                return false;
+              }
+            })
+            .sort(),
+        );
+      })
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const follow = t(`跟随系统 (${system})`, `Follow system (${system})`);
+  return (
+    <div className="field zone-setting">
+      <span>{t("显示时区", "Display time zone")}</span>
+      <Picker
+        label={t("显示时区", "Display time zone")}
+        selected={[prefs.timezone || "system"]}
+        empty={unsupported || prefs.timezone || follow}
+        items={[
+          { id: "system", name: follow, deleted: false },
+          ...zones.map((id) => ({ id, name: id, deleted: false })),
+        ]}
+        change={([id]) =>
+          change({ ...prefs, timezone: id === "system" ? undefined : id })
+        }
+      />
+      <p className="meta">
+        {t(
+          "用于本机的「今天」、日历和任务时间。切换时区不会改变已设提醒的触发时刻。",
+          "Applies to Today, the calendar and time entry on this device. Existing reminders keep their scheduled instant.",
+        )}
+      </p>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface ReminderState {
   enabled: boolean;
@@ -140,9 +215,7 @@ export function Settings({
             </select>
           </label>
         </div>
-        <p className="meta">
-          {t("系统时区", "System timezone")} · {timezone()}
-        </p>
+        <TimeZoneSetting prefs={prefs} change={change} />
       </section>
       <fieldset className="panel section-body" disabled={busy}>
         <div className="section-heading">

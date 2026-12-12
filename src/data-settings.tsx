@@ -9,8 +9,19 @@ import {
   useLanguage,
   useText,
   type Query,
+  type Category,
   type WorkspaceMeta,
 } from "./model";
+
+function hasUnavailable(items: Category[], selected?: string[]) {
+  if (!Array.isArray(selected) || !selected.length) return false;
+  const missing = new Set(selected);
+  for (const item of items) {
+    if (!item.deleted) missing.delete(item.id);
+    if (!missing.size) return false;
+  }
+  return true;
+}
 
 type Counts = {
   tasks: number;
@@ -70,17 +81,14 @@ export function DataSettings({
     list = lists.some((l) => l.id === chosenList) ? chosenList : "",
     group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
   const emptyFilter = scope === "filter" && query === null;
-  const filterLists = scope === "filter" ? query?.list_ids : undefined;
-  const unavailable = new Set(Array.isArray(filterLists) ? filterLists : []);
-  if (unavailable.size) {
-    for (const item of data.lists) {
-      if (!item.deleted) unavailable.delete(item.id);
-    }
-  }
+  const filter = scope === "filter" ? query : null;
+  const missingLists = hasUnavailable(data.lists, filter?.list_ids);
+  const missingTags = hasUnavailable(data.tags, filter?.tag_ids);
   const canPreview =
     !emptyFilter &&
     (scope !== "selected" || !!selected?.length) &&
-    !unavailable.size &&
+    !missingLists &&
+    !missingTags &&
     (scope !== "list" || !!list) &&
     (scope !== "group" || !!group);
   const options = {
@@ -213,11 +221,19 @@ export function DataSettings({
             {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
           </p>
         )}
-        {unavailable.size > 0 && (
+        {missingLists && (
           <p className="meta">
             {t(
               "筛选中的清单已不可用，请返回任务列表重新设置筛选。",
               "A filtered list is unavailable. Return to the task list to update your filters.",
+            )}
+          </p>
+        )}
+        {missingTags && (
+          <p className="meta">
+            {t(
+              "筛选中的标签已不可用，请返回任务列表重新设置筛选。",
+              "A filtered tag is unavailable. Return to the task list to update your filters.",
             )}
           </p>
         )}

@@ -11,7 +11,7 @@ import {
   available,
   call,
   errorMessage,
-  timezone,
+  useClock,
   useDate,
   useText,
   type Query,
@@ -19,6 +19,7 @@ import {
 } from "./model";
 
 const readTools = ["list_lists", "list_tags", "search_tasks", "get_task"];
+const workspaceTools = ["create_list", "create_tag"];
 type Client = {
   id: string;
   name: string;
@@ -40,14 +41,18 @@ type Access = {
 function Grant({
   client,
   tools,
-  data,
+  active,
   save,
   remove,
 }: {
   client: Client;
   tools: string[];
-  data: WorkspaceMeta;
-  save: (id: string, tools: string[], lists: string[] | null) => Promise<void>;
+  active: { lists: WorkspaceMeta["lists"]; ids: Set<string> };
+  save: (
+    client: Client,
+    tools: string[],
+    lists: string[] | null,
+  ) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }) {
   const t = useText(),
@@ -55,6 +60,10 @@ function Grant({
     [all, setAll] = useState(client.list_ids === null),
     [lists, setLists] = useState(client.list_ids || []);
   const [confirm, setConfirm] = useState(false);
+  const selected = lists.filter((id) => active.ids.has(id));
+  const grantedTools = all
+    ? chosen
+    : chosen.filter((tool) => !workspaceTools.includes(tool));
   return (
     <details className="client">
       <summary>
@@ -71,7 +80,8 @@ function Grant({
               <label key={id} className="check">
                 <input
                   type="checkbox"
-                  checked={chosen.includes(id)}
+                  checked={grantedTools.includes(id)}
+                  disabled={!all && workspaceTools.includes(id)}
                   onChange={(e) =>
                     setChosen(
                       e.target.checked
@@ -93,17 +103,36 @@ function Grant({
           {t("允许访问所有清单", "Access all lists")}
         </label>
         {!all && (
-          <Picker
-            label={t("可访问清单", "Accessible lists")}
-            items={available(data.lists)}
-            selected={lists}
-            change={setLists}
-            multiple
-          />
+          <>
+            <Picker
+              label={t("可访问清单", "Accessible lists")}
+              empty={t("未选择清单", "No lists selected")}
+              items={active.lists}
+              selected={selected}
+              change={setLists}
+              multiple
+            />
+            {selected.length !== lists.length && (
+              <p className="meta" role="status">
+                {t(
+                  "部分清单已删除，客户端已失去对它们的访问权限。保存时将移除这些选择。",
+                  "Access to deleted lists has ended. Saving removes them from this selection.",
+                )}
+              </p>
+            )}
+            <p className="meta">
+              {t(
+                "未选择清单时，客户端无法访问任务。创建清单和标签需要允许访问所有清单。",
+                "Without a selected list, the client cannot access tasks. Creating lists or tags requires access to all lists.",
+              )}
+            </p>
+          </>
         )}
         <div className="inline wrap">
           <button
-            onClick={() => void save(client.id, chosen, all ? null : lists)}
+            onClick={() =>
+              void save(client, grantedTools, all ? null : selected)
+            }
           >
             {t("保存授权", "Save permissions")}
           </button>
@@ -130,6 +159,10 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
     [name, setName] = useState("");
   const [config, setConfig] = useState(""),
     [busy, setBusy] = useState(false);
+  const active = useMemo(() => {
+    const lists = available(data.lists);
+    return { lists, ids: new Set(lists.map((list) => list.id)) };
+  }, [data.lists]);
   const load = async () => setState(await call<Access>("ai_state"));
   useEffect(() => {
     void load().catch((e) => setError(errorMessage(e)));
@@ -142,7 +175,15 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
       await fn();
       await load();
     } catch (e) {
-      setError(errorMessage(e));
+      const message = errorMessage(e);
+      setError(
+        message.includes("stale_permissions")
+          ? t(
+              "授权已变更，未保存本次修改。请刷新状态后重新核对。",
+              "Permissions changed. Refresh the status and review them before saving again.",
+            )
+          : message,
+      );
     } finally {
       setBusy(false);
     }
@@ -234,10 +275,15 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
             key={c.id + JSON.stringify(c)}
             client={c}
             tools={state.tools}
-            data={data}
-            save={(id, tools, list_ids) =>
+            active={active}
+            save={(prior, tools, list_ids) =>
               run(async () => {
-                await call("ai_grant", { id, tools, list_ids });
+                await call("ai_grant", {
+                  id: prior.id,
+                  tools,
+                  list_ids,
+                  expected: { tools: prior.tools, list_ids: prior.list_ids },
+                });
               })
             }
             remove={(id) =>
@@ -302,7 +348,8 @@ export function Statistics({
     () => new Map(data.tags.map((tag) => [tag.id, tag.name])),
     [data.tags],
   );
-  const query = filtered ? scope : { timezone: timezone() };
+  const { zone } = useClock();
+  const query = filtered ? scope : { timezone: zone };
   const key = JSON.stringify([query, revision]);
   const s = result?.key === key ? result.value : null;
   useEffect(() => {
@@ -333,7 +380,7 @@ export function Statistics({
             {t("当前任务筛选", "Current task filter")}
           </option>
         </select>
-        <span className="meta">{s?.timezone || timezone()}</span>
+        <span className="meta">{s?.timezone || zone}</span>
       </div>
       {!query && (
         <p role="status">

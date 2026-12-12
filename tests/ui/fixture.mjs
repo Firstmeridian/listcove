@@ -33,7 +33,9 @@ function startHost(directory) {
   return {
     command: (op, input = {}) =>
       new Promise((resolve, reject) => {
-        if (processHost.exitCode !== null) {
+        // A refresh timer may fire after stop() ended stdin but before the
+        // process exits. Never enqueue that request on a closed transport.
+        if (processHost.exitCode !== null || !processHost.stdin.writable) {
           reject(Error("Rust form driver stopped"));
           return;
         }

@@ -42,6 +42,7 @@ export type Task = {
   due: Due | null;
   // Read-only query and detail projections from the core's time-zone rules.
   due_day?: string;
+  due_minute?: string;
   editor_times?: EditorTimes;
   reminder: TimeIntent | null;
   created_at: string;
@@ -71,11 +72,12 @@ export type View = {
   order?: string[];
   conflicts?: Record<string, unknown[]>;
 };
+export type StoredCategory = Category & { version: string };
 export type WorkspaceMeta = {
   revision: string;
-  groups: Category[];
-  lists: Category[];
-  tags: Category[];
+  groups: StoredCategory[];
+  lists: StoredCategory[];
+  tags: StoredCategory[];
   views: View[];
   workspace_id: string;
   writer_id: string;
@@ -103,14 +105,15 @@ export type Action = <T = unknown>(
 ) => Promise<T>;
 export const call: Action = (op, input = {}) =>
   invoke("dispatch", { op, input });
-export const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export function localDay(date = new Date()) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
+export const systemTimezone = () =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export const DesktopClock = createContext<{
+  zone: string;
+  day: string;
+  system: string;
+  unsupported?: string;
+}>({ zone: "UTC", day: "", system: "UTC" });
+export const useClock = () => useContext(DesktopClock);
 // Chrono keeps a leap second in the minute that contains :59. JS Date
 // cannot represent :60. Only project it for the minute-resolution UI.
 export function displayInstant(value: string) {
@@ -126,7 +129,7 @@ export function displayInstant(value: string) {
   );
   return Number.isNaN(date.getTime()) ? null : date;
 }
-export const available = (items: Category[]) =>
+export const available = <T extends Category>(items: T[]) =>
   items.filter((item) => !item.deleted);
 export function dueDay(task: Task) {
   if (!task.due) return null;
@@ -139,6 +142,7 @@ export type Prefs = {
   appearance: string;
   week: number;
   dates: string;
+  timezone?: string;
 };
 export const Preferences = createContext<Prefs>({
   lang: "zh-CN",
@@ -148,7 +152,7 @@ export const Preferences = createContext<Prefs>({
 });
 export function useDate() {
   const p = useContext(Preferences);
-  const zone = timezone();
+  const { zone } = useClock();
   return useMemo(() => {
     const iso = p.dates === "iso";
     const options: Intl.DateTimeFormatOptions = {

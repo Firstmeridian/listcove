@@ -12,8 +12,7 @@ import {
 import {
   call,
   errorMessage,
-  localDay,
-  timezone,
+  useClock,
   useDate,
   useText,
   type Task,
@@ -26,22 +25,28 @@ type EventRecord = {
   author: string;
   fields: Record<string, unknown>;
 };
+export type PendingExtra = "edit" | "close" | null;
 export function TaskExtras({
   task,
   editorVersion,
+  hasDraft,
+  busy,
+  setPending,
   refresh,
   close,
 }: {
   task: Task;
   editorVersion: string;
+  hasDraft: boolean;
+  busy: boolean;
+  setPending: (action: PendingExtra) => void;
   refresh: (savedExtension?: Task) => void;
   close: () => void;
 }) {
   const t = useText(),
     formatDate = useDate();
   const [step, setStep] = useState(""),
-    [err, setErr] = useState(""),
-    [busy, setBusy] = useState(false);
+    [err, setErr] = useState("");
   const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
     key.startsWith("step."),
   );
@@ -49,12 +54,13 @@ export function TaskExtras({
   const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
     null,
   );
-  const [through, setThrough] = useState(localDay);
+  const { zone, day } = useClock();
+  const [through, setThrough] = useState(day);
   const rule = draft?.rule ??
     task.recurrence ?? {
       frequency: "weekly",
-      start: task.planned_date || localDay(),
-      timezone: timezone(),
+      start: task.planned_date || day,
+      timezone: zone,
       interval: 1,
       until: null,
     };
@@ -63,6 +69,10 @@ export function TaskExtras({
   // is unchanged, then check the latest observed task version at commit.
   const basis = JSON.stringify([task.recurrence, task.conflicts?.recurrence]);
   const staleRule = !!draft && draft.basis !== basis;
+  const invalidInterval =
+    !Number.isInteger(rule.interval) ||
+    rule.interval < 1 ||
+    rule.interval > 365;
   function editRule(fields: Partial<Rule>) {
     const next = { ...rule, ...fields };
     setDraft(
@@ -141,9 +151,20 @@ export function TaskExtras({
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   }
   const selected = events.find((e) => e.id === eventId);
-  const run = async (fn: () => Promise<void>) => {
+  const discardWarning = (hasDraft || draft || step.trim()) && (
+    <p className="meta" role="status">
+      {t(
+        "此操作将关闭详情并放弃草稿。要保留修改，请先分别保存。",
+        "This closes the task and discards drafts. Save each change first to keep it.",
+      )}
+    </p>
+  );
+  const run = async (
+    fn: () => Promise<void>,
+    action: PendingExtra = "edit",
+  ) => {
     if (busy) return;
-    setBusy(true);
+    setPending(action);
     setErr("");
     setNotice("");
     try {
@@ -151,7 +172,7 @@ export function TaskExtras({
     } catch (error) {
       setErr(errorMessage(error));
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   const mutate = async (op: string, input: Record<string, unknown>) => {
@@ -472,11 +493,20 @@ export function TaskExtras({
                   type="number"
                   min={1}
                   max={365}
-                  value={rule.interval}
+                  aria-invalid={invalidInterval}
+                  value={rule.interval || ""}
                   onChange={(e) =>
                     editRule({ interval: Number(e.target.value) })
                   }
                 />
+                {invalidInterval && (
+                  <span className="meta" role="alert">
+                    {t(
+                      "请输入 1 到 365 的整数",
+                      "Enter a whole number from 1 to 365",
+                    )}
+                  </span>
+                )}
               </label>
               <label>
                 {t("结束日期（可选）", "End date (optional)")}
@@ -494,6 +524,12 @@ export function TaskExtras({
                 onChange={(e) => editRule({ timezone: e.target.value })}
               />
             </label>
+            <p className="meta">
+              {t(
+                "新规则默认使用本机显示时区。保存后，切换显示时区不会改动规则。",
+                "New rules start in the display time zone. Changing it later leaves saved rules unchanged.",
+              )}
+            </p>
             {task.conflicts?.recurrence && (
               <p role="status">
                 {t(
@@ -526,7 +562,7 @@ export function TaskExtras({
             )}
             <button
               type="button"
-              disabled={staleRule}
+              disabled={staleRule || invalidInterval}
               onClick={() => void run(() => applyRule("set_recurrence"))}
             >
               {t("保存重复规则", "Save recurrence rule")}
@@ -631,16 +667,23 @@ export function TaskExtras({
               {field && (
                 <>
                   <pre>{displayValue(field, selected.fields[field])}</pre>
+                  {discardWarning}
                   <button
                     type="button"
                     onClick={() =>
-                      void run(() =>
-                        confirmChange("restore_field", historyVersion),
+                      void run(
+                        () => confirmChange("restore_field", historyVersion),
+                        "close",
                       )
                     }
                   >
                     <RotateCcw size={15} />
-                    {t("恢复此字段", "Restore this field")}
+                    {discardWarning
+                      ? t(
+                          "放弃草稿并恢复此字段",
+                          "Discard drafts and restore this field",
+                        )
+                      : t("恢复此字段", "Restore this field")}
                   </button>
                 </>
               )}
@@ -654,6 +697,7 @@ export function TaskExtras({
           {err}
         </p>
       )}
+      {confirmation && discardWarning}
       {confirmation ? (
         <div className="actions">
           <button type="button" onClick={() => setConfirmation(null)}>
@@ -663,10 +707,15 @@ export function TaskExtras({
             type="button"
             className="danger"
             onClick={() =>
-              void run(() => confirmChange("delete_task", confirmation))
+              void run(
+                () => confirmChange("delete_task", confirmation),
+                "close",
+              )
             }
           >
-            {t("移至回收站", "Move to trash")}
+            {discardWarning
+              ? t("放弃草稿并移至回收站", "Discard drafts and move to trash")
+              : t("移至回收站", "Move to trash")}
           </button>
         </div>
       ) : (

@@ -181,3 +181,71 @@ test("导入预览说明实际状态、附件与冲突边界，拒绝重复标�
   expect(copy.attachments).toHaveLength(1);
   expect(copy.tag_ids).toHaveLength(1);
 });
+
+test("从导入记录逐项恢复初始规则、标签及完成状态，保留后改备注", async ({
+  app,
+}) => {
+  const { page, call, directory } = app;
+  const tag = await call("create_tag", { name: "原标签" });
+  const { id } = await call("save_task", {
+    task: { title: "已完成的系列", tag_ids: [tag.id] },
+  });
+  const rule = {
+    frequency: "weekly",
+    interval: 2,
+    start: "2026-12-10",
+    timezone: "Asia/Hong_Kong",
+    until: "2027-01-31",
+  };
+  await call("set_recurrence", { id, ...rule });
+  const completed = await call("set_task_completed", { id, completed: true });
+  const file = path.join(directory, "series.json");
+  await call("file_export", {
+    path: file,
+    expected_revision: (await call("workspace_meta")).revision,
+    scope: "all",
+    include_completed: true,
+    include_series: true,
+  });
+  await app.restart(true);
+  const copy = (
+    await call("file_import", {
+      path: file,
+      digest: (await call("file_preview", { path: file })).digest,
+      job_id: "ui-restore",
+    })
+  ).ids[0];
+  const projected = await call("get_task", { id: copy });
+  expect(projected.tag_ids).toHaveLength(1);
+  expect(projected.tag_ids).not.toContain(tag.id);
+  await call("update_task", {
+    id: copy,
+    notes: "保留此备注",
+    remove_tags: projected.tag_ids,
+  });
+  await call("set_task_completed", { id: copy, completed: false });
+  await call("set_recurrence", { id: copy, ...rule, frequency: "monthly" });
+  await app.restart();
+  for (const field of ["recurrence", "tag_ids", "decision"]) {
+    await page.locator(".tasks[aria-busy=false] .task-content").click();
+    const d = page.getByRole("dialog");
+    await d.getByText("历史与字段恢复", { exact: true }).click();
+    const history = picker(d, "变更记录");
+    const opt = history.locator('option[data-op="import_copy"]');
+    await expect(opt).toHaveCount(1);
+    await history.selectOption(await opt.getAttribute("value"));
+    await picker(d, "字段").selectOption(field);
+    await button(d, "恢复此字段").click();
+    await expect(d).toHaveCount(0);
+    await app.restart();
+    const row = await call("get_task", { id: copy });
+    expect(row.notes).toBe("保留此备注");
+    expect(row.recurrence).toEqual(rule);
+    expect(row.tag_ids).toEqual(
+      field === "recurrence" ? [] : projected.tag_ids,
+    );
+    expect(row.state).toBe(field === "decision" ? "completed" : "open");
+    if (field === "decision")
+      expect(row.completed_at).toBe(completed.completed_at);
+  }
+});

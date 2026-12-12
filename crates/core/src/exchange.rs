@@ -540,24 +540,21 @@ impl Workspace {
                 series.get(string(r, "id")?).cloned().unwrap_or_else(uid)
             };
             let tid = new_id.as_str();
-            commands::create_at(e, &raw, tid)?;
+            let mut initial = commands::create_at(e, &raw, tid)?;
             if let Some(parent) = parent {
                 field(e.doc, "task", tid, "series_id", &json!(parent))?;
                 field(e.doc, "task", tid, "original_date", &r["original_date"])?;
             }
             if !r["recurrence"].is_null() {
-                field(
-                    e.doc,
-                    "task",
-                    tid,
-                    "recurrence",
-                    &recurrence::validate(&r["recurrence"])?,
-                )?;
+                initial["recurrence"] = recurrence::validate(&r["recurrence"])?;
+                field(e.doc, "task", tid, "recurrence", &initial["recurrence"])?;
             }
             let mut source = select(r, SOURCE_FIELDS);
             flatten_source(&mut source);
             field(e.doc, "task", tid, "source", &source)?;
             if r["state"] == "completed" {
+                initial["state"] = r["state"].clone();
+                initial["completed_at"] = r["completed_at"].clone();
                 field(
                     e.doc,
                     "task",
@@ -576,7 +573,8 @@ impl Workspace {
                     field(e.doc, "task", tid, &format!("{prefix}.{}", uid()), &body)?;
                 }
             }
-            e.add_event(tid, "import_copy", json!({"source":source}))?;
+            initial["source"] = source;
+            e.add_initial_event(tid, "import_copy", initial)?;
             result.push(tid.to_owned());
         }
         for (kind, id) in tombstones {

@@ -323,6 +323,17 @@ impl<'a> Edit<'a> {
     }
 }
 
+pub(crate) fn validate_decision(row: &Value) -> Result<()> {
+    match string(row, "state")? {
+        "completed" => {
+            DateTime::parse_from_rfc3339(string(row, "completed_at")?)?;
+        }
+        "open" => ensure!(row["completed_at"].is_null(), "unexpected completion time"),
+        _ => bail!("invalid native state"),
+    }
+    Ok(())
+}
+
 // Validate the externally loaded projection before it can replace the local
 // query state. Deleted targets and competing field candidates are legal facts.
 pub(crate) fn validate_row(kind: &str, row: &Value) -> Result<()> {
@@ -374,13 +385,7 @@ pub(crate) fn validate_row(kind: &str, row: &Value) -> Result<()> {
             for key in ["created_at", "updated_at"] {
                 DateTime::parse_from_rfc3339(string(row, key)?)?;
             }
-            match string(row, "state")? {
-                "completed" => {
-                    DateTime::parse_from_rfc3339(string(row, "completed_at")?)?;
-                }
-                "open" => ensure!(row["completed_at"].is_null(), "unexpected completion time"),
-                _ => bail!("invalid native state"),
-            }
+            validate_decision(row)?;
             strings(&row["tag_ids"])?;
             for s in row["steps"].as_array().context("steps")? {
                 keys(s, &["id", "title", "completed"])?;

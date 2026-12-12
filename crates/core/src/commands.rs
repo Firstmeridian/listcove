@@ -11,7 +11,7 @@ const CONTENT: &[&str] = &[
     "due",
     "reminder",
 ];
-fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<()> {
+fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<Value> {
     let normalized = match k {
         "list_id" => {
             e.reference("list", v.as_str().context("list_id")?)?;
@@ -35,7 +35,8 @@ fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<()> {
         }
         _ => bail!("unknown_field: {k}"),
     };
-    field(e.doc, "task", task, k, &normalized)
+    field(e.doc, "task", task, k, &normalized)?;
+    Ok(normalized)
 }
 fn tags(e: &mut Edit, task: &str, v: &Value, add: bool) -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();
@@ -83,10 +84,12 @@ pub(crate) fn category(e: &mut Edit, kind: &str, v: &Value) -> Result<Value> {
 }
 pub(crate) fn create(e: &mut Edit, v: &Value) -> Result<Value> {
     let id = uid();
-    create_at(e, v, &id)?;
+    let record = create_at(e, v, &id)?;
+    e.add_initial_event(&id, "create_task", record)?;
     e.result("task", &id)
 }
-pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<()> {
+// The caller completes the event after applying any import-only fields.
+pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<Value> {
     keys(
         v,
         &[
@@ -105,19 +108,14 @@ pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<()> {
     field(e.doc, "task", id, "base", &record)?;
     for k in CONTENT {
         if let Some(val) = v.get(k) {
-            assign(e, id, k, val)?;
-            record[k] = val.clone();
+            record[k] = assign(e, id, k, val)?;
         }
     }
     if let Some(t) = v.get("tag_ids") {
         tags(e, id, t, true)?;
         record["tag_ids"] = t.clone();
     }
-    record["decision"] = json!({"state":"open","completed_at":null});
-    if record.get("tag_ids").is_none() {
-        record["tag_ids"] = json!([]);
-    }
-    e.add_event(id, "create_task", record)
+    Ok(record)
 }
 fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
     let mut changes = json!({});
@@ -137,8 +135,7 @@ fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
             }
             "id" | "expected_version" => {}
             _ => {
-                assign(e, task, k, val)?;
-                changes[k] = val.clone();
+                changes[k] = assign(e, task, k, val)?;
             }
         }
     }
@@ -311,8 +308,9 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         }
         "restore_field" => {
             keys(v, &["id", "field", "event_id", "expected_version"])?;
-            let event = read(e.doc, &format!("h|{tid}|{}", id(v, "event_id")?))?
+            let mut event = read(e.doc, &format!("h|{tid}|{}", id(v, "event_id")?))?
                 .context("event_not_found")?;
+            crate::history::complete(e.doc, tid, std::slice::from_mut(&mut event))?;
             let k = string(v, "field")?;
             let val = event["fields"].get(k).context("field_not_in_event")?;
             if k == "tag_ids" {

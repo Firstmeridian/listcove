@@ -166,7 +166,8 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         for tag in &tag_ids {
             field(e.doc, "task", tid, &format!("tag.{tag}"), &json!(uid()))?;
         }
-        e.add_event(tid, "generate_occurrence", base)?;
+        base["tag_ids"] = row["tag_ids"].clone();
+        e.add_initial_event(tid, "generate_occurrence", base)?;
     }
     put(e.doc, &cursor_key, &json!({"rule":rule,"through":until}))?;
     e.touch("task", series);

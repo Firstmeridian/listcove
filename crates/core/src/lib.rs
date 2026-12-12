@@ -2,6 +2,7 @@
 mod commands;
 mod editor_time;
 mod exchange;
+mod history;
 mod model;
 pub mod query;
 mod recurrence;
@@ -482,10 +483,12 @@ impl Workspace {
             }
             "history" => {
                 let mut stmt=self.conn.prepare("SELECT body FROM activity WHERE task_id=? ORDER BY json_extract(body,'$.at') DESC,id DESC")?;
-                let rows = stmt
-                    .query_map([id(&v, "id")?], |r| r.get::<_, String>(0))?
+                let task = id(&v, "id")?;
+                let mut rows = stmt
+                    .query_map([task], |r| r.get::<_, String>(0))?
                     .map(|x| Ok(serde_json::from_str::<Value>(&x?)?))
                     .collect::<Result<Vec<_>>>()?;
+                history::complete(&self.doc, task, &mut rows)?;
                 Ok(json!({"events":rows}))
             }
             "export_json" | "preview_export" => self.export_json(&v, op == "preview_export"),

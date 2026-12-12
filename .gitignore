@@ -1,0 +1,15 @@
+/target/
+/node_modules/
+/dist/
+/.cargo-cache/
+/.verify/
+/artifacts/
+/src-tauri/gen/
+.DS_Store
+*.sqlite*
+*.db-wal
+*.db-shm
+__pycache__/
+/test-results/
+/playwright-report/
+/src-tauri/resources/licenses/Third-party.txt

@@ -1,0 +1,517 @@
+import { useState } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { FileDown, FileUp, ArchiveRestore } from "lucide-react";
+import {
+  call,
+  available,
+  errorMessage,
+  labelOf,
+  useLanguage,
+  useText,
+  type Query,
+  type Category,
+  type WorkspaceMeta,
+} from "./model";
+
+function hasUnavailable(items: Category[], selected?: string[]) {
+  if (!Array.isArray(selected) || !selected.length) return false;
+  const missing = new Set(selected);
+  for (const item of items) {
+    if (!item.deleted) missing.delete(item.id);
+    if (!missing.size) return false;
+  }
+  return true;
+}
+
+type Counts = {
+  tasks: number;
+  groups: number;
+  tags: number;
+  lists: number;
+  completed: number;
+  deleted: number;
+  attachments: number;
+  files: number;
+  series_rules: number;
+  digest: string;
+  warnings?: string[];
+};
+export function DataSettings({
+  data,
+  query,
+  selected,
+  refresh,
+}: {
+  data: WorkspaceMeta;
+  query: Query | null;
+  selected: string[] | null;
+  refresh: () => void;
+}) {
+  const t = useText(),
+    lang = useLanguage();
+  const count = (n: number, zh: string, en: string) =>
+    `${n} ${t(zh, n === 1 ? en : en + "s")}`;
+  const [scope, setScope] = useState("all"),
+    [chosenList, setList] = useState("inbox"),
+    [chosenGroup, setGroup] = useState("");
+  const [completed, setCompleted] = useState(true),
+    [deleted, setDeleted] = useState(false),
+    [files, setFiles] = useState(false),
+    [series, setSeries] = useState(false);
+  const [preview, setPreview] = useState<{
+    key: string;
+    count: number;
+    files: number;
+    revision: string;
+    data: WorkspaceMeta;
+  } | null>(null);
+  const [incoming, setIncoming] = useState<{
+    path: string;
+    report: Counts;
+    job: string;
+  } | null>(null);
+  const [restore, setRestore] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [message, setMessage] = useState("");
+  // Never let a native select show a fallback while the request keeps a
+  // removed category ID. Both the control and its request use the live ID.
+  const lists = scope === "list" ? available(data.lists) : [],
+    groups = scope === "group" ? available(data.groups) : [],
+    list = lists.some((l) => l.id === chosenList) ? chosenList : "",
+    group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
+  const emptyFilter = scope === "filter" && query === null;
+  const filter = scope === "filter" ? query : null;
+  const missingLists = hasUnavailable(data.lists, filter?.list_ids);
+  const missingTags = hasUnavailable(data.tags, filter?.tag_ids);
+  const canPreview =
+    !emptyFilter &&
+    (scope !== "selected" || !!selected?.length) &&
+    !missingLists &&
+    !missingTags &&
+    (scope !== "list" || !!list) &&
+    (scope !== "group" || !!group);
+  const options = {
+    scope,
+    include_completed: completed,
+    include_deleted: deleted,
+    include_attachments: files,
+    include_series: series,
+    ...(scope === "selected"
+      ? { ids: selected }
+      : scope === "filter"
+        ? { query }
+        : scope === "group"
+          ? { group_id: group }
+          : scope === "list"
+            ? { list_id: list }
+            : {}),
+  };
+  const key = JSON.stringify(options),
+    valid = canPreview && preview?.key === key && preview.data === data;
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await fn();
+    } catch (e) {
+      const message = errorMessage(e);
+      if (message.includes("restore_requires_fresh_workspace"))
+        setError(
+          t(
+            "请在全新安装的空工作区恢复此备份。",
+            "Restore this backup into an empty workspace in a fresh installation.",
+          ),
+        );
+      else if (message.includes("invalid warnings"))
+        setError(
+          t(
+            "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
+            "The warnings field must be an array of strings. Correct the file and choose it again.",
+          ),
+        );
+      else if (message.includes("duplicate_tag"))
+        setError(
+          t(
+            "文件中有任务重复引用同一个标签。请修正后重新选择文件。",
+            "A task references the same tag more than once. Correct the file and choose it again.",
+          ),
+        );
+      else if (
+        message.includes("list_not_found") ||
+        message.includes("group_not_found")
+      ) {
+        setError(
+          t(
+            "分类已不可用，请重新选择导出范围。",
+            "This category is unavailable. Choose the export scope again.",
+          ),
+        );
+        refresh();
+      } else setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const jsonFilter = [{ name: "ListCove JSON", extensions: ["json"] }],
+    backupFilter = [{ name: "ListCove backup", extensions: ["lcb"] }];
+  return (
+    <div className="page-stack">
+      <fieldset disabled={busy} className="panel section-body">
+        <h2>
+          <FileDown />
+          {t("导出 JSON", "Export JSON")}
+        </h2>
+        <label>
+          {t("范围", "Scope")}
+          <select value={scope} onChange={(e) => setScope(e.target.value)}>
+            {[
+              ["all", "全部", "Everything"],
+              ["group", "分组", "Group"],
+              ["list", "清单", "List"],
+              ["filter", "当前筛选", "Current filter"],
+              ["selected", "选中任务", "Selected tasks"],
+            ].map(([id, zh, en]) => (
+              <option key={id} value={id}>
+                {t(zh, en)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {scope === "group" && (
+          <select
+            aria-label={t("选择分组", "Choose group")}
+            value={group}
+            onChange={(e) => setGroup(e.target.value)}
+          >
+            <option value="">{t("选择分组", "Choose group")}</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {scope === "list" && (
+          <select
+            aria-label={t("选择清单", "Choose list")}
+            value={list}
+            onChange={(e) => setList(e.target.value)}
+          >
+            {!list && <option value="">{t("选择清单", "Choose list")}</option>}
+            {lists.map((g) => (
+              <option key={g.id} value={g.id}>
+                {labelOf(g, lang)}
+              </option>
+            ))}
+          </select>
+        )}
+        {((scope === "list" && !list) ||
+          (scope === "group" && chosenGroup && !group)) && (
+          <p className="meta">
+            {t(
+              "分类已不可用，请重新选择导出范围。",
+              "This category is unavailable. Choose the export scope again.",
+            )}
+          </p>
+        )}
+        {emptyFilter && (
+          <p className="meta">
+            {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
+          </p>
+        )}
+        {missingLists && (
+          <p className="meta">
+            {t(
+              "筛选中的清单已不可用，请返回任务列表重新设置筛选。",
+              "A filtered list is unavailable. Return to the task list to update your filters.",
+            )}
+          </p>
+        )}
+        {missingTags && (
+          <p className="meta">
+            {t(
+              "筛选中的标签已不可用，请返回任务列表重新设置筛选。",
+              "A filtered tag is unavailable. Return to the task list to update your filters.",
+            )}
+          </p>
+        )}
+        {scope === "selected" && (
+          <p>
+            {selected === null
+              ? t("正在核对选中任务…", "Checking selected tasks…")
+              : `${selected.length} ${t("项已选任务", "selected tasks")}`}
+          </p>
+        )}
+        <div className="inline wrap">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={completed}
+              onChange={(e) => setCompleted(e.target.checked)}
+            />
+            {t("含已完成", "Include completed")}
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={deleted}
+              onChange={(e) => setDeleted(e.target.checked)}
+            />
+            {t("含回收站", "Include trash")}
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={files}
+              onChange={(e) => setFiles(e.target.checked)}
+            />
+            {t("含附件", "Include attachments")}
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={series}
+              onChange={(e) => setSeries(e.target.checked)}
+            />
+            {t("包含所选系列的重复规则", "Include rules for selected series")}
+          </label>
+        </div>
+        <p className="meta">
+          {t(
+            "JSON 交换当前值。原生备份保留历史、并发候选和附件。",
+            "JSON exchanges current values. Native backups retain history, concurrent values and attachments.",
+          )}
+        </p>
+        <div className="inline wrap">
+          <button
+            disabled={!canPreview}
+            onClick={() =>
+              void run(async () => {
+                setPreview(null);
+                const result = await call<{
+                  tasks: number;
+                  files: number;
+                  revision: string;
+                }>("preview_export", options);
+                setPreview({
+                  key,
+                  data,
+                  count: result.tasks,
+                  files: result.files,
+                  revision: result.revision,
+                });
+              })
+            }
+          >
+            {t("预览范围", "Preview scope")}
+          </button>
+          {valid && (
+            <>
+              <span>
+                {preview.count} {t("项任务", "tasks")}
+                {files && (
+                  <>
+                    {" "}
+                    · {preview.files} {t("个附件文件", "attachment files")}
+                  </>
+                )}
+              </span>
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    const path = await save({
+                      defaultPath: "ListCove.json",
+                      filters: jsonFilter,
+                    });
+                    if (path) {
+                      try {
+                        await call("file_export", {
+                          path,
+                          expected_revision: preview.revision,
+                          ...options,
+                        });
+                      } catch (e) {
+                        setPreview(null);
+                        throw e;
+                      }
+                      setMessage(path);
+                    }
+                  })
+                }
+              >
+                {t("保存 JSON…", "Save JSON…")}
+              </button>
+            </>
+          )}
+        </div>
+      </fieldset>
+      <fieldset disabled={busy} className="panel section-body">
+        <h2>
+          <FileUp />
+          {t("导入 JSON 副本", "Import JSON copies")}
+        </h2>
+        <button
+          onClick={() =>
+            void run(async () => {
+              const path = await open({ multiple: false, filters: jsonFilter });
+              if (path) {
+                setIncoming(null);
+                const report = await call<Counts>("file_preview", { path });
+                setIncoming({ path, report, job: crypto.randomUUID() });
+              }
+            })
+          }
+        >
+          {t("选择并预览…", "Choose and preview…")}
+        </button>
+        {incoming && (
+          <div className="section-body">
+            <code>{incoming.path}</code>
+            <p>
+              {count(incoming.report.tasks, "项任务", "task")} ·{" "}
+              {count(incoming.report.groups, "个分组", "group")} ·{" "}
+              {count(incoming.report.lists, "个清单", "list")} ·{" "}
+              {count(incoming.report.tags, "个标签", "tag")}
+            </p>
+            <p>
+              {t(
+                `已完成 ${incoming.report.completed} 项`,
+                `Completed ${incoming.report.completed}`,
+              )}{" "}
+              ·{" "}
+              {t(
+                `回收站 ${incoming.report.deleted} 项`,
+                `In trash ${incoming.report.deleted}`,
+              )}{" "}
+              ·{" "}
+              {t(
+                `附件 ${incoming.report.attachments} 个（${incoming.report.files} 个独立文件）`,
+                `Attachments ${incoming.report.attachments} (${count(incoming.report.files, "个独立文件", "distinct file")})`,
+              )}
+            </p>
+            {incoming.report.series_rules > 0 && (
+              <p>
+                {t(
+                  `含 ${incoming.report.series_rules} 条重复规则`,
+                  `Recurrence rules ${incoming.report.series_rules}`,
+                )}
+              </p>
+            )}
+            <p className="meta">
+              {t(
+                "导入当前值的副本，不包含冲突候选、历史记录和共享视图。",
+                "Copies keep current values and omit conflict candidates, history and shared views.",
+              )}
+            </p>
+            {incoming.report.warnings
+              ?.filter(
+                (w) => w !== "snapshot_without_history_conflicts_or_views",
+              )
+              .map((w, index) => (
+                <p key={index}>{w}</p>
+              ))}
+            <button
+              className="primary"
+              onClick={() =>
+                void run(async () => {
+                  await call("file_import", {
+                    path: incoming.path,
+                    digest: incoming.report.digest,
+                    job_id: incoming.job,
+                  });
+                  setIncoming(null);
+                  refresh();
+                  setMessage(t("导入完成", "Import complete"));
+                })
+              }
+            >
+              {t("导入为副本", "Import as copies")}
+            </button>
+          </div>
+        )}
+      </fieldset>
+      <fieldset disabled={busy} className="panel section-body">
+        <h2>
+          <ArchiveRestore />
+          {t("原生备份与恢复", "Native backup and restore")}
+        </h2>
+        <p>
+          {t(
+            "备份包含工作区历史和附件。请在全新工作区恢复，随后重新配对设备。",
+            "Backups include workspace history and attachments. Restore into a fresh workspace, then pair your devices again.",
+          )}
+        </p>
+        <div className="inline wrap">
+          <button
+            onClick={() =>
+              void run(async () => {
+                const path = await save({
+                  defaultPath:
+                    "ListCove-" +
+                    new Date().toISOString().slice(0, 10) +
+                    ".lcb",
+                  filters: backupFilter,
+                });
+                if (path) {
+                  await call("backup", { path });
+                  setMessage(path);
+                }
+              })
+            }
+          >
+            {t("创建备份…", "Create backup…")}
+          </button>
+          <button
+            onClick={() =>
+              void run(async () => {
+                const path = await open({
+                  multiple: false,
+                  filters: backupFilter,
+                });
+                if (path) setRestore(path);
+              })
+            }
+          >
+            {t("选择备份…", "Choose backup…")}
+          </button>
+        </div>
+        {restore && (
+          <>
+            <code>{restore}</code>
+            <div className="inline">
+              <button onClick={() => setRestore("")}>
+                {t("取消", "Cancel")}
+              </button>
+              <button
+                className="primary"
+                onClick={() =>
+                  void run(async () => {
+                    await call("restore_backup", { path: restore });
+                    setRestore("");
+                    refresh();
+                    setMessage(
+                      t(
+                        "恢复完成，请重新配对设备",
+                        "Restored. Pair your devices again.",
+                      ),
+                    );
+                  })
+                }
+              >
+                {t("恢复到本机", "Restore on this device")}
+              </button>
+            </div>
+          </>
+        )}
+      </fieldset>
+      {message && <p role="status">{message}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

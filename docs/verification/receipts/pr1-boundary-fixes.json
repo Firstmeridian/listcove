@@ -1,0 +1,455 @@
+{
+  "date": "2026-12-10",
+  "product_commit": "29a42b760ce23d92d8a8e77b76924b34439a374d",
+  "baseline": "45aa1fcfcabcb21a7c6d148924e41f246974f82c",
+  "environment": "macOS 26.1 arm64, Rust 1.100.1, Node.js 24.23.0, npm 11.21.3",
+  "suite": {
+    "rust_with_ignored": 52,
+    "workspace_sqlite": "3.54.1",
+    "playwright": 32,
+    "old_build_rejected_by_new_ui_tests": 3,
+    "fmt_clippy_types_prettier_build": "passed"
+  },
+  "native_window": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "architecture": "arm64",
+    "cargo_lock_sha256": "0d3031241d737fcdc5dc28099a8b0cdb8b2d9f66a2786dacffe1c698eb1d114e",
+    "native_forms_sha256": "391fbf828f77488a7bf26f53dd4f9003c9fe66b6483d3550f1e8a44d292d2955",
+    "listcove_sha256": "c42832fc0294d85b22c225d91bbdc1582c625ce1628f372dfe2d673a21643e16",
+    "form_driver_sha256": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+    "pid": 15452,
+    "window_server": "WindowServer pid 15452 window 1152 x 782",
+    "time_to_observed_window_seconds": 1.331,
+    "roundtrip": {
+      "mcp": {
+        "created_id": "d9eae67c-c398-409e-80c6-5bad3254a206",
+        "read_id": "16f580cc-7b31-49e9-8ab0-69e41fb11a4a",
+        "read_title": "ListCove from native window"
+      },
+      "passed": true,
+      "webview": {
+        "detail_notes": "MCP read native task 16f580cc-7b31-49e9-8ab0-69e41fb11a4a",
+        "displayed_times": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "form_task_id": "16f580cc-7b31-49e9-8ab0-69e41fb11a4a",
+        "mcp_task_id": "d9eae67c-c398-409e-80c6-5bad3254a206",
+        "mcp_task_opened": "ListCove MCP to window",
+        "page_url": "tauri://localhost/",
+        "passed": true,
+        "viewport": [
+          1150,
+          748
+        ],
+        "window_title": "ListCove"
+      }
+    },
+    "reopened": {
+      "16f580cc-7b31-49e9-8ab0-69e41fb11a4a": "ListCove from native window",
+      "d9eae67c-c398-409e-80c6-5bad3254a206": "ListCove MCP to window"
+    },
+    "reopened_edit": {
+      "notes": "Only the notes changed",
+      "due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      }
+    },
+    "result": "passed"
+  },
+  "production_dates": {
+    "version": "29a42b760ce23d92d8a8e77b76924b34439a374d",
+    "build": "vite production, archived source",
+    "desktopZone": "Asia/Hong_Kong",
+    "transport": "isolated Rust form_driver + independent stdio MCP, Chromium via desktop transport",
+    "controls": [
+      {
+        "input": {
+          "at": "2016-12-31T23:59:59Z",
+          "timezone": "UTC"
+        },
+        "displayed": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "after": {
+          "notes": "only edited notes",
+          "due": {
+            "at": "2016-12-31T23:59:59Z",
+            "timezone": "UTC"
+          },
+          "reminder": {
+            "at": "2016-12-31T23:59:59Z",
+            "timezone": "UTC"
+          }
+        },
+        "equal": true,
+        "errors": []
+      },
+      {
+        "input": {
+          "at": "2026-12-13T23:59:59.987654321+05:45",
+          "timezone": "Asia/Kathmandu"
+        },
+        "displayed": [
+          "2026-12-14T02:14",
+          "2026-12-14T02:14"
+        ],
+        "after": {
+          "notes": "only edited notes",
+          "due": {
+            "at": "2026-12-13T23:59:59.987654321+05:45",
+            "timezone": "Asia/Kathmandu"
+          },
+          "reminder": {
+            "at": "2026-12-13T23:59:59.987654321+05:45",
+            "timezone": "Asia/Kathmandu"
+          }
+        },
+        "equal": true,
+        "errors": []
+      },
+      {
+        "input": {
+          "at": "2026-12-13t23:59:59.123z",
+          "timezone": "UTC"
+        },
+        "displayed": [
+          "2026-12-14T07:59",
+          "2026-12-14T07:59"
+        ],
+        "after": {
+          "notes": "only edited notes",
+          "due": {
+            "at": "2026-12-13t23:59:59.123z",
+            "timezone": "UTC"
+          },
+          "reminder": {
+            "at": "2026-12-13t23:59:59.123z",
+            "timezone": "UTC"
+          }
+        },
+        "equal": true,
+        "errors": []
+      },
+      {
+        "input": {
+          "at": "2026-12-13T23:59:59.100-05:00",
+          "timezone": "America/New_York"
+        },
+        "displayed": [
+          "2026-12-14T12:59",
+          "2026-12-14T12:59"
+        ],
+        "after": {
+          "notes": "only edited notes",
+          "due": {
+            "at": "2026-12-13T23:59:59.100-05:00",
+            "timezone": "America/New_York"
+          },
+          "reminder": {
+            "at": "2026-12-13T23:59:59.100-05:00",
+            "timezone": "America/New_York"
+          }
+        },
+        "equal": true,
+        "errors": []
+      }
+    ],
+    "reminder": {
+      "displayed": [
+        "2017-01-01T07:59"
+      ],
+      "old": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "new": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "oldNotes": "",
+      "newNotes": "only edited the notes",
+      "errors": []
+    },
+    "saved_due": {
+      "at": "2016-12-31T23:59:60Z",
+      "timezone": "UTC"
+    },
+    "utcHongKongBoundary": true,
+    "locatedOnCorrectUtcDate": true,
+    "windows": [
+      {
+        "ordinaryAfterRestart": [],
+        "restarted": false,
+        "bodyLength": 289,
+        "quickTitleCount": 1,
+        "taskCount": 6,
+        "errors": [],
+        "hostCount": 6,
+        "hostReminder": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        }
+      },
+      {
+        "ordinaryAfterRestart": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "restarted": true,
+        "bodyLength": 289,
+        "quickTitleCount": 1,
+        "taskCount": 6,
+        "errors": [],
+        "hostCount": 6,
+        "hostReminder": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        }
+      }
+    ],
+    "normalSecond": {
+      "visibleRows": 6,
+      "errors": []
+    }
+  },
+  "json_file_and_backup": {
+    "legacy_sha256": "851cd4b811f2daedfefc2d18a201c820e9f175cd141b1187759953e90fcedfc9",
+    "legacy_bytes": 101191,
+    "backup_sha256": "97ec88d5faaa01319cbdd3fef5fbec48a49c28fb4eadd780d0d4447f84a568ef",
+    "backup_ancestors": 125,
+    "export_after_restore": 24964,
+    "old_export_imported": 126,
+    "restart_retry": "one copy",
+    "new_export_bytes": 25154,
+    "warnings": [
+      "one note",
+      {
+        "name": "text"
+      },
+      [
+        1
+      ],
+      [
+        "valid",
+        {}
+      ],
+      null,
+      true
+    ],
+    "series": [
+      {
+        "copy": 1,
+        "bytes": 1129,
+        "elapsed_s": 0.011
+      },
+      {
+        "copy": 50,
+        "bytes": 10524,
+        "elapsed_s": 1.051
+      },
+      {
+        "copy": 100,
+        "bytes": 20024,
+        "elapsed_s": 4.452
+      },
+      {
+        "copy": 125,
+        "bytes": 24774,
+        "elapsed_s": 7.217
+      },
+      {
+        "copy": 126,
+        "bytes": 24964,
+        "elapsed_s": 7.351
+      },
+      {
+        "copy": 140,
+        "bytes": 27624,
+        "elapsed_s": 9.46
+      }
+    ],
+    "final_restart_ancestors": 140
+  },
+  "stdio": {
+    "pagination": {
+      "list_lists": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      },
+      "list_tags": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      },
+      "search_tasks": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      }
+    },
+    "equivalent_desktop_queries": 4,
+    "long_notes": [
+      {
+        "bytes": 65537,
+        "response_bytes": 132025,
+        "equal": true
+      },
+      {
+        "bytes": 262144,
+        "response_bytes": 525239,
+        "equal": true
+      },
+      {
+        "bytes": 262144,
+        "response_bytes": 3408823,
+        "equal": true
+      }
+    ],
+    "idempotency": {
+      "same_body_matches": true,
+      "other_body_rejected": true,
+      "subsequent_notes_kept": true,
+      "stale_edit_rejected": true,
+      "reopened_match": true,
+      "matching_task_count": 1
+    },
+    "unicode_key": {
+      "schema": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "length": 86,
+      "bytes": 258,
+      "result": "accepted",
+      "85_chinese_characters": "accepted"
+    },
+    "large_batch": {
+      "json_escaped_bytes": 2160440,
+      "workspace_unchanged": false,
+      "json_utf8_bytes": 1080440,
+      "utf8_accepted": 6,
+      "full_notes_and_replay": true,
+      "accepted_ids": 6
+    },
+    "ascii_batch": {
+      "tasks": 32,
+      "characters_each": 65536,
+      "bytes": 2098878,
+      "workspace_unchanged": false,
+      "accepted_ids": 32
+    }
+  },
+  "stdio_boundaries": {
+    "frames": {
+      "at_limit_round_trip": 50331648,
+      "over_limit_rejections": 3,
+      "unintended_writes": 0,
+      "malformed_rejections": 2,
+      "same_session": true,
+      "subsequent_tools_list": true,
+      "truncated_eof_not_applied": true
+    },
+    "keys": {
+      "unique_successes": 6,
+      "cross_encoding_replays": 6,
+      "different_body_conflicts": 6,
+      "rejected_invalid_keys": 5,
+      "reopened_matches": 6
+    }
+  },
+  "stdio_50_tasks_debug_single_client": {
+    "escaped": {
+      "bytes": 39327287,
+      "tasks": 50,
+      "wall_s": 2.594
+    },
+    "utf8": {
+      "bytes": 13110839,
+      "same_ids": true,
+      "wall_s": 0.781
+    },
+    "reopened": {
+      "unique": 50,
+      "matching_notes": 50,
+      "matching_titles": 50,
+      "same_ids": true
+    },
+    "max_child_rss_bytes_macos": 355254272,
+    "wall_s": 6.644
+  },
+  "recurrence_calendar": {
+    "scope": "Production Chromium, independent gated requests and replies, Rust host restart and SQLite readback per case. Native window checked separately above.",
+    "before": "7 passed (7.5s)",
+    "after": [
+      {
+        "name": "step",
+        "interval": 2,
+        "step": "保留这一步"
+      },
+      {
+        "name": "delayed-follow-up",
+        "frequency": "monthly",
+        "interval": 2
+      },
+      {
+        "name": "out-of-order-read",
+        "prior": "weekly",
+        "frequency": "monthly",
+        "interval": 2
+      },
+      {
+        "name": "calendar",
+        "bounce": false,
+        "whileWaiting": 0,
+        "reopenedNotes": [
+          "",
+          "正确记录"
+        ]
+      },
+      {
+        "name": "calendar",
+        "bounce": true,
+        "whileWaiting": 0,
+        "reopenedNotes": [
+          "正确记录",
+          ""
+        ]
+      },
+      {
+        "name": "hidden-rule-draft",
+        "visible": "weekly/2",
+        "saved": "daily/1",
+        "generateEnabled": false,
+        "reopenedInstances": 0
+      },
+      {
+        "name": "hidden-rule-in-flight",
+        "old": "f35eb19047c49314da33575d6d9ed0d9c9fa11e12ceb9b486ee9ff0fc912350d",
+        "next": "4b23f2dfcb49caf1c54f45f8fa7fc42b2e2151e8bf4607bebe1d8afa5189289c",
+        "request": {
+          "frequency": "weekly",
+          "expected": "f35eb19047c49314da33575d6d9ed0d9c9fa11e12ceb9b486ee9ff0fc912350d",
+          "error": "Error: stale_version",
+          "done": true
+        },
+        "during": "weekly",
+        "snapshotCount": 1,
+        "error": [
+          "任务已更新，未生成实例。请核对最新规则后重试。"
+        ],
+        "reopenedInstances": 0
+      }
+    ]
+  }
+}

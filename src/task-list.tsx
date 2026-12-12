@@ -1,0 +1,522 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CheckCheck,
+  ListChecks,
+  Star,
+  RotateCcw,
+  SlidersHorizontal,
+  Search,
+  AlertCircle,
+  GripVertical,
+} from "lucide-react";
+import { Picker } from "./controls";
+import {
+  available,
+  call,
+  dueDay,
+  labelOf,
+  useDate,
+  useLanguage,
+  useText,
+  type Category,
+  type Query,
+  type WorkspaceMeta,
+  type Task,
+} from "./model";
+
+function useFilterChoices(categories: Category[], selected?: string[]) {
+  return useMemo(() => {
+    const items = available(categories);
+    if (!selected?.length) return { items, active: [], missing: false };
+    const ids = new Set(items.map((item) => item.id));
+    const active = selected.filter((id) => ids.has(id));
+    return { items, active, missing: active.length !== selected.length };
+  }, [categories, selected]);
+}
+
+export function Filters({
+  data,
+  filters,
+  set,
+  list,
+  calendar,
+}: {
+  data: WorkspaceMeta;
+  filters: Query;
+  set: (q: Query) => void;
+  list?: string;
+  calendar?: boolean;
+}) {
+  const t = useText(),
+    [expanded, setExpanded] = useState(false);
+  const update = (patch: Query) => set({ ...filters, ...patch });
+  const tags = filters.tag_ids || [];
+  // A specific list overrides the global list filter. Do not change the
+  // dormant selection when clearing unavailable tags on that page.
+  const lists = useFilterChoices(
+    data.lists,
+    list ? undefined : filters.list_ids,
+  );
+  const tagChoices = useFilterChoices(data.tags, filters.tag_ids);
+  return (
+    <div className="filters">
+      <div className="filter-bar">
+        <label className="search-box">
+          <Search size={16} />
+          <input
+            type="search"
+            aria-label={t("搜索任务", "Search tasks")}
+            value={filters.text || ""}
+            onChange={(e) => update({ text: e.target.value })}
+            placeholder={t("搜索任务…", "Search tasks…")}
+          />
+        </label>
+        <button
+          className={expanded ? "active" : ""}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal size={15} />
+          {t("筛选", "Filters")}
+        </button>
+      </div>
+      {(lists.missing || tagChoices.missing) && (
+        <div className="inline wrap" role="status">
+          <span className="meta">
+            {lists.missing && tagChoices.missing
+              ? t(
+                  "筛选中的部分清单和标签已失效。",
+                  "Some filtered lists and tags are unavailable.",
+                )
+              : lists.missing
+                ? t("筛选中的清单已失效。", "A filtered list is unavailable.")
+                : t("筛选中的标签已失效。", "A filtered tag is unavailable.")}
+          </span>
+          <button
+            type="button"
+            className="link"
+            onClick={() =>
+              update({
+                ...(lists.missing ? { list_ids: lists.active } : {}),
+                ...(tagChoices.missing ? { tag_ids: tagChoices.active } : {}),
+              })
+            }
+          >
+            {t("移除失效条件", "Remove unavailable filters")}
+          </button>
+        </div>
+      )}
+      {expanded && (
+        <div className="filter-options">
+          {!list && (
+            <Picker
+              label={t("清单筛选", "Filter lists")}
+              empty={t("全部清单", "All lists")}
+              items={lists.items}
+              selected={filters.list_ids || []}
+              change={(ids) => update({ list_ids: ids })}
+              multiple
+              clearLabel={t("全部清单", "All lists")}
+            />
+          )}
+          <div className="filter-tag">
+            <Picker
+              label={t("标签筛选", "Filter tags")}
+              empty={t("不限标签", "Any tag")}
+              items={tagChoices.items}
+              selected={tags}
+              change={(ids) => update({ tag_ids: ids })}
+              multiple
+              clearLabel={t("不限标签", "Any tag")}
+            >
+              {tags.length >= 2 && (
+                <div className="radio-group">
+                  {(["any", "all"] as const).map((mode) => (
+                    <label className="check" key={mode}>
+                      <input
+                        type="radio"
+                        name="tag-match"
+                        checked={(filters.tag_mode || "any") === mode}
+                        onChange={() => update({ tag_mode: mode })}
+                      />
+                      {mode === "any"
+                        ? t("任意一个", "Match any")
+                        : t("全部满足", "Match all")}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </Picker>
+            {tags.length >= 2 && (
+              <small>
+                {tags.length} ·{" "}
+                {filters.tag_mode === "all"
+                  ? t("全部满足", "Match all")
+                  : t("任意一个", "Match any")}
+              </small>
+            )}
+          </div>
+          <select
+            aria-label={t("完成状态", "Task state")}
+            value={filters.state || "all"}
+            onChange={(e) => update({ state: e.target.value })}
+          >
+            <option value="all">{t("全部状态", "Any status")}</option>
+            <option value="open">{t("待完成", "Open")}</option>
+            <option value="completed">{t("已完成", "Completed")}</option>
+          </select>
+          {!calendar && (
+            <select
+              aria-label={t("筛选日期维度", "Filter date dimension")}
+              value={filters.dimension || "planned"}
+              onChange={(e) =>
+                update({ dimension: e.target.value as Query["dimension"] })
+              }
+            >
+              <option value="planned">
+                {t("按计划日期", "By planned date")}
+              </option>
+              <option value="due">{t("按截止日期", "By due date")}</option>
+            </select>
+          )}
+          <label>
+            {t("从", "From")}
+            <input
+              type="date"
+              value={filters.from || ""}
+              onChange={(e) => update({ from: e.target.value || undefined })}
+            />
+          </label>
+          <label>
+            {t("至", "Through")}
+            <input
+              type="date"
+              value={filters.to || ""}
+              onChange={(e) => update({ to: e.target.value || undefined })}
+            />
+          </label>
+          <button
+            className="link"
+            onClick={() => set(list ? { list_ids: filters.list_ids } : {})}
+          >
+            {t("清除附加筛选", "Clear filters")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Props = {
+  rows: Task[];
+  data: WorkspaceMeta;
+  query: Query;
+  list?: string;
+  sort: string;
+  setSort: (s: string) => void;
+  canMove: boolean;
+  selected: ReadonlyMap<string, "checking" | "selected">;
+  select: (task: Task, checked: boolean) => void;
+  open: (t: Task) => void;
+  write: (op: string, input: Record<string, unknown>) => Promise<void>;
+  ready: boolean;
+};
+export function TaskList({
+  rows,
+  data,
+  query,
+  list,
+  sort,
+  setSort,
+  canMove,
+  selected,
+  select,
+  open,
+  write,
+  ready,
+}: Props) {
+  const t = useText(),
+    lang = useLanguage(),
+    format = useDate(),
+    [selection, setSelection] = useState(false);
+  const lists = new Map(data.lists.map((c) => [c.id, labelOf(c, lang)])),
+    tags = new Map(available(data.tags).map((c) => [c.id, c.name]));
+  const container = useRef<HTMLDivElement>(null);
+  const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const moved = pendingMove.current;
+    if (!moved) return;
+    pendingMove.current = null;
+    if (rows[moved.to]?.id !== moved.id || !canMove) return;
+    // Animate only the moved label after the projected order arrives. The
+    // clickable controls stay in their final positions throughout the move.
+    const row = container.current?.children[moved.to];
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      const distance = moved.to > moved.from ? -10 : 10;
+      row?.querySelector(".task-content strong")?.animate(
+        [
+          { transform: `translateY(${distance}px)`, opacity: 0.55 },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: 170, easing: "ease-out" },
+      );
+    }
+  }, [rows]);
+  const move = (from: number, to: number) => {
+    if (!canMove || !list || to < 0 || to >= rows.length || from === to) return;
+    const order = rows.map((x) => x.id);
+    const [id] = order.splice(from, 1);
+    order.splice(to, 0, id);
+    pendingMove.current = { id, from, to };
+    const version = data.views.find((v) => v.id === list)?.version;
+    void write("reorder", {
+      list_id: list,
+      order,
+      ...(version ? { expected_version: version } : {}),
+    });
+  };
+  const shared = data.views.find((v) => v.id === list);
+  const inTrash = query.view === "trash";
+  const rowContext = (task: Task) => ({
+    id: task.id,
+    expected_version: task.version,
+    expected_query: query,
+  });
+  return (
+    <section className="task-section">
+      <div className="list-tools">
+        <h2>
+          {t("任务", "Tasks")} <small>{ready ? rows.length : "…"}</small>
+        </h2>
+        <div className="inline wrap">
+          <button
+            className="subtle"
+            aria-pressed={selection}
+            onClick={() => setSelection(!selection)}
+          >
+            <CheckCheck size={16} />
+            {selection ? t("完成选择", "Done selecting") : t("选择", "Select")}
+          </button>
+          <select
+            className="sort"
+            aria-label={t("排序方式", "Sort order")}
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
+            <option value="created">{t("创建顺序", "Created order")}</option>
+            <option value="due">{t("截止日期", "Due date")}</option>
+            {list && (
+              <option value="manual">{t("手动排序", "Manual order")}</option>
+            )}
+          </select>
+          {list && (
+            <button
+              className="subtle"
+              onClick={() =>
+                void write("save_view", {
+                  list_id: list,
+                  sort,
+                  ...(shared?.version
+                    ? { expected_version: shared.version }
+                    : {}),
+                })
+              }
+            >
+              {t("保存排序", "Save sort")}
+            </button>
+          )}
+        </div>
+      </div>
+      {shared && Object.keys(shared.conflicts || {}).length > 0 && (
+        <details className="conflict">
+          <summary>
+            {t("共享排列有并发候选", "Concurrent shared order candidates")}
+          </summary>
+          <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
+        </details>
+      )}
+      {sort === "manual" && ready && !canMove && (
+        <p className="meta">
+          {shared?.sort && shared.sort !== "manual"
+            ? t("保存手动排序后可移动任务。", "Save manual sort to move tasks.")
+            : t(
+                "清除附加筛选可移动任务。",
+                "Clear additional filters to move tasks.",
+              )}
+        </p>
+      )}
+      {/* Keep the scroll geometry during a refresh without leaving the
+          preceding revision's controls available to the mouse or keyboard. */}
+      <div className="tasks" ref={container} inert={!ready} aria-busy={!ready}>
+        {rows.map((task, i) => {
+          const done = task.state === "completed";
+          const due = dueDay(task);
+          const ids = task.tag_ids || [];
+          return (
+            <div
+              key={task.id}
+              className={"task-row " + (done ? "done" : "")}
+              onDragOver={(e) => {
+                if (canMove) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = rows.findIndex(
+                  (x) =>
+                    x.id ===
+                    e.dataTransfer.getData("application/x-listcove-task"),
+                );
+                if (from >= 0) move(from, i);
+              }}
+            >
+              {selection && (
+                <input
+                  type="checkbox"
+                  aria-label={t("选择任务", "Select task") + " " + task.title}
+                  checked={selected.has(task.id)}
+                  disabled={selected.get(task.id) === "checking"}
+                  onChange={(e) => select(task, e.target.checked)}
+                />
+              )}
+              {inTrash ? (
+                <button
+                  className="icon"
+                  title={t("恢复", "Restore")}
+                  aria-label={t("恢复任务", "Restore task")}
+                  onClick={() => void write("restore_task", rowContext(task))}
+                >
+                  <RotateCcw size={18} />
+                </button>
+              ) : (
+                <button
+                  className={"toggle-complete " + (done ? "checked" : "")}
+                  aria-label={
+                    (done ? t("重新打开", "Reopen") : t("完成", "Complete")) +
+                    " " +
+                    task.title
+                  }
+                  onClick={() =>
+                    void write("set_task_completed", {
+                      ...rowContext(task),
+                      completed: !done,
+                    })
+                  }
+                >
+                  <span className="completion-mark">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                </button>
+              )}
+              <button
+                className="task-content"
+                disabled={inTrash}
+                onClick={() => open(task)}
+              >
+                <strong>{task.title}</strong>
+                <span className="task-meta">
+                  {!list && (
+                    <span>
+                      {task.unassigned
+                        ? t("待归置", "Unassigned")
+                        : lists.get(task.list_id) || t("待归置", "Unassigned")}
+                    </span>
+                  )}
+                  {task.planned_date && (
+                    <span>
+                      {t("计划", "Planned")} {format(task.planned_date)}
+                    </span>
+                  )}
+                  {due && (
+                    <span>
+                      {t("截止", "Due")} {format(due)}
+                      {task.due_minute && " " + task.due_minute}
+                    </span>
+                  )}
+                  {ids.map((id) =>
+                    tags.has(id) ? (
+                      <span className="tag" key={id}>
+                        #{tags.get(id)}
+                      </span>
+                    ) : null,
+                  )}
+                  {Object.keys(task.conflicts || {}).length > 0 && (
+                    <span className="inline">
+                      <AlertCircle size={13} />
+                      {t("有并发候选", "Has conflicts")}
+                    </span>
+                  )}
+                </span>
+              </button>
+              {!inTrash && (
+                <button
+                  className={
+                    "icon star " +
+                    (task.priority === "important" ? "marked" : "")
+                  }
+                  aria-label={
+                    t("标记重要", "Mark important") + " " + task.title
+                  }
+                  aria-pressed={task.priority === "important"}
+                  onClick={() =>
+                    void write("update_task", {
+                      ...rowContext(task),
+                      priority:
+                        task.priority === "important" ? "normal" : "important",
+                    })
+                  }
+                >
+                  <Star size={17} />
+                </button>
+              )}
+              {canMove && (
+                <div className="move-buttons">
+                  <span
+                    draggable
+                    onDragStart={(e) =>
+                      e.dataTransfer.setData(
+                        "application/x-listcove-task",
+                        task.id,
+                      )
+                    }
+                    title={t("拖动排序", "Drag to reorder")}
+                  >
+                    <GripVertical size={15} />
+                  </span>
+                  <button
+                    className="icon"
+                    aria-label={t("上移", "Move up") + " " + task.title}
+                    disabled={i === 0}
+                    onClick={() => move(i, i - 1)}
+                  >
+                    <ArrowUp size={14} />
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label={t("下移", "Move down") + " " + task.title}
+                    disabled={i === rows.length - 1}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    <ArrowDown size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {ready && !rows.length && (
+          <div className="empty empty-tasks">
+            <div className="empty-icon">
+              <ListChecks size={29} />
+            </div>
+            <h3>{t("此视图暂无任务", "No tasks in this view")}</h3>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

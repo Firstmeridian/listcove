@@ -56,7 +56,7 @@ import { ClockNotice, DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
-import { Calendar } from "./calendar";
+import { Calendar, resolveScope, type FilterScope } from "./calendar";
 import { Settings } from "./settings";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
@@ -154,16 +154,13 @@ function Workspace({
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
-  const [scope, setScope] = useState<Query | null>(() => {
-    const saved = localRead<Query | null>("scope", {
-      view: "all",
-      timezone: zone,
-    });
-    // Earlier builds persisted a disjoint calendar selection as reversed bounds.
-    return saved?.from && saved.to && saved.from > saved.to ? null : saved;
-  });
-  const activeScope =
-    !switching && scope ? { ...scope, timezone: zone, today: day } : null;
+  const [scope, setScope] = useState<FilterScope>(() =>
+    localRead("scope", { view: "all" }),
+  );
+  const currentScope = switching ? null : resolveScope(scope, day);
+  const activeScope = currentScope
+    ? { ...currentScope, timezone: zone, today: day }
+    : null;
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =

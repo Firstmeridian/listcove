@@ -1,4 +1,6 @@
 import { test, expect, jump } from "./fixture.mjs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 const dialog = (page) => page.getByRole("dialog");
 const save = (page) =>
@@ -116,10 +118,14 @@ test.describe("America/New_York", () => {
     await alarm.fill("2026-03-08T02:30");
     await save(page);
     await expect(dialog(page).getByRole("alert")).toContainText("不存在");
+    await expect(
+      dialog(page).getByRole("button", { name: "重试" }),
+    ).toHaveCount(0);
     expect((await call("get_task", { id: task.id })).version).toBe(
       task.version,
     );
     await alarm.fill("2026-11-01T01:45");
+    await expect(dialog(page).getByRole("alert")).toHaveCount(0);
     await expect(deadline.locator("..")).toContainText("UTC-05:00");
     await expect(alarm.locator("..")).toContainText("UTC-04:00");
     await save(page);
@@ -756,4 +762,175 @@ test.describe("System time zone changes in a detail dialog", () => {
       reminder: { at: "2027-01-19T16:30:00.000Z", timezone: "UTC" },
     });
   });
+});
+
+test("截止和提醒换算失败可分别原位重试，不重放写入或沿用迟到结果", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const q = page.locator(".composer"),
+    title = q.locator("#quick-title"),
+    due = q.locator("#quick-due"),
+    reminder = q.locator("#quick-reminder");
+  const submit = q.getByRole("button", { name: "保存", exact: true });
+  await title.fill("换算重试");
+  await q.getByLabel("截止类型").selectOption("time");
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.timeReads = [];
+    window.writes = 0;
+    window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+      if (args?.op === "resolve_editor_time")
+        window.timeReads.push(args.input.local);
+      if (args?.op === "save_task") window.writes++;
+      return invoke(cmd, args);
+    };
+  });
+  const dueTime = "2027-01-19T17:30",
+    reminderTime = "2027-01-19T16:30";
+  const retry = (input) =>
+    input.locator("..").getByRole("button", { name: "重试", exact: true });
+  app.failNextRead("resolve_editor_time");
+  await due.fill(dueTime);
+  await expect(retry(due)).toBeVisible();
+  app.failNextRead("resolve_editor_time");
+  await reminder.fill(reminderTime);
+  await expect(retry(reminder)).toBeVisible();
+  await title.press("Enter");
+  await expect(submit).toBeDisabled();
+  await retry(reminder).click();
+  await expect(retry(reminder)).toHaveCount(0);
+  await expect(retry(due)).toBeVisible();
+  await expect(reminder).toHaveValue(reminderTime);
+  const held = app.holdNextReply(
+    "resolve_editor_time",
+    (i) => i.local === dueTime,
+  );
+  try {
+    await retry(due).click();
+    await held.received;
+    await expect(submit).toBeDisabled();
+    await expect(due).toHaveValue(dueTime);
+    await due.fill("2027-01-19T18:00");
+    await expect(submit).toBeEnabled();
+  } finally {
+    held.release();
+  }
+  await expect(q.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => [window.timeReads, window.writes])).toEqual([
+    [dueTime, reminderTime, reminderTime, dueTime, "2027-01-19T18:00"],
+    0,
+  ]);
+  expect((await call("snapshot")).tasks).toHaveLength(0);
+  await submit.click();
+  await expect(row(page, "换算重试")).toBeVisible();
+  expect(await page.evaluate(() => window.writes)).toBe(1);
+  await app.restart();
+  expect((await call("snapshot")).tasks[0]).toMatchObject({
+    due: { at: "2027-01-19T10:00:00.000Z", timezone: "Asia/Hong_Kong" },
+    reminder: { at: "2027-01-19T08:30:00.000Z", timezone: "Asia/Hong_Kong" },
+  });
+});
+
+test("跨月换区在途首次进入日历，确认后按新日期查询、预填和保存", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  await page.clock.setFixedTime(new Date("2026-11-30T23:30:00Z"));
+  await call("save_task", {
+    task: { title: "月末", planned_date: "2026-11-30" },
+  });
+  await page.reload();
+  await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+  const held = app.holdNextReply("desktop_clock", (i) => i.timezone === "UTC");
+  try {
+    await setZone(page, "UTC");
+    await held.received;
+    await jump(page, "calendar");
+    await expect(page.locator(".calendar")).toHaveAttribute("inert", "");
+    expect(
+      await page.evaluate(() => [
+        localStorage.getItem("listcove.month"),
+        localStorage.getItem("listcove.calendar.day"),
+      ]),
+    ).toEqual([null, null]);
+  } finally {
+    held.release();
+  }
+  await expect(page.locator(".eyeline")).toHaveText("2026年11月30日");
+  const selected = page.locator(".day[aria-pressed=true]");
+  await expect(selected).toHaveAttribute("id", "day-2026-11-30");
+  await expect(page.locator(".calendar-task")).toHaveText("月末");
+  await page.getByRole("button", { name: "添加任务", exact: true }).click();
+  await expect(dialog(page).getByLabel("计划日期")).toHaveValue("2026-11-30");
+  await dialog(page).locator("#detail-title").fill("换区后新增");
+  await save(page);
+  await expect(dialog(page)).toHaveCount(0);
+  await app.restart();
+  await expect(selected).toHaveAttribute("id", "day-2026-11-30");
+  expect(
+    (await call("snapshot")).tasks.find((t) => t.title === "换区后新增")
+      .planned_date,
+  ).toBe("2026-11-30");
+});
+
+test("日历自动日期在换区途中切走仍约束当前筛选，手选日和无日期保持不变", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  await page.clock.setFixedTime(new Date("2026-11-30T23:30:00Z"));
+  await call("create_tasks", {
+    tasks: [
+      { title: "UTC 当天", planned_date: "2026-11-30" },
+      { title: "香港当天", planned_date: "2026-12-01" },
+      { title: "香港另一条", planned_date: "2026-12-01" },
+    ],
+  });
+  await page.reload();
+  await jump(page, "calendar");
+  await expect(page.locator(".calendar-task")).toHaveCount(2);
+  const held = app.holdNextReply("desktop_clock", (i) => i.timezone === "UTC");
+  try {
+    await setZone(page, "UTC");
+    await held.received;
+    await jump(page, "calendar");
+    await expect(page.locator(".calendar")).toHaveAttribute("inert", "");
+    await jump(page, "stats");
+    await page.getByLabel("统计范围").selectOption("true");
+    await expect(page.locator(".metrics")).toHaveCount(0);
+  } finally {
+    held.release();
+  }
+  await expect(page.locator(".metrics strong").first()).toHaveText("1");
+  await jump(page, "data");
+  await app.restart();
+  await page
+    .getByRole("combobox", { name: "范围", exact: true })
+    .selectOption("filter");
+  await page.getByRole("button", { name: "预览范围" }).click();
+  app.files.save = path.join(app.directory, "today.json");
+  await page.getByRole("button", { name: "保存 JSON…" }).click();
+  await expect(page.locator("main").getByRole("status")).toContainText(
+    "today.json",
+  );
+  const exported = JSON.parse(await readFile(app.files.save, "utf8"));
+  expect(exported.tasks.map((t) => t.title)).toEqual(["UTC 当天"]);
+  await jump(page, "calendar");
+  await expect(page.locator(".calendar-task")).toHaveText("UTC 当天");
+  await page.locator("#day-2026-11-30").click();
+  await setZone(page, "香港");
+  await jump(page, "calendar");
+  await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+  await expect(page.locator("#day-2026-11-30")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.locator("#day-undated").click();
+  await setZone(page, "UTC");
+  await app.restart();
+  await jump(page, "calendar");
+  await expect(page.locator("#day-undated")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

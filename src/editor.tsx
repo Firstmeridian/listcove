@@ -96,6 +96,19 @@ export function Editor({
     original?.reminder,
   );
   const resolving = switching || deadline.pending || alarm.pending;
+  const timeError = (time: ReturnType<typeof useEditorTime>, id: string) =>
+    time.error && (
+      <div id={id} className="error line" role="alert">
+        <span>{time.error}</span>
+        {time.retry && (
+          <button type="button" onClick={time.retry} disabled={switching}>
+            {t("重试", "Retry")}
+          </button>
+        )}
+      </div>
+    );
+  const dueId = quick ? "quick-due" : "detail-due";
+  const alarmId = quick ? "quick-reminder" : "detail-reminder";
   function editClock(field: "due" | "reminder", value: string) {
     const other = field === "due" ? reminder : dueTime;
     setEnteredZone(value || other ? editZone : undefined);
@@ -192,6 +205,10 @@ export function Editor({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (composing.current || lock.current || resolving || pendingExtra) return;
+    if (deadline.error || alarm.error) {
+      setExpanded(true);
+      return;
+    }
     if (dueMode === "time" && !dueTime && dueDate) {
       setExpanded(true);
       setError(
@@ -215,8 +232,6 @@ export function Editor({
     try {
       const newList = newLists.find((x) => x.id === effectiveList);
       const freshTags = newTags.filter((x) => tags.includes(x.id));
-      if (deadline.error || alarm.error)
-        throw Error(deadline.error || alarm.error);
       const nextDue: Due | null =
         dueMode === "time"
           ? (deadline.intent ?? null)
@@ -463,9 +478,7 @@ export function Editor({
             </label>
             <div className="field">
               <div className="due-heading">
-                <label htmlFor={quick ? "quick-due" : "detail-due"}>
-                  {t("截止要求", "Due")}
-                </label>
+                <label htmlFor={dueId}>{t("截止要求", "Due")}</label>
                 <select
                   aria-label={t("截止类型", "Due type")}
                   disabled={switching}
@@ -488,7 +501,8 @@ export function Editor({
                 </select>
               </div>
               <input
-                id={quick ? "quick-due" : "detail-due"}
+                id={dueId}
+                aria-describedby={deadline.error ? dueId + "-error" : undefined}
                 disabled={switching && dueMode === "time"}
                 type={dueMode === "date" ? "date" : "datetime-local"}
                 value={dueMode === "date" ? dueDate : dueTime}
@@ -513,35 +527,31 @@ export function Editor({
                   {deadline.hint}
                 </span>
               )}
+              {timeError(deadline, dueId + "-error")}
             </div>
           </div>
           <div className="field">
-            <label htmlFor={quick ? "quick-reminder" : "detail-reminder"}>
-              {t("提醒时间", "Remind me")}
-            </label>
+            <label htmlFor={alarmId}>{t("提醒时间", "Remind me")}</label>
             <input
-              id={quick ? "quick-reminder" : "detail-reminder"}
+              id={alarmId}
               disabled={switching}
               type="datetime-local"
               aria-describedby={
-                alarm.hint
-                  ? quick
-                    ? "quick-reminder-hint"
-                    : "detail-reminder-hint"
-                  : undefined
+                alarm.error
+                  ? alarmId + "-error"
+                  : alarm.hint
+                    ? alarmId + "-hint"
+                    : undefined
               }
               value={reminder}
               onChange={(e) => editClock("reminder", e.target.value)}
             />
             {alarm.hint && (
-              <span
-                className="meta"
-                role="status"
-                id={quick ? "quick-reminder-hint" : "detail-reminder-hint"}
-              >
+              <span className="meta" role="status" id={alarmId + "-hint"}>
                 {alarm.hint}
               </span>
             )}
+            {timeError(alarm, alarmId + "-error")}
           </div>
           <div className="line editor-meta">
             <label className="check">
@@ -586,7 +596,9 @@ export function Editor({
             <button
               className="primary"
               type="submit"
-              disabled={resolving || !!pendingExtra}
+              disabled={
+                resolving || !!deadline.retry || !!alarm.retry || !!pendingExtra
+              }
             >
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
             </button>

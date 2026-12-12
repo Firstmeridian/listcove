@@ -14,12 +14,34 @@ import {
   type Task,
 } from "./model";
 
+// Keep the automatic selection relative, including when the user switches
+// straight to statistics or export before the new clock has returned.
+export type FilterScope = Query | { calendarToday: Query } | null;
+
+function bounded(base: Query, lower: string, upper: string): Query | null {
+  const from = base.from && base.from > lower ? base.from : lower;
+  const to = base.to && base.to < upper ? base.to : upper;
+  return from > to ? null : { ...base, from, to };
+}
+
+export function resolveScope(scope: FilterScope, today: string) {
+  if (!scope || typeof scope !== "object") return null;
+  if ("calendarToday" in scope) {
+    const base = scope.calendarToday;
+    return base && (base.dimension === "planned" || base.dimension === "due")
+      ? bounded(base, today, today)
+      : null;
+  }
+  // Earlier builds persisted a disjoint selection as reversed bounds.
+  return scope.from && scope.to && scope.from > scope.to ? null : scope;
+}
+
 type Props = {
   base: Query;
   revision: number;
   open: (task: Task, query: Query) => void;
   create: (planned?: string, due?: string) => void;
-  scope: (query: Query | null) => void;
+  scope: (query: FilterScope) => void;
 };
 export function Calendar({ base, revision, open, create, scope }: Props) {
   const t = useText(),
@@ -27,10 +49,24 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     prefs = useContext(Preferences),
     format = useDate();
   const { day: today, switching } = useClock();
-  const [month, setMonth] = useState(() =>
-      localRead("month", today.slice(0, 7)),
-    ),
-    [day, setDay] = useState(() => localRead("calendar.day", today));
+  // Persist only explicit choices. Existing saved dates may be hand-picked.
+  const [selection, setSelection] = useState(() => {
+    const day = localRead<string | null>("calendar.day", null);
+    return typeof day === "string" && day
+      ? {
+          day,
+          month: day === "undated" ? localRead("month", "") : day.slice(0, 7),
+        }
+      : null;
+  });
+  const day = selection?.day ?? today;
+  const month = selection?.month || today.slice(0, 7);
+  const selectDay = (day: string) => {
+    const nextMonth = day === "undated" ? month : day.slice(0, 7);
+    setSelection({ day, month: nextMonth });
+    localWrite("calendar.day", day);
+    localWrite("month", nextMonth);
+  };
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
   );
@@ -44,23 +80,24 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     to = month + "-" + days;
   // null is a known empty intersection. Never send a reversed interval or
   // drop its bounds, which would widen a scoped export or statistics query.
-  const bounded = (lower: string, upper: string): Query | null => {
-    const from = base.from && base.from > lower ? base.from : lower;
-    const to = base.to && base.to < upper ? base.to : upper;
-    return from > to ? null : { ...base, dimension: dim, from, to };
-  };
+  const query = { ...base, dimension: dim };
   const target =
     day === "undated"
       ? base.from || base.to
         ? null
-        : { ...base, dimension: dim, undated: true }
-      : bounded(day, day);
-  const targetKey = JSON.stringify(target);
+        : { ...query, undated: true }
+      : bounded(query, day, day);
+  const filter = selection
+    ? target
+    : {
+        calendarToday: { ...query, today: undefined, timezone: undefined },
+      };
+  const targetKey = JSON.stringify(filter);
   useEffect(() => {
-    scope(target);
+    scope(filter);
   }, [targetKey]);
   // Choosing another day in this month reuses a single unpaginated query.
-  const monthQuery = bounded(from, to);
+  const monthQuery = switching ? null : bounded(query, from, to);
   const monthRead = useQueryRead<{ tasks: Task[] }>(
     "search_tasks",
     monthQuery,
@@ -69,14 +106,13 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
   const rows = monthQuery ? monthRead.value?.tasks : [];
   const undated = useQueryRead<{ tasks: Task[] }>(
     "search_tasks",
-    day === "undated" ? target : null,
+    !switching && day === "undated" ? target : null,
     revision,
   );
   useEffect(() => {
-    localWrite("month", month);
-    localWrite("calendar.day", day);
     localWrite("calendar.dimension", dim);
-  }, [month, day, dim]);
+  }, [dim]);
+  if (switching) return <div className="calendar" inert aria-busy="true" />;
   const counts = new Map<string, number>(),
     matching: Task[] = [];
   for (const row of rows ?? []) {
@@ -92,9 +128,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
   const shift = (n: number) => {
     const next = new Date(origin);
     next.setUTCMonth(next.getUTCMonth() + n);
-    const str = next.toISOString().slice(0, 10);
-    setMonth(str.slice(0, 7));
-    setDay(str);
+    selectDay(next.toISOString().slice(0, 10));
   };
   const weekdays = Array.from({ length: 7 }, (_, i) =>
     new Date(2023, 0, 1 + ((i + prefs.week) % 7)).toLocaleDateString(lang, {
@@ -102,7 +136,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     }),
   );
   return (
-    <div className="calendar" inert={switching}>
+    <div className="calendar">
       <div className="calendar-bar">
         <div className="inline">
           <button
@@ -136,15 +170,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
             <option value="planned">{t("计划日期", "Planned date")}</option>
             <option value="due">{t("截止日期", "Due date")}</option>
           </select>
-          <button
-            onClick={() => {
-              const d = today;
-              setDay(d);
-              setMonth(d.slice(0, 7));
-            }}
-          >
-            {t("今天", "Today")}
-          </button>
+          <button onClick={() => selectDay(today)}>{t("今天", "Today")}</button>
         </div>
       </div>
       {monthRead.failure}
@@ -168,7 +194,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
                 rows ? format(d) + " · " + (counts.get(d) || 0) : format(d)
               }
               aria-pressed={day === d}
-              onClick={() => setDay(d)}
+              onClick={() => selectDay(d)}
             >
               <b>{i + 1}</b>
               {counts.has(d) && <small>{counts.get(d)}</small>}
@@ -180,7 +206,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
         id="day-undated"
         className="link"
         aria-pressed={day === "undated"}
-        onClick={() => setDay("undated")}
+        onClick={() => selectDay("undated")}
       >
         {dim === "planned"
           ? t("无计划日期", "Without a planned date")

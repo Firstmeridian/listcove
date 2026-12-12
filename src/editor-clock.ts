@@ -35,8 +35,9 @@ export function useEditorTime(
   original?: TimeIntent | null,
 ) {
   const t = useText();
-  // One request per edited value. Ignore replies for old inputs, including
-  // when two equal wall times are entered in different zones.
+  // Each field retries its own read. Neither a save nor a change to the
+  // other field can restart it or reuse a reply for an older wall time.
+  const [attempt, setAttempt] = useState(0);
   const request = useMemo(
     () =>
       local && local !== initial?.local
@@ -47,7 +48,7 @@ export function useEditorTime(
   const [reply, setReply] = useState<{
     request: typeof request;
     choice?: Resolved;
-    error?: string;
+    failure?: "gap" | "read";
   }>();
   useEffect(() => {
     if (!request) return;
@@ -57,13 +58,19 @@ export function useEditorTime(
         if (active) setReply({ request, choice });
       },
       (error) => {
-        if (active) setReply({ request, error: errorMessage(error) });
+        if (active)
+          setReply({
+            request,
+            failure: errorMessage(error)?.includes("invalid_local_time")
+              ? "gap"
+              : "read",
+          });
       },
     );
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, attempt]);
   const result = request && reply?.request === request ? reply : undefined;
   const pending = !!request && !result;
   const intent = request ? result?.choice?.intent : local ? original : null;
@@ -83,5 +90,21 @@ export function useEditorTime(
       `重复时段，采用 UTC${clock.offset}`,
       `Repeated hour at UTC${clock.offset}`,
     );
-  return { intent, clock, pending, error: result?.error, hint };
+  const retry =
+    result?.failure === "read"
+      ? () => {
+          setReply(undefined);
+          setAttempt((n) => n + 1);
+        }
+      : undefined;
+  const error =
+    result?.failure === "gap"
+      ? t(
+          "此本地时间不存在，请另选时刻",
+          "This local time does not exist. Choose a different time.",
+        )
+      : retry
+        ? t("暂时无法换算此时间", "Could not resolve this time")
+        : undefined;
+  return { intent, clock, pending, error, retry, hint };
 }

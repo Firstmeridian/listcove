@@ -18,6 +18,7 @@ import {
   call,
   dueDay,
   labelOf,
+  useClock,
   useDate,
   useLanguage,
   useText,
@@ -52,6 +53,7 @@ export function Filters({
 }) {
   const t = useText(),
     [expanded, setExpanded] = useState(false);
+  const { switching } = useClock();
   const update = (patch: Query) => set({ ...filters, ...patch });
   const tags = filters.tag_ids || [];
   // A specific list overrides the global list filter. Do not change the
@@ -62,7 +64,7 @@ export function Filters({
   );
   const tagChoices = useFilterChoices(data.tags, filters.tag_ids);
   return (
-    <div className="filters">
+    <div className="filters" inert={switching}>
       <div className="filter-bar">
         <label className="search-box">
           <Search size={16} />
@@ -216,6 +218,7 @@ type Props = {
   query: Query;
   list?: string;
   sort: string;
+  choiceVersion?: string | null;
   setSort: (s: string) => void;
   canMove: boolean;
   selected: ReadonlyMap<string, "checking" | "selected">;
@@ -230,6 +233,7 @@ export function TaskList({
   query,
   list,
   sort,
+  choiceVersion,
   setSort,
   canMove,
   selected,
@@ -267,20 +271,37 @@ export function TaskList({
       );
     }
   }, [rows]);
-  const move = (from: number, to: number) => {
+  const shared = data.views.find((v) => v.id === list);
+  // null is an explicit precondition: this window saw no shared view.
+  const expectedVersion = shared?.version ?? null;
+  const savedSort = shared?.sort || shared?.base?.sort || "created";
+  const reviewSort =
+    choiceVersion !== undefined &&
+    choiceVersion !== expectedVersion &&
+    sort !== savedSort;
+  const savedLabel =
+    savedSort === "manual"
+      ? t("手动排序", "Manual order")
+      : savedSort === "due"
+        ? t("截止日期", "Due date")
+        : t("创建顺序", "Created order");
+  const drag = useRef<{
+    id: string;
+    list?: string;
+    version: string | null;
+  } | null>(null);
+  const move = (from: number, to: number, version = expectedVersion) => {
     if (!canMove || !list || to < 0 || to >= rows.length || from === to) return;
     const order = rows.map((x) => x.id);
     const [id] = order.splice(from, 1);
     order.splice(to, 0, id);
     pendingMove.current = { id, from, to };
-    const version = data.views.find((v) => v.id === list)?.version;
     void write("reorder", {
       list_id: list,
       order,
-      ...(version ? { expected_version: version } : {}),
+      expected_version: version,
     });
   };
-  const shared = data.views.find((v) => v.id === list);
   const inTrash = query.view === "trash";
   const rowContext = (task: Task) => ({
     id: task.id,
@@ -321,17 +342,25 @@ export function TaskList({
                 void write("save_view", {
                   list_id: list,
                   sort,
-                  ...(shared?.version
-                    ? { expected_version: shared.version }
-                    : {}),
+                  expected_version: expectedVersion,
                 })
               }
             >
-              {t("保存排序", "Save sort")}
+              {reviewSort
+                ? t("确认保存排序", "Confirm save sort")
+                : t("保存排序", "Save sort")}
             </button>
           )}
         </div>
       </div>
+      {reviewSort && (
+        <p role="status" className="meta">
+          {t(
+            `共享排序已更新为${savedLabel}。请核对后再保存当前选择。`,
+            `Shared sorting changed to ${savedLabel}. Review before saving your choice.`,
+          )}
+        </p>
+      )}
       {shared && Object.keys(shared.conflicts || {}).length > 0 && (
         <details className="conflict">
           <summary>
@@ -366,12 +395,16 @@ export function TaskList({
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                const from = rows.findIndex(
-                  (x) =>
-                    x.id ===
-                    e.dataTransfer.getData("application/x-listcove-task"),
+                const start = drag.current;
+                drag.current = null;
+                const id = e.dataTransfer.getData(
+                  "application/x-listcove-task",
                 );
-                if (from >= 0) move(from, i);
+                if (!start || start.list !== list || start.id !== id) return;
+                const from = rows.findIndex((x) => x.id === id);
+                // A workspace refresh while dragging must not advance the
+                // precondition to a version the user did not start from.
+                if (from >= 0) move(from, i, start.version);
               }}
             >
               {selection && (
@@ -478,12 +511,20 @@ export function TaskList({
                 <div className="move-buttons">
                   <span
                     draggable
-                    onDragStart={(e) =>
+                    onDragStart={(e) => {
+                      drag.current = {
+                        id: task.id,
+                        list,
+                        version: expectedVersion,
+                      };
                       e.dataTransfer.setData(
                         "application/x-listcove-task",
                         task.id,
-                      )
-                    }
+                      );
+                    }}
+                    onDragEnd={() => {
+                      drag.current = null;
+                    }}
                     title={t("拖动排序", "Drag to reorder")}
                   >
                     <GripVertical size={15} />

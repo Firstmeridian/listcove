@@ -233,7 +233,15 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             }
             let list = id(v, "list_id")?;
             e.require("list", list)?;
-            if read(e.doc, &format!("o|view|{list}|base"))?.is_none() {
+            // Explicit null means the editor observed no shared view. Check
+            // that observation before creating anything in this edit. Omission
+            // preserves the unconditional command used by internal callers.
+            let manual = if read(e.doc, &format!("o|view|{list}|base"))?.is_some() {
+                let current = project(e.doc, "view", list)?;
+                check_version(v, &current)?;
+                current["sort"] == "manual"
+            } else {
+                ensure!(v["expected_version"].is_null(), "stale_version");
                 field(
                     e.doc,
                     "view",
@@ -241,9 +249,8 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                     "base",
                     &json!({"list_id":list,"sort":"manual"}),
                 )?;
-            }
-            let current = project(e.doc, "view", list)?;
-            check_version(v, &current)?;
+                true
+            };
             if op == "save_view" {
                 let sort = string(v, "sort")?;
                 ensure!(matches!(sort, "manual" | "created" | "due"), "invalid sort");
@@ -251,7 +258,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 e.touch("view", list);
                 return e.result("view", list);
             }
-            ensure!(current["sort"] == "manual", "manual_sort_required");
+            ensure!(manual, "manual_sort_required");
             let ids = strings(&v["order"])?;
             let mut seen = std::collections::BTreeSet::new();
             for tid in &ids {

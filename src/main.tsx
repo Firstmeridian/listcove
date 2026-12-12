@@ -139,7 +139,9 @@ function Workspace({
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [filters, setFilters] = useState<Query>(() => localRead("filters", {})),
-    [sortChoice, setSort] = useState<Record<string, string>>({});
+    [sortChoice, setSort] = useState<
+      Record<string, { sort: string; version: string | null }>
+    >({});
   const [result, setResult] = useState<{
       key: string;
       revision: number;
@@ -172,7 +174,8 @@ function Workspace({
       page,
     );
   const shared = data?.views.find((v) => v.id === list),
-    sort = sortChoice[page] || shared?.sort || shared?.base?.sort || "created";
+    sort =
+      sortChoice[page]?.sort || shared?.sort || shared?.base?.sort || "created";
   const query: Query = {
     ...filters,
     view: list || calendar ? "all" : page,
@@ -310,8 +313,10 @@ function Workspace({
       await call(op, input);
       if (op === "save_view")
         setSort((current) => {
+          const key = "list/" + input.list_id;
+          if (!current[key] || current[key] !== sortChoice[key]) return current;
           const next = { ...current };
-          delete next["list/" + input.list_id];
+          delete next[key];
           return next;
         });
       saved();
@@ -653,7 +658,16 @@ function Workspace({
                     query={query}
                     list={list}
                     sort={sort}
-                    setSort={(s) => setSort({ ...sortChoice, [page]: s })}
+                    choiceVersion={sortChoice[page]?.version}
+                    setSort={(value) =>
+                      setSort((current) => ({
+                        ...current,
+                        [page]: {
+                          sort: value,
+                          version: shared?.version ?? null,
+                        },
+                      }))
+                    }
                     canMove={canMove && ready}
                     selected={selection}
                     select={selectTask}

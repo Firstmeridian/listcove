@@ -88,6 +88,12 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         row["conflicts"]["recurrence"].is_null(),
         "resolve_recurrence_conflict"
     );
+    // A list tombstone doesn't change the template version. Check it once
+    // before advancing coverage, even if this range contains no new dates.
+    ensure!(
+        e.active_reference("list", id(&row, "list_id")?)?,
+        "recurrence_list_unavailable"
+    );
     let rule = &row["recurrence"];
     let start = day(string(rule, "start")?)?;
     let mut until = day(string(v, "through")?)?;
@@ -155,7 +161,8 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         }
         ids.push(tid);
     }
-    let tag_ids = strings(&row["tag_ids"])?;
+    let tag_ids = e.active_tags(&row["tag_ids"])?;
+    let initial_tags = json!(tag_ids);
     for (index, date) in missing {
         let tid = &ids[index];
         let mut base = json!({"series_id":series,"original_date":date,"planned_date":date,"due":null,"reminder":null,"created_at":row["created_at"],"updated_at":e.at,"state":"open","completed_at":null});
@@ -166,7 +173,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         for tag in &tag_ids {
             field(e.doc, "task", tid, &format!("tag.{tag}"), &json!(uid()))?;
         }
-        base["tag_ids"] = row["tag_ids"].clone();
+        base["tag_ids"] = initial_tags.clone();
         e.add_initial_event(tid, "generate_occurrence", base)?;
     }
     put(e.doc, &cursor_key, &json!({"rule":rule,"through":until}))?;

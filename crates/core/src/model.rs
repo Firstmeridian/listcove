@@ -299,12 +299,29 @@ impl<'a> Edit<'a> {
     // No I/O or external state can intervene while this disposable edit owns
     // the document. Mutating a category through touch() invalidates its check.
     pub fn reference(&mut self, kind: &str, id: &str) -> Result<()> {
+        ensure!(self.active_reference(kind, id)?, "not_found");
+        Ok(())
+    }
+    pub fn active_reference(&mut self, kind: &str, id: &str) -> Result<bool> {
         let key = (kind.to_owned(), id.to_owned());
         if !self.references.contains(&key) {
-            self.require(kind, id)?;
+            if self.active_row(kind, id)?.is_none() {
+                return Ok(false);
+            }
             self.references.insert(key);
         }
-        Ok(())
+        Ok(true)
+    }
+    // Deleting a tag leaves its original task registers intact for merging.
+    // New snapshots inherit only the effective memberships of this edit.
+    pub fn active_tags(&mut self, ids: &Value) -> Result<Vec<String>> {
+        let mut active = Vec::new();
+        for tag in strings(ids)? {
+            if self.active_reference("tag", &tag)? {
+                active.push(tag);
+            }
+        }
+        Ok(active)
     }
     pub fn add_event(&mut self, task: &str, op: &str, fields: Value) -> Result<()> {
         let event_id = uid();
@@ -316,10 +333,12 @@ impl<'a> Edit<'a> {
         Ok(())
     }
     pub fn require(&self, kind: &str, id: &str) -> Result<Value> {
+        self.active_row(kind, id)?.context("not_found")
+    }
+    fn active_row(&self, kind: &str, id: &str) -> Result<Option<Value>> {
         valid_id(id)?;
         let row = project(self.doc, kind, id)?;
-        ensure!(row["deleted"] != true, "not_found");
-        Ok(row)
+        Ok((row["deleted"] != true).then_some(row))
     }
 }
 

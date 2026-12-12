@@ -164,3 +164,130 @@ fn event_titles_match_the_normalized_values_saved_by_the_core() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn history_reports_the_version_that_owns_the_current_events() -> Result<()> {
+    let dir = tempdir()?;
+    let mut w = Workspace::open(dir.path())?;
+    let seed = w.command("save_task", json!({"task":{"title":"A"}}))?;
+    let query = json!({"id":seed["id"]});
+    let before = w.command("history", query.clone())?;
+    assert_eq!(before["task_version"], seed["version"]);
+    let edited = w.command("add_step", json!({"id":seed["id"],"title":"first step"}))?;
+    let after = w.command("history", query.clone())?;
+    assert_ne!(before["task_version"], after["task_version"]);
+    assert_eq!(after["task_version"], edited["version"]);
+    assert_eq!(after["events"].as_array().unwrap().len(), 2);
+    w.command("save_task", json!({"task":{"title":"unrelated"}}))?;
+    drop(w);
+    let mut w = Workspace::open(dir.path())?;
+    assert_eq!(w.command("history", query.clone())?, after);
+    let deleted = w.command("delete_task", query.clone())?;
+    let trash = w.command("history", query)?;
+    assert_eq!(trash["task_version"], deleted["version"]);
+    assert_eq!(trash["events"].as_array().unwrap().len(), 3);
+    assert!(w.command("history", json!({"id":"missing"})).is_err());
+    Ok(())
+}
+
+#[test]
+fn generated_tags_and_their_history_exclude_deleted_categories() -> Result<()> {
+    let dir = tempdir()?;
+    let mut w = Workspace::open(dir.path())?;
+    let seed = w.command(
+        "save_task",
+        json!({"task":{"title":"series"},"new_tags":[{"name":"X"},{"name":"Y"}]}),
+    )?;
+    let deleted = &seed["tag_ids"][0];
+    let active = &seed["tag_ids"][1];
+    w.command(
+        "set_recurrence",
+        json!({"id":seed["id"],"start":"2026-12-01","frequency":"daily","timezone":"UTC"}),
+    )?;
+    w.command("delete_tag", json!({"id":deleted}))?;
+    let generated = w.command(
+        "generate_occurrences",
+        json!({"id":seed["id"],"through":"2026-12-02"}),
+    )?;
+    drop(w);
+    let mut w = Workspace::open(dir.path())?;
+    let ids = generated["ids"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    for id in ids {
+        let first = &events(&mut w, id)?[0];
+        assert_eq!(first["fields"]["tag_ids"], json!([active]));
+        // A raw command result also catches a hidden, still-linked tombstone.
+        let edited = w.command("update_task", json!({"id":id,"notes":"keep"}))?;
+        assert_eq!(edited["tag_ids"], json!([active]));
+        w.command("update_task", json!({"id":id,"remove_tags":[active]}))?;
+        let restored = restore(&mut w, id, first, "tag_ids")?;
+        assert_eq!(restored["tag_ids"], json!([active]));
+        assert_eq!(restored["notes"], "keep");
+    }
+    Ok(())
+}
+
+#[test]
+fn tag_edits_record_only_effective_memberships_after_category_deletion() -> Result<()> {
+    let dir = tempdir()?;
+    let mut w = Workspace::open(dir.path())?;
+    let seed = w.command(
+        "save_task",
+        json!({"task":{"title":"A"},"new_tags":[{"name":"X"}]}),
+    )?;
+    let id = &seed["id"];
+    w.command("delete_tag", json!({"id":seed["tag_ids"][0]}))?;
+    let next = w.command("create_tag", json!({"name":"new"}))?;
+    w.command("update_task", json!({"id":id,"add_tags":[next["id"]]}))?;
+    let all = events(&mut w, id)?;
+    let edit = all.iter().find(|e| e["op"] == "update_task").unwrap();
+    assert_eq!(edit["fields"]["tag_ids"], json!([next["id"]]));
+    w.command(
+        "save_task",
+        json!({"id":id,"task":{"remove_tags":[next["id"]]}}),
+    )?;
+    assert_eq!(
+        restore(&mut w, id, edit, "tag_ids")?["tag_ids"],
+        json!([next["id"]])
+    );
+    Ok(())
+}
+
+#[test]
+fn restoring_deleted_categories_cannot_drop_later_edits() -> Result<()> {
+    let dir = tempdir()?;
+    let mut w = Workspace::open(dir.path())?;
+    let seed = w.command(
+        "save_task",
+        json!({"task":{"title":"A"},"new_tags":[{"name":"X"}],"new_list":{"name":"work"}}),
+    )?;
+    let id = &seed["id"];
+    let first = &events(&mut w, id)?[0];
+    w.command("delete_tag", json!({"id":seed["tag_ids"][0]}))?;
+    w.command("delete_list", json!({"id":seed["list_id"]}))?;
+    let active = w.command("create_tag", json!({"name":"X"}))?;
+    w.command(
+        "update_task",
+        json!({"id":id,"notes":"keep","list_id":"inbox","add_tags":[active["id"]]}),
+    )?;
+    // The deleted tag still has a raw task relation, so an add-only check misses it.
+    let before = w.sync_heads()?;
+    for (field, error) in [
+        ("tag_ids", "restore_tag_unavailable"),
+        ("list_id", "restore_list_unavailable"),
+    ] {
+        assert_eq!(
+            restore(&mut w, id, first, field).unwrap_err().to_string(),
+            error
+        );
+    }
+    drop(w);
+    let mut w = Workspace::open(dir.path())?;
+    assert_eq!(w.sync_heads()?, before);
+    let task = w.command("get_task", json!({"id":id}))?;
+    assert_eq!(task["tag_ids"], json!([active["id"]]));
+    assert_eq!(task["list_id"], "inbox");
+    assert_eq!(task["notes"], "keep");
+    assert!(events(&mut w, id)?.contains(first));
+    Ok(())
+}

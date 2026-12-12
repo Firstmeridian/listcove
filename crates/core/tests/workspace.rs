@@ -269,6 +269,61 @@ fn independent_occurrence_fields_and_calendar_rules() -> Result<()> {
     Ok(())
 }
 #[test]
+fn series_generation_checks_known_list_deletion_and_keeps_offline_instances() -> Result<()> {
+    let (dir, mut a) = ws()?;
+    let task = a.command(
+        "save_task",
+        json!({"task":{"title":"template"},"new_list":{"name":"A"}}),
+    )?;
+    let id = &task["id"];
+    let series = a.command(
+        "set_recurrence",
+        json!({"id":id,"start":"2026-12-01","frequency":"daily","timezone":"UTC"}),
+    )?;
+    let batch = json!({"id":id,"expected_version":series["version"],"through":"2026-12-02"});
+    let (_bdir, mut b) = fork(&a)?;
+    let (_cdir, mut offline) = fork(&a)?;
+    a.command("delete_list", json!({"id":task["list_id"]}))?;
+    b.sync_merge(&a.sync_snapshot()?)?;
+    for w in [&mut a, &mut b] {
+        // Local and already-synced deletion leave the template version unchanged.
+        assert_eq!(get(w, id)["version"], series["version"]);
+        let heads = w.sync_heads()?;
+        let err = w
+            .command("generate_occurrences", batch.clone())
+            .unwrap_err();
+        assert_eq!(err.to_string(), "recurrence_list_unavailable");
+        assert_eq!(w.sync_heads()?, heads);
+        assert_eq!(w.command("search_tasks", json!({}))?["total"], 1);
+    }
+    drop(a);
+    let mut a = Workspace::open(dir.path())?;
+    let moved = a.command("update_task", json!({"id":id,"list_id":"inbox"}))?;
+    let generated = a.command(
+        "generate_occurrences",
+        json!({"id":id,"expected_version":moved["version"],"through":"2026-12-02"}),
+    )?;
+    // The rejected generation hasn't advanced the coverage cursor.
+    let ids = generated["ids"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    for instance in ids {
+        assert_eq!(get(&mut a, instance)["list_id"], "inbox");
+    }
+    // A peer that couldn't see the deletion may still have generated and edited them.
+    assert_eq!(offline.command("generate_occurrences", batch)?, generated);
+    offline.command("update_task", json!({"id":ids[0],"notes":"keep"}))?;
+    b.sync_merge(&offline.sync_snapshot()?)?;
+    offline.sync_merge(&b.sync_snapshot()?)?;
+    for instance in ids {
+        let row = get(&mut b, instance);
+        assert_eq!(row, get(&mut offline, instance));
+        assert_eq!(row["unassigned"], true);
+    }
+    assert_eq!(get(&mut b, &ids[0])["notes"], "keep");
+    Ok(())
+}
+
+#[test]
 fn scoped_exchange_and_native_restore_with_real_file() -> Result<()> {
     let (dir, mut a) = ws()?;
     let raw = b"test\x00attachment\r\n\xff";

@@ -140,7 +140,8 @@ fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
         }
     }
     if changed_tags {
-        changes["tag_ids"] = project(e.doc, "task", task)?["tag_ids"].clone();
+        let row = project(e.doc, "task", task)?;
+        changes["tag_ids"] = json!(e.active_tags(&row["tag_ids"])?);
     }
     if changes.as_object().is_some_and(|v| !v.is_empty()) {
         e.add_event(task, "update_task", changes)?;
@@ -322,6 +323,11 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             let val = event["fields"].get(k).context("field_not_in_event")?;
             if k == "tag_ids" {
                 let desired = std::collections::BTreeSet::from_iter(strings(val)?);
+                // A deleted tag may still be linked in the raw document. A
+                // difference-only check would let it replace valid user tags.
+                for tag in &desired {
+                    ensure!(e.active_reference("tag", tag)?, "restore_tag_unavailable");
+                }
                 let current = std::collections::BTreeSet::from_iter(strings(&row["tag_ids"])?);
                 tags(
                     e,
@@ -338,6 +344,12 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             } else if matches!(k, "decision" | "recurrence") {
                 field(e.doc, "task", tid, k, val)?;
             } else {
+                if k == "list_id" {
+                    ensure!(
+                        e.active_reference("list", val.as_str().context("list_id")?)?,
+                        "restore_list_unavailable"
+                    );
+                }
                 assign(e, tid, k, val)?;
             }
             changed[k] = val.clone();

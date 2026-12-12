@@ -482,14 +482,29 @@ impl Workspace {
                 )
             }
             "history" => {
-                let mut stmt=self.conn.prepare("SELECT body FROM activity WHERE task_id=? ORDER BY json_extract(body,'$.at') DESC,id DESC")?;
                 let task = id(&v, "id")?;
+                // The sole host owns this command throughout both indexed reads.
+                // Bind recovery to the task version read alongside the events.
+                let version: String = self
+                    .conn
+                    .query_row(
+                        "SELECT json_extract(body,'$.version') FROM object
+                         WHERE kind='task' AND id=?",
+                        [task],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .context("not_found")?;
+                let mut stmt = self.conn.prepare(
+                    "SELECT body FROM activity WHERE task_id=?
+                     ORDER BY json_extract(body,'$.at') DESC,id DESC",
+                )?;
                 let mut rows = stmt
                     .query_map([task], |r| r.get::<_, String>(0))?
                     .map(|x| Ok(serde_json::from_str::<Value>(&x?)?))
                     .collect::<Result<Vec<_>>>()?;
                 history::complete(&self.doc, task, &mut rows)?;
-                Ok(json!({"events":rows}))
+                Ok(json!({"events":rows,"task_version":version}))
             }
             "export_json" | "preview_export" => self.export_json(&v, op == "preview_export"),
             "preview_import" => self.preview_import(&v["document"]),

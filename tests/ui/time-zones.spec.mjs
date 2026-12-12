@@ -477,13 +477,24 @@ test("规则使用固定城市，重启和修改显示时区不改变已存规�
   ).toHaveCount(0);
   await dialog(page).getByRole("textbox", { name: "搜索选项" }).fill("伦敦");
   await dialog(page).getByRole("radio", { name: "伦敦", exact: true }).click();
-  await dialog(page)
-    .getByRole("button", { name: "保存重复规则", exact: true })
-    .click();
-  await expect
-    .poll(async () => (await call("get_task", { id })).recurrence?.timezone)
-    .toBe("Europe/London");
+  const saving = app.holdNextReply("set_recurrence");
+  try {
+    await dialog(page)
+      .getByRole("button", { name: "保存重复规则", exact: true })
+      .click();
+    await saving.received;
+    expect((await call("get_task", { id })).recurrence.timezone).toBe(
+      "Europe/London",
+    );
+    // Rust has committed, but the editor still owns an in-flight save.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeVisible();
+  } finally {
+    saving.release();
+  }
+  await expect(dialog(page)).toContainText("本机已保存");
   await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
   await setZone(page, "东京", "东京");
   await app.restart();
   await jump(page, "all");
@@ -519,4 +530,230 @@ test("旧 WebView 不支持列举时区时仍能选择城市，目录读取失�
   await page.getByRole("radio", { name: "东京", exact: true }).click();
   await expect(picker).toHaveText("东京");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("切换时区在途时保留新标题，收到回执后才可输入截止时刻、提醒和保存", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const q = page.locator(".composer");
+  const hold = app.holdNextReply(
+    "desktop_clock",
+    (input) => input.timezone === "UTC",
+  );
+  const alarm = q.locator("#quick-reminder");
+  const title = q.locator("#quick-title");
+  const mode = q.getByLabel("截止类型");
+  const submit = q.getByRole("button", { name: "保存", exact: true });
+  try {
+    await setZone(page, "UTC");
+    await hold.received;
+    await jump(page, "calendar");
+    await expect(page.locator(".calendar")).toHaveAttribute("inert", "");
+    await jump(page, "stats");
+    await page.getByLabel("统计范围").selectOption("true");
+    await expect(page.getByText("当前筛选没有匹配的任务")).toHaveCount(0);
+    await expect(page.locator(".metrics")).toHaveCount(0);
+    await jump(page, "data");
+    await page
+      .getByRole("combobox", { name: "范围", exact: true })
+      .selectOption("filter");
+    await expect(page.getByText("当前筛选没有匹配的任务")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "预览范围" })).toBeDisabled();
+    await jump(page, "all");
+    await expect(page.locator(".tasks")).toHaveAttribute("inert", "");
+    await title.fill("切换时区中的任务");
+    await expect(alarm).toBeDisabled();
+    await expect(mode).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await title.press("Enter");
+    expect((await call("snapshot")).tasks).toEqual([]);
+  } finally {
+    hold.release();
+  }
+  await expect(title).toHaveValue("切换时区中的任务");
+  await mode.selectOption("time");
+  await q.locator("#quick-due").fill("2027-01-19T17:00");
+  await alarm.fill("2027-01-19T16:30");
+  await submit.click();
+  await expect(row(page, "切换时区中的任务")).toBeVisible();
+  await app.restart();
+  expect((await call("snapshot")).tasks[0]).toMatchObject({
+    reminder: { at: "2027-01-19T16:30:00.000Z", timezone: "UTC" },
+    due: { at: "2027-01-19T17:00:00.000Z", timezone: "UTC" },
+  });
+});
+
+test("切换时区失败可重试，保留原有草稿的值和输入时区", async ({ app }) => {
+  const { page, call } = app;
+  const q = page.locator(".composer");
+  const title = q.locator("#quick-title");
+  const alarm = q.locator("#quick-reminder");
+  await title.fill("已有提醒草稿");
+  await alarm.fill("2027-01-19T16:30");
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    let fail = true;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (
+        fail &&
+        args?.op === "desktop_clock" &&
+        args.input.timezone === "UTC"
+      ) {
+        fail = false;
+        throw Error("test-clock");
+      }
+      return invoke(cmd, args);
+    };
+  });
+  await setZone(page, "UTC");
+  await expect(page.getByRole("alert")).toContainText("无法切换时区");
+  await jump(page, "all");
+  await title.click();
+  await expect(alarm).toHaveValue("2027-01-19T16:30");
+  await expect(alarm).toBeDisabled();
+  const hold = app.holdNextReply(
+    "desktop_clock",
+    (input) => input.timezone === "UTC",
+  );
+  try {
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await hold.received;
+    await title.click();
+    await expect(alarm).toBeDisabled();
+    await expect(page.getByText(/正在切换时区/)).toHaveCount(1);
+  } finally {
+    hold.release();
+  }
+  await title.click();
+  await expect(q).toContainText("仍按香港时间保存");
+  await expect(alarm).toHaveValue("2027-01-19T16:30");
+  await q.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(row(page, "已有提醒草稿")).toBeVisible();
+  expect((await call("snapshot")).tasks[0].reminder).toEqual({
+    at: "2027-01-19T08:30:00.000Z",
+    timezone: "Asia/Hong_Kong",
+  });
+});
+
+test("连续切换时区时迟到的旧回执不会解锁新输入", async ({ app }) => {
+  const { page, call } = app;
+  const first = app.holdNextReply(
+    "desktop_clock",
+    (input) => input.timezone === "UTC",
+  );
+  let second;
+  try {
+    await setZone(page, "UTC");
+    await first.received;
+    second = app.holdNextReply(
+      "desktop_clock",
+      (input) => input.timezone === "Asia/Tokyo",
+    );
+    await setZone(page, "东京");
+    await second.received;
+    first.release();
+    await jump(page, "all");
+    await page.locator("#quick-title").fill("东京任务");
+    await expect(page.locator("#quick-reminder")).toBeDisabled();
+  } finally {
+    first.release();
+    second?.release();
+  }
+  await page.locator("#quick-reminder").fill("2027-01-19T16:30");
+  await page
+    .locator(".composer")
+    .getByRole("button", { name: "保存", exact: true })
+    .click();
+  await expect(row(page, "东京任务")).toBeVisible();
+  expect((await call("snapshot")).tasks[0].reminder).toEqual({
+    at: "2027-01-19T07:30:00.000Z",
+    timezone: "Asia/Tokyo",
+  });
+});
+
+test.describe("System time zone changes in a detail dialog", () => {
+  test.use({ timezoneId: "" });
+  test("详情首读未返回就切换时区，旧的今天范围不得打开已移出的任务", async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    await page.clock.setFixedTime(new Date("2026-11-30T23:30:00Z"));
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setTimezoneOverride", {
+      timezoneId: "Asia/Hong_Kong",
+    });
+    await call("save_task", {
+      task: { title: "跨日", planned_date: "2026-12-01" },
+    });
+    await page.reload();
+    await jump(page, "today");
+    const detail = app.holdNextReply("get_task");
+    const clock = app.holdNextReply(
+      "desktop_clock",
+      (input) => input.timezone === "UTC",
+    );
+    try {
+      await row(page, "跨日").click();
+      await detail.received;
+      await session.send("Emulation.setTimezoneOverride", {
+        timezoneId: "UTC",
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await clock.received;
+      await expect(dialog(page).getByText(/正在切换时区/)).toBeVisible();
+      detail.release();
+    } finally {
+      detail.release();
+      clock.release();
+    }
+    await expect(page.getByRole("alert")).toContainText("任务已移出当前范围");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(row(page, "跨日")).toHaveCount(0);
+  });
+
+  test("系统切换时区在途时详情保留输入，重复规则的默认日期和城市在生效后更新", async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    await page.clock.setFixedTime(new Date("2026-11-30T23:30:00Z"));
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setTimezoneOverride", {
+      timezoneId: "Asia/Hong_Kong",
+    });
+    const { id } = await call("save_task", { task: { title: "时钟切换" } });
+    await page.reload();
+    await row(page, "时钟切换").click();
+    const d = dialog(page);
+    await d.getByLabel("备注").fill("保留输入");
+    await d.getByText("重复任务", { exact: true }).click();
+    const through = d.getByLabel("生成实例至");
+    await expect(through).toHaveValue("2026-12-01");
+    const hold = app.holdNextReply(
+      "desktop_clock",
+      (input) => input.timezone === "UTC",
+    );
+    try {
+      await session.send("Emulation.setTimezoneOverride", {
+        timezoneId: "UTC",
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await hold.received;
+      await expect(d.getByLabel("提醒时间")).toBeDisabled();
+      await expect(d.getByLabel("间隔")).toBeDisabled();
+      await expect(d.getByText(/正在切换时区/)).toBeVisible();
+    } finally {
+      hold.release();
+    }
+    await expect(d.getByLabel("备注")).toHaveValue("保留输入");
+    await expect(d.getByRole("button", { name: "规则时区" })).toHaveText("UTC");
+    await expect(through).toHaveValue("2026-11-30");
+    await d.getByLabel("提醒时间").fill("2027-01-19T16:30");
+    await save(page);
+    await expect(d).toHaveCount(0);
+    expect(await call("get_task", { id })).toMatchObject({
+      notes: "保留输入",
+      reminder: { at: "2027-01-19T16:30:00.000Z", timezone: "UTC" },
+    });
+  });
 });

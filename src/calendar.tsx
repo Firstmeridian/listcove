@@ -26,7 +26,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     lang = useLanguage(),
     prefs = useContext(Preferences),
     format = useDate();
-  const { day: today } = useClock();
+  const { day: today, switching } = useClock();
   const [month, setMonth] = useState(() =>
       localRead("month", today.slice(0, 7)),
     ),
@@ -102,7 +102,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     }),
   );
   return (
-    <div className="calendar">
+    <div className="calendar" inert={switching}>
       <div className="calendar-bar">
         <div className="inline">
           <button

@@ -7,6 +7,7 @@ import {
   errorMessage,
   labelOf,
   useLanguage,
+  useClock,
   useText,
   type Query,
   type Category,
@@ -80,6 +81,7 @@ export function DataSettings({
     groups = scope === "group" ? available(data.groups) : [],
     list = lists.some((l) => l.id === chosenList) ? chosenList : "",
     group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
+  const { switching } = useClock();
   const emptyFilter = scope === "filter" && query === null;
   const filter = scope === "filter" ? query : null;
   const missingLists = hasUnavailable(data.lists, filter?.list_ids);
@@ -216,7 +218,7 @@ export function DataSettings({
             )}
           </p>
         )}
-        {emptyFilter && (
+        {!switching && emptyFilter && (
           <p className="meta">
             {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
           </p>

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
 import { zoneLabel } from "./zone-picker";
-import { Picker } from "./controls";
+import { Picker, useModalDismiss } from "./controls";
 import {
   available,
   call,
@@ -16,7 +16,7 @@ import {
   type Task,
 } from "./model";
 import { useEditorTime } from "./editor-clock";
-import { TaskExtras, type PendingExtra } from "./extras";
+import { TaskExtras, useExtraDrafts, type PendingExtra } from "./extras";
 
 type Props = {
   snapshot: WorkspaceMeta;
@@ -27,7 +27,7 @@ type Props = {
   due?: string;
   close: () => void;
   saved: () => void;
-  refresh: (savedRule?: Task) => void;
+  refresh: (receipt?: Task, ordinary?: boolean) => void;
 };
 export function Editor({
   snapshot,
@@ -43,7 +43,17 @@ export function Editor({
   const t = useText(),
     lang = useLanguage(),
     formatDate = useDate();
-  const original = useRef(task).current;
+  const [original, setOriginal] = useState(task);
+  const drafts = useExtraDrafts();
+  const [savedInPlace, setSavedInPlace] = useState(false),
+    [confirmClose, setConfirmClose] = useState(false);
+  const unsaved = drafts.draft
+    ? drafts.step.trim()
+      ? t("重复规则和步骤尚未保存", "The recurrence rule and step are unsaved")
+      : t("重复规则尚未保存", "The recurrence rule is unsaved")
+    : drafts.step.trim()
+      ? t("步骤尚未保存", "The step is unsaved")
+      : "";
   const [title, setTitle] = useState(original?.title ?? ""),
     [notes, setNotes] = useState(original?.notes ?? "");
   const pageList = defaultList ?? "inbox";
@@ -67,7 +77,7 @@ export function Editor({
   const initialTimes = original?.editor_times;
   const [dueTime, setDueTime] = useState(initialTimes?.due?.local ?? ""),
     [reminder, setReminder] = useState(initialTimes?.reminder?.local ?? "");
-  const { zone, system } = useClock();
+  const { zone, system, switching } = useClock();
   const [enteredZone, setEnteredZone] = useState<string>();
   const editZone =
     initialTimes?.due || initialTimes?.reminder
@@ -85,7 +95,7 @@ export function Editor({
     initialTimes?.reminder,
     original?.reminder,
   );
-  const resolving = deadline.pending || alarm.pending;
+  const resolving = switching || deadline.pending || alarm.pending;
   function editClock(field: "due" | "reminder", value: string) {
     const other = field === "due" ? reminder : dueTime;
     setEnteredZone(value || other ? editZone : undefined);
@@ -99,36 +109,45 @@ export function Editor({
     [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
     [error, setError] = useState("");
   const inputLocked = busy || pendingExtra === "close";
+  function requestClose() {
+    if (!unsaved) return close();
+    if (!busy && !pendingExtra) setConfirmClose(true);
+  }
+  useModalDismiss(requestClose);
   const lock = useRef(false),
     composing = useRef(false),
     form = useRef<HTMLFormElement>(null);
   const request = useRef({ body: "", key: "" });
-  // Extensions can be edited independently within this detail view. A changed
-  // ordinary field or candidate still requires a fresh version check.
-  const contentKeys = [
-    "title",
-    "notes",
-    "list_id",
-    "tag_ids",
-    "priority",
-    "planned_date",
-    "due",
-    "reminder",
-    "deleted",
-  ] as const;
-  const editorConflicts = (row: Task) =>
-    Object.entries(row.conflicts).filter(
-      ([key]) => key !== "recurrence" && !key.startsWith("step."),
-    );
-  const sameContent =
-    original &&
-    task &&
-    JSON.stringify(editorConflicts(original)) ===
-      JSON.stringify(editorConflicts(task)) &&
-    contentKeys.every(
-      (k) => JSON.stringify(original[k]) === JSON.stringify(task[k]),
-    );
-  const expectedVersion = sameContent ? task?.version : original?.version;
+  // The two immutable snapshots only change on a loaded task or receipt.
+  // Avoid serializing unchanged task data on each ordinary or step keystroke.
+  const expectedVersion = useMemo(() => {
+    if (!task || !original || original.version === task.version)
+      return original?.version;
+    // Extensions can be edited independently within this detail view. A changed
+    // ordinary field or candidate still requires a fresh version check.
+    const contentKeys = [
+      "title",
+      "notes",
+      "list_id",
+      "tag_ids",
+      "priority",
+      "planned_date",
+      "due",
+      "reminder",
+      "deleted",
+    ] as const;
+    const editorConflicts = (row: Task) =>
+      Object.entries(row.conflicts).filter(
+        ([key]) => key !== "recurrence" && !key.startsWith("step."),
+      );
+    const sameContent =
+      JSON.stringify(editorConflicts(original)) ===
+        JSON.stringify(editorConflicts(task)) &&
+      contentKeys.every(
+        (k) => JSON.stringify(original[k]) === JSON.stringify(task[k]),
+      );
+    return sameContent ? task.version : original.version;
+  }, [original, task]);
   useEffect(() => {
     if (!quick) return;
     const out = (e: PointerEvent) => {
@@ -140,10 +159,9 @@ export function Editor({
   // A blank quick form follows navigation. Once it has task data, keep the
   // list where editing began unless the user explicitly chooses another.
   const hasDraftFields = Boolean(
-    title ||
+    title.trim() ||
     notes ||
     tags.length ||
-    newTags.length ||
     important ||
     plan ||
     dueDate ||
@@ -191,8 +209,9 @@ export function Editor({
     }
     lock.current = true;
     setBusy(true);
+    setSavedInPlace(false);
     setError("");
-    let persisted = false;
+    setConfirmClose(false);
     try {
       const newList = newLists.find((x) => x.id === effectiveList);
       const freshTags = newTags.filter((x) => tags.includes(x.id));
@@ -241,11 +260,40 @@ export function Editor({
       const encoded = JSON.stringify(body);
       if (encoded !== request.current.body)
         request.current = { body: encoded, key: crypto.randomUUID() };
-      await call("save_task", {
+      const receipt = await call<Task>("save_task", {
         ...body,
         idempotency_key: request.current.key,
       });
-      persisted = true;
+      if (!original || !unsaved) {
+        saved();
+        return;
+      }
+      // Keep independent drafts mounted. Rebase only the submitted fields
+      // using real category IDs and the exact wall times accepted by Rust.
+      const deleted = new Set(
+        snapshot.tags.filter((x) => x.deleted).map((x) => x.id),
+      );
+      const next = {
+        ...receipt,
+        tag_ids: receipt.tag_ids.filter((id) => !deleted.has(id)),
+        editor_times: {
+          timezone: editZone,
+          due: receipt.due && "at" in receipt.due ? deadline.clock : undefined,
+          reminder: receipt.reminder ? alarm.clock : undefined,
+        },
+      };
+      setOriginal(next);
+      setTitle(next.title);
+      setChosenList(next.list_id);
+      setTags(next.tag_ids);
+      setNewLists([]);
+      setNewTags([]);
+      setEnteredZone(undefined);
+      setDueMode(next.editor_times.due ? "time" : "date");
+      setDueDate(next.due && "date" in next.due ? next.due.date : "");
+      setDueTime(next.editor_times.due?.local ?? "");
+      setSavedInPlace(true);
+      refresh(next, true);
     } catch (err) {
       setExpanded(true);
       const message = errorMessage(err);
@@ -261,7 +309,6 @@ export function Editor({
       lock.current = false;
       setBusy(false);
     }
-    if (persisted) saved();
   }
   const addCategory = (kind: "list" | "tag", name: string) => {
     const item = { id: "draft-" + crypto.randomUUID(), name, deleted: false };
@@ -293,9 +340,20 @@ export function Editor({
           if (e.key === "Enter") e.stopPropagation();
           return;
         }
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        if (
+          e.key === "Enter" &&
+          !e.defaultPrevented &&
+          (e.metaKey || e.ctrlKey)
+        ) {
           e.preventDefault();
           form.current?.requestSubmit();
+        } else if (
+          e.key === "Enter" &&
+          e.target instanceof HTMLInputElement &&
+          (e.target.type === "checkbox" || e.target.type === "radio")
+        ) {
+          // A native form may activate its submit button from these controls.
+          e.preventDefault();
         }
         if (e.key === "Escape" && quick) {
           setExpanded(false);
@@ -410,6 +468,7 @@ export function Editor({
                 </label>
                 <select
                   aria-label={t("截止类型", "Due type")}
+                  disabled={switching}
                   value={dueMode}
                   onChange={(e) => {
                     const mode = e.target.value;
@@ -430,6 +489,7 @@ export function Editor({
               </div>
               <input
                 id={quick ? "quick-due" : "detail-due"}
+                disabled={switching && dueMode === "time"}
                 type={dueMode === "date" ? "date" : "datetime-local"}
                 value={dueMode === "date" ? dueDate : dueTime}
                 onChange={(e) => {
@@ -461,6 +521,7 @@ export function Editor({
             </label>
             <input
               id={quick ? "quick-reminder" : "detail-reminder"}
+              disabled={switching}
               type="datetime-local"
               aria-describedby={
                 alarm.hint
@@ -503,8 +564,23 @@ export function Editor({
               {error}
             </div>
           )}
+          {unsaved && (
+            <p className="meta" role="status">
+              {savedInPlace &&
+                !hasUnsavedChanges &&
+                t("任务已保存。", "Task saved. ")}
+              {unsaved}
+              {busy || pendingExtra
+                ? t("，正在处理，请稍候。", ". Waiting for changes to save.")
+                : t("，请在下方单独保存。", ". Save separately below.")}
+            </p>
+          )}
           <div className="actions">
-            <button type="button" onClick={close}>
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={!!unsaved && !!pendingExtra}
+            >
               {t("取消", "Cancel")}
             </button>
             <button
@@ -515,6 +591,20 @@ export function Editor({
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
             </button>
           </div>
+          {confirmClose && unsaved && (
+            <div className="actions">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmClose(false)}
+              >
+                {t("继续编辑", "Keep editing")}
+              </button>
+              <button type="button" className="danger" onClick={close}>
+                {t("放弃草稿并关闭", "Discard drafts and close")}
+              </button>
+            </div>
+          )}
         </fieldset>
       )}
     </form>
@@ -522,13 +612,17 @@ export function Editor({
   if (quick) return taskForm;
   // The independent controls in TaskExtras must not affect form validity.
   return (
-    <div className="editor">
+    <div className="editor" onInputCapture={() => setConfirmClose(false)}>
       {taskForm}
       {original && (
         <TaskExtras
+          drafts={drafts}
           hasDraft={hasUnsavedChanges}
           busy={busy || !!pendingExtra}
-          setPending={setPendingExtra}
+          setPending={(action) => {
+            if (action) setConfirmClose(false);
+            setPendingExtra(action);
+          }}
           task={task ?? original}
           editorVersion={expectedVersion ?? original.version}
           refresh={refresh}

@@ -25,10 +25,21 @@ type EventRecord = {
   op: string;
   author: string;
   fields: Record<string, unknown>;
+  initial_fields_unavailable?: boolean;
 };
 export type PendingExtra = "edit" | "close" | null;
+type Rule = NonNullable<Task["recurrence"]>;
+export function useExtraDrafts() {
+  const [step, setStep] = useState("");
+  const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
+    null,
+  );
+  return { step, setStep, draft, setDraft };
+}
+
 export function TaskExtras({
   task,
+  drafts,
   editorVersion,
   hasDraft,
   busy,
@@ -37,6 +48,7 @@ export function TaskExtras({
   close,
 }: {
   task: Task;
+  drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
   hasDraft: boolean;
   busy: boolean;
@@ -46,17 +58,14 @@ export function TaskExtras({
 }) {
   const t = useText(),
     formatDate = useDate();
-  const [step, setStep] = useState(""),
-    [err, setErr] = useState("");
+  const { step, setStep, draft, setDraft } = drafts;
+  const [err, setErr] = useState("");
   const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
     key.startsWith("step."),
   );
-  type Rule = NonNullable<Task["recurrence"]>;
-  const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
-    null,
-  );
-  const { zone, day } = useClock();
-  const [through, setThrough] = useState(day);
+  const { zone, day, switching } = useClock();
+  const [chosenThrough, setThrough] = useState<string>();
+  const through = chosenThrough ?? day;
   const rule = draft?.rule ??
     task.recurrence ?? {
       frequency: "weekly",
@@ -70,6 +79,9 @@ export function TaskExtras({
   // is unchanged, then check the latest observed task version at commit.
   const basis = JSON.stringify([task.recurrence, task.conflicts?.recurrence]);
   const staleRule = !!draft && draft.basis !== basis;
+  // Generation copies title, notes, list, priority and tags. The editor may
+  // still show the prior values after a background refresh of the rule.
+  const staleSource = editorVersion !== task.version;
   const invalidInterval =
     !Number.isInteger(rule.interval) ||
     rule.interval < 1 ||
@@ -227,7 +239,7 @@ export function TaskExtras({
     try {
       await mutate(op, {
         ...(saving ? rule : { through }),
-        expected_version: task.version,
+        expected_version: saving ? task.version : editorVersion,
       });
       if (saving) setDraft(null);
     } catch (error) {
@@ -240,8 +252,8 @@ export function TaskExtras({
               "The task changed before the rule could be saved.",
             )
           : t(
-              "任务已更新，未生成实例。请核对最新规则后重试。",
-              "The task changed. No occurrences were generated. Review the latest rule and try again.",
+              "任务已更新，未生成实例。请核对任务内容和重复规则后重试。",
+              "The task changed. No occurrences were generated. Review the task and its rule before trying again.",
             ),
       );
     }
@@ -458,7 +470,7 @@ export function TaskExtras({
             <Repeat size={17} />
             {t("重复任务", "Recurrence")}
           </summary>
-          <div className="section-body">
+          <fieldset className="bare section-body" disabled={switching}>
             <div className="columns">
               <label>
                 {t("频率", "Frequency")}
@@ -582,16 +594,34 @@ export function TaskExtras({
                 onChange={(e) => setThrough(e.target.value)}
               />
             </label>
+            {staleSource ? (
+              <p className="meta" role="status">
+                {t(
+                  "任务内容已更新。请重新打开任务，核对标题、清单等内容后再生成实例。",
+                  "The task changed. Reopen it to review the title, list and other details before generating occurrences.",
+                )}
+              </p>
+            ) : hasDraft && task.recurrence ? (
+              <p className="meta" role="status">
+                {t(
+                  "生成实例将使用已保存的任务内容，不含当前草稿。要使用修改后的内容，请先保存任务。",
+                  "Occurrences use the saved task details. Save the task first to include your edits.",
+                )}
+              </p>
+            ) : null}
             <button
               type="button"
               disabled={
-                !!draft || !task.recurrence || !!task.conflicts?.recurrence
+                staleSource ||
+                !!draft ||
+                !task.recurrence ||
+                !!task.conflicts?.recurrence
               }
               onClick={() => void run(() => applyRule("generate_occurrences"))}
             >
               {t("生成实例", "Generate occurrences")}
             </button>
-          </div>
+          </fieldset>
         </details>
       )}
       <details
@@ -634,6 +664,14 @@ export function TaskExtras({
           </label>
           {selected && (
             <>
+              {selected.initial_fields_unavailable && (
+                <p className="meta" role="status">
+                  {t(
+                    "无法确认此旧记录的部分初始值，仅可恢复下方列出的字段。",
+                    "Some initial values in this earlier record could not be verified. Only the fields listed below can be restored.",
+                  )}
+                </p>
+              )}
               <label>
                 {t("字段", "Field")}
                 <select

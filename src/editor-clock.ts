@@ -83,5 +83,5 @@ export function useEditorTime(
       `重复时段，采用 UTC${clock.offset}`,
       `Repeated hour at UTC${clock.offset}`,
     );
-  return { intent, pending, error: result?.error, hint };
+  return { intent, clock, pending, error: result?.error, hint };
 }

@@ -109,6 +109,113 @@ test("解决重复规则冲突后可在原详情保存备注", async ({ app }) =
   expect(saved.notes).toBe("规则已核对");
 });
 
+test("生成实例不能采用详情未显示的新标题、备注和清单", async ({ app }) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "新清单" });
+  const { id } = await call("save_task", {
+    task: { title: "原标题", notes: "原备注" },
+  });
+  const day = "2026-11-15";
+  await call("set_recurrence", {
+    id,
+    start: day,
+    frequency: "daily",
+    timezone: "UTC",
+  });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  const generate = button(dialog, "生成实例");
+  const open = async () => {
+    await page.locator(".task-content").click();
+    await dialog.getByText("重复任务", { exact: true }).click();
+    await dialog.getByLabel("生成实例至").fill(day);
+  };
+  await open();
+  const changed = { title: "新标题", notes: "新备注", list_id: list.id };
+  await call("update_task", { id, ...changed });
+  // Before refresh the core rejects this write. After refresh the rule
+  // is unchanged, but its source fields are no longer the ones on screen.
+  await generate.click();
+  await expect(dialog.getByRole("alert")).toContainText("未生成实例");
+  await expect(page.locator(".task-content")).toContainText(changed.title);
+  await expect(dialog.getByLabel("任务标题")).toHaveValue("原标题");
+  await expect(dialog.getByLabel("备注")).toHaveValue("原备注");
+  await expect(button(dialog, "所属清单")).toHaveText("收集箱");
+  await expect(generate).toBeDisabled();
+  await expect(dialog.getByText(/核对标题、清单/)).toBeVisible();
+  await dialog.getByLabel("间隔").fill("2");
+  await button(dialog, "保存重复规则").click();
+  await expect(button(dialog, "保存重复规则")).toBeEnabled();
+  await expect(generate).toBeDisabled();
+  await app.restart();
+  expect((await call("snapshot")).tasks).toMatchObject([
+    { id, ...changed, recurrence: { interval: 2 } },
+  ]);
+  await open();
+  await expect(dialog.getByLabel("任务标题")).toHaveValue(changed.title);
+  await expect(button(dialog, "所属清单")).toHaveText("新清单");
+  await generate.click();
+  await expect(dialog).toContainText("本机已保存");
+  await app.restart();
+  expect(
+    (await call("snapshot")).tasks.filter((t) => t.series_id === id),
+  ).toMatchObject([{ ...changed, original_date: day }]);
+});
+
+test("生成实例提示使用已保存内容，原地保存后才继承新标题和清单", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "待选清单" });
+  const { id } = await call("save_task", { task: { title: "初始标题" } });
+  const start = "2026-11-15",
+    next = "2026-11-16";
+  await call("set_recurrence", {
+    id,
+    start,
+    frequency: "daily",
+    timezone: "UTC",
+  });
+  await page.reload();
+  await page.locator(".task-content").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("任务标题").fill("草稿标题");
+  await button(dialog, "所属清单").click();
+  await dialog.getByRole("radio", { name: "待选清单" }).click();
+  await expect(button(dialog, "所属清单")).toHaveText("待选清单");
+  await dialog.getByText("重复任务", { exact: true }).click();
+  const through = dialog.getByLabel("生成实例至");
+  await through.fill(start);
+  const generate = button(dialog, "生成实例");
+  const warning = dialog.getByText(/使用已保存的任务内容/);
+  await expect(warning).toBeVisible();
+  await generate.click();
+  await expect(dialog).toContainText("本机已保存");
+  await expect(dialog.getByLabel("任务标题")).toHaveValue("草稿标题");
+  await dialog.locator("summary").filter({ hasText: "任务步骤" }).click();
+  await dialog.getByLabel("步骤名称").fill("下一步");
+  await button(dialog, "保存").click();
+  await expect(dialog).toContainText("任务已保存。步骤尚未保存");
+  await expect(warning).toHaveCount(0);
+  await button(dialog, "添加").click();
+  await expect(dialog.getByRole("checkbox", { name: "下一步" })).toBeVisible();
+  await through.fill(next);
+  await generate.click();
+  await expect.poll(async () => (await call("snapshot")).tasks.length).toBe(3);
+  await app.restart();
+  const { tasks } = await call("snapshot");
+  expect(tasks.find((t) => t.original_date === start)).toMatchObject({
+    title: "初始标题",
+    list_id: "inbox",
+    series_id: id,
+  });
+  expect(tasks.find((t) => t.original_date === next)).toMatchObject({
+    title: "草稿标题",
+    list_id: list.id,
+    series_id: id,
+  });
+});
+
 for (const [kind, action] of [
   ["list", "完成"],
   ["tag", "标记重要"],
@@ -165,6 +272,11 @@ test("折叠的无效重复间隔不能阻止独立保存备注", async ({ app }
   await expect(dialog.getByRole("alert")).toContainText("1 到 365");
   await section.click();
   await button(dialog, "保存").click();
+  await expect(dialog).toContainText("重复规则尚未保存");
+  await section.click();
+  await expect(interval).toHaveValue("366");
+  await button(dialog, "取消").click();
+  await button(dialog, "放弃草稿并关闭").click();
   await expect(dialog).toHaveCount(0);
   await app.restart();
   const task = await call("get_task", { id });

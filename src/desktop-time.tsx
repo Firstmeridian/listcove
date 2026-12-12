@@ -1,18 +1,40 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   call,
+  type Clock,
   DesktopClock,
   errorMessage,
   systemTimezone,
+  useClock,
   useText,
 } from "./model";
 
-type Clock = {
-  zone: string;
-  day: string;
-  system: string;
-  unsupported?: string;
-};
+// Render inside the current modal when one is open so retry is reachable.
+export function ClockNotice() {
+  const t = useText();
+  const { switching, failure, retry } = useClock();
+  if (failure)
+    return (
+      <p className="error" role="alert">
+        {switching
+          ? t("无法切换时区", "Could not switch time zones")
+          : t("无法更新本机日期", "Could not refresh the date")}{" "}
+        · {failure}{" "}
+        <button type="button" onClick={retry}>
+          {t("重试", "Retry")}
+        </button>
+      </p>
+    );
+  if (!switching) return null;
+  return (
+    <p className="meta" role="status">
+      {t(
+        "正在切换时区，请稍候再设置时间或保存任务。",
+        "Switching time zones. Please wait before entering times or saving a task.",
+      )}
+    </p>
+  );
+}
 
 // Keep one clock for the whole window. A focus event, a new preference or
 // the next minute can each supersede a read already in flight.
@@ -23,15 +45,22 @@ export function DesktopTime({
   preference?: string;
   children: ReactNode;
 }) {
-  const t = useText();
   const [clock, setClock] = useState<Clock>();
+  const [system, setSystem] = useState(systemTimezone);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  // Compare the requested zone during render, before the effect starts.
+  // Keep the previous clock mounted for existing drafts, but never let a
+  // new wall time inherit it while a different zone awaits confirmation.
+  const switching =
+    !!clock && (preference || system) !== (clock.unsupported ?? clock.zone);
   useEffect(() => {
     let generation = 0;
     async function update() {
       const request = ++generation;
       const system = systemTimezone();
+      setSystem(system);
+      setError("");
       const requested = preference || system;
       const at = new Date().toISOString();
       const read = (timezone: string) =>
@@ -57,12 +86,10 @@ export function DesktopTime({
         setClock((prev) =>
           prev?.zone === zone &&
           prev.day === day &&
-          prev.system === system &&
           prev.unsupported === unsupported
             ? prev
-            : { zone, day, system, unsupported },
+            : { zone, day, unsupported },
         );
-        setError("");
       } catch (e) {
         if (request === generation) setError(errorMessage(e));
       }
@@ -77,18 +104,16 @@ export function DesktopTime({
     };
   }, [preference, attempt]);
   return (
-    <>
-      {error && (
-        <p className="error" role="alert">
-          {t("无法更新本机日期", "Could not refresh the date")} · {error}{" "}
-          <button onClick={() => retry((x) => x + 1)}>
-            {t("重试", "Retry")}
-          </button>
-        </p>
-      )}
-      {clock && (
-        <DesktopClock.Provider value={clock}>{children}</DesktopClock.Provider>
-      )}
-    </>
+    <DesktopClock.Provider
+      value={{
+        ...(clock ?? { zone: "UTC", day: "" }),
+        system,
+        switching,
+        failure: error,
+        retry: () => retry((x) => x + 1),
+      }}
+    >
+      {clock ? children : <ClockNotice />}
+    </DesktopClock.Provider>
   );
 }

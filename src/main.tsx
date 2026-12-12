@@ -52,7 +52,7 @@ import {
 } from "./model";
 import { TaskViewHelp } from "./page-help";
 import { Modal } from "./controls";
-import { DesktopTime } from "./desktop-time";
+import { ClockNotice, DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
@@ -149,7 +149,7 @@ function Workspace({
   );
   const [detail, setDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0);
-  const { day, zone, unsupported } = useClock();
+  const { day, zone, unsupported, switching } = useClock();
   const nextDetailSession = useRef(0),
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
@@ -162,7 +162,8 @@ function Workspace({
     // Earlier builds persisted a disjoint calendar selection as reversed bounds.
     return saved?.from && saved.to && saved.from > saved.to ? null : saved;
   });
-  const activeScope = scope ? { ...scope, timezone: zone, today: day } : null;
+  const activeScope =
+    !switching && scope ? { ...scope, timezone: zone, today: day } : null;
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =
@@ -190,7 +191,7 @@ function Workspace({
     60,
     workspace,
   );
-  const ready = !!taskRead.value;
+  const ready = !switching && !!taskRead.value;
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -352,9 +353,10 @@ function Workspace({
   const openDetail = (draft: Omit<Draft, "session">) =>
     setDetail({ ...draft, session: ++nextDetailSession.current });
   const session = detail?.session;
+  const waitingForClock = switching && !detail?.task;
   const closeDetail = () =>
     setDetail((current) => (current?.session === session ? null : current));
-  const refreshDetail = (receipt?: Task) => {
+  const refreshDetail = (receipt?: Task, ordinary = false) => {
     if (receipt) {
       setDetail((current) => {
         if (
@@ -363,6 +365,8 @@ function Workspace({
           current.task.version !== detail?.task?.version
         )
           return current;
+        if (ordinary)
+          return { ...current, task: receipt, readError: undefined };
         // Keep the active list/tag projection supplied by get_task. A
         // version-checked extension command updates only these fields.
         const {
@@ -392,7 +396,7 @@ function Workspace({
   };
   useEffect(() => {
     const id = detail?.id;
-    if (!id) return;
+    if (!id || waitingForClock) return;
     const readVersion = detail.task?.version;
     let active = true;
     void call<Task>("get_task", {
@@ -401,7 +405,13 @@ function Workspace({
       // A row can move before the workspace change notification arrives.
       // Only guard initial entry, never discard an existing editor draft.
       ...(!detail.task && detail.openedFrom
-        ? { expected_query: detail.openedFrom }
+        ? {
+            expected_query: {
+              ...detail.openedFrom,
+              timezone: zone,
+              today: day,
+            },
+          }
         : {}),
     })
       .then((row) => {
@@ -444,7 +454,15 @@ function Workspace({
     return () => {
       active = false;
     };
-  }, [session, detail?.id, detail?.attempt, revision]);
+  }, [
+    session,
+    detail?.id,
+    detail?.attempt,
+    revision,
+    waitingForClock,
+    zone,
+    day,
+  ]);
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
   const selectTask = async (task: Task, checked: boolean) => {
@@ -575,7 +593,8 @@ function Workspace({
                 </button>
               )}
             </header>
-            {unsupported && (
+            {!detail && <ClockNotice />}
+            {unsupported && !switching && (
               <p role="alert" className="error">
                 {t(
                   `当前设备无法使用 ${unsupported}，暂用 UTC。请在设置中选择时区。`,
@@ -740,6 +759,7 @@ function Workspace({
                         : document.querySelector("input[type=search]")
                     }
                   >
+                    <ClockNotice />
                     {detail.readError && (
                       <div className="error" role="alert">
                         {detail.readError}{" "}

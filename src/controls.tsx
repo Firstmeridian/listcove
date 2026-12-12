@@ -1,6 +1,30 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { labelOf, useLanguage, useText, type Category } from "./model";
+
+// The mounted detail editor also owns the decision to leave via Esc or X.
+// An empty, loading or failed dialog can always be dismissed directly.
+const ModalDismiss = createContext<RefObject<(() => void) | null> | null>(null);
+export function useModalDismiss(request: () => void) {
+  const handler = useContext(ModalDismiss);
+  useLayoutEffect(() => {
+    if (!handler) return;
+    handler.current = request;
+    return () => {
+      handler.current = null;
+    };
+  }, [handler, request]);
+}
 
 export function Modal({
   title,
@@ -15,7 +39,9 @@ export function Modal({
 }) {
   const el = useRef<HTMLDialogElement>(null),
     titleId = useId(),
+    dismiss = useRef<(() => void) | null>(null),
     fallbackRef = useRef(fallback);
+  const requestClose = () => (dismiss.current ?? close)();
   fallbackRef.current = fallback;
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
@@ -54,7 +80,7 @@ export function Modal({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        requestClose();
       }}
     >
       <div className="dialog-title">
@@ -62,13 +88,13 @@ export function Modal({
         <button
           type="button"
           className="icon"
-          onClick={close}
+          onClick={requestClose}
           aria-label={t("关闭", "Close")}
         >
           <X />
         </button>
       </div>
-      {children}
+      <ModalDismiss.Provider value={dismiss}>{children}</ModalDismiss.Provider>
     </dialog>
   );
 }
@@ -124,11 +150,15 @@ export function Picker({
   useEffect(() => {
     if (!open) return;
     searchRef.current?.focus();
-    const outside = (e: PointerEvent) => {
+    const outside = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) close();
     };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
   }, [open]);
   useEffect(() => {
     if (adding) addRef.current?.focus();

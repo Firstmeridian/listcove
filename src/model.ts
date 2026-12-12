@@ -107,12 +107,19 @@ export const call: Action = (op, input = {}) =>
   invoke("dispatch", { op, input });
 export const systemTimezone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-export const DesktopClock = createContext<{
+export type Clock = {
   zone: string;
   day: string;
-  system: string;
   unsupported?: string;
-}>({ zone: "UTC", day: "", system: "UTC" });
+};
+export const DesktopClock = createContext<
+  Clock & {
+    system: string;
+    switching: boolean;
+    failure?: string;
+    retry?: () => void;
+  }
+>({ zone: "UTC", day: "", system: "UTC", switching: false });
 export const useClock = () => useContext(DesktopClock);
 // Chrono keeps a leap second in the minute that contains :59. JS Date
 // cannot represent :60. Only project it for the minute-resolution UI.

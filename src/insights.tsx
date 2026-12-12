@@ -390,9 +390,9 @@ export function Statistics({
     () => new Map(data.tags.map((tag) => [tag.id, tag.name])),
     [data.tags],
   );
-  const { zone } = useClock();
+  const { zone, switching } = useClock();
   const lang = useLanguage();
-  const query = filtered ? scope : { timezone: zone };
+  const query = switching ? null : filtered ? scope : { timezone: zone };
   const { value: s, failure } = useQueryRead<Stats>("stats", query, revision);
   const city = zoneLabel(s?.timezone ?? zone, lang);
   return (
@@ -419,7 +419,7 @@ export function Statistics({
           )}
         </PageHelp>
       </div>
-      {!query && (
+      {!switching && !query && (
         <p role="status">
           {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
         </p>

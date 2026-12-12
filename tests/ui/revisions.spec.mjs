@@ -144,6 +144,9 @@ test("生成实例不能采用详情未显示的新标题、备注和清单", as
   await expect(generate).toBeDisabled();
   await expect(dialog.getByText(/核对标题、清单/)).toBeVisible();
   await dialog.getByLabel("间隔").fill("2");
+  await expect(button(dialog, "保存重复规则")).toBeDisabled();
+  await button(dialog, "确认当前任务").click();
+  await expect(dialog.getByLabel("间隔")).toHaveValue("2");
   await button(dialog, "保存重复规则").click();
   await expect(button(dialog, "保存重复规则")).toBeEnabled();
   await expect(generate).toBeDisabled();
@@ -401,9 +404,14 @@ for (const action of ["删除", "恢复标题"]) {
         await expect(dialog.locator("#detail-title")).toHaveValue(
           "确认时的标题",
         );
+        // A refreshed task must invalidate the old confirmation immediately.
+        await expect(dialog).toContainText("重新打开任务后再恢复");
+        await expect(confirm).toHaveCount(0);
+        await expect(combo(dialog, "变更记录")).toHaveValue("");
+      } else {
+        await confirm.click();
+        await expect(dialog.getByRole("alert")).toContainText("本次操作未执行");
       }
-      await confirm.click();
-      await expect(dialog.getByRole("alert")).toContainText("本次操作未执行");
       await app.restart();
       expect(await call("get_task", { id })).toMatchObject({
         title: updated.title,

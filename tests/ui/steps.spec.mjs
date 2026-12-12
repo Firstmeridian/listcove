@@ -110,3 +110,144 @@ test("附件刚保存且详情回读未返回时仍可连续添加和勾选步�
   expect(task.steps.every((step) => step.completed)).toBe(true);
   expect(task.attachments).toMatchObject([{ name: "proof.txt" }]);
 });
+test("任务移动前后添加附件与步骤需要核对最新归属，保留独立草稿", async ({
+  app,
+}) => {
+  const { page, call, files, directory } = app;
+  const list = await call("create_list", { name: "新归属" });
+  const { id } = await call("save_task", { task: { title: "原来的标题" } });
+  files.open = path.join(directory, "归属.txt");
+  await writeFile(files.open, "check");
+  await page.reload();
+  await page.locator(".task-content").click();
+  const d = page.getByRole("dialog"),
+    btn = (name) => d.getByRole("button", { name, exact: true });
+  for (const label of ["任务步骤", "附件"])
+    await d.locator("summary").filter({ hasText: label }).click();
+  const step = d.getByLabel("步骤名称");
+  await step.fill("保留草稿");
+  const p = await app.openWindow(),
+    other = p.getByRole("dialog");
+  await p.locator(".task-content").click();
+  await other.locator("#detail-title").fill("另一窗口的标题");
+  await other.getByRole("button", { name: "所属清单" }).click();
+  await other.getByRole("radio", { name: "新归属" }).click();
+  await other.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(other).toHaveCount(0);
+  const choose = btn("选择文件…"),
+    add = btn("添加"),
+    review = btn("确认当前任务");
+  await choose.click();
+  await expect(d.getByRole("alert")).toContainText("附件操作未执行");
+  await expect(choose).toBeDisabled();
+  await expect(add).toBeDisabled();
+  await expect(d.getByLabel("任务标题")).toHaveValue("原来的标题");
+  await expect(btn("所属清单")).toHaveText("收集箱");
+  await expect(
+    d.getByRole("status").filter({ hasText: "另一窗口的标题" }),
+  ).toContainText("新归属");
+  expect((await call("get_task", { id })).attachments).toHaveLength(0);
+  await review.click();
+  await expect(choose).toBeEnabled();
+  await call("update_task", { id, title: "再次更名" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(review).toBeVisible();
+  await expect(choose).toBeDisabled();
+  await expect(step).toHaveValue("保留草稿");
+  await review.click();
+  await choose.click();
+  await expect(d).toContainText("归属.txt");
+  await add.click();
+  await expect(d.getByRole("checkbox", { name: "保留草稿" })).toBeVisible();
+  await app.restart();
+  expect(await call("get_task", { id })).toMatchObject({
+    title: "再次更名",
+    list_id: list.id,
+    steps: [{ title: "保留草稿" }],
+    attachments: [{ name: "归属.txt" }],
+  });
+});
+test("只修改备注无需重新确认，文件选择期间再次移动仍须拒绝旧写入", async ({
+  app,
+}) => {
+  const { page, call, files, directory } = app;
+  const { id } = await call("save_task", { task: { title: "同一任务" } });
+  const list = await call("create_list", { name: "外部新清单" });
+  files.open = path.join(directory, "proof.txt");
+  await writeFile(files.open, "keep");
+  await page.reload();
+  await page.locator(".task-content").click();
+  const d = page.getByRole("dialog"),
+    choose = d.getByRole("button", { name: "选择文件…" });
+  await d.locator("summary").filter({ hasText: "附件" }).click();
+  await call("update_task", { id, notes: "已改备注" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await d.getByText("重复任务", { exact: true }).click();
+  await expect(d).toContainText("核对标题、清单");
+  await expect(choose).toBeEnabled();
+  await page.exposeFunction("moveDuringPicker", () =>
+    call("update_task", { id, list_id: list.id }),
+  );
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "plugin:dialog|open") await window.moveDuringPicker();
+      return invoke(cmd, args);
+    };
+  });
+  await choose.click();
+  await expect(d.getByRole("alert")).toContainText("附件操作未执行");
+  await expect(choose).toBeDisabled();
+  await app.restart();
+  expect(await call("get_task", { id })).toMatchObject({
+    title: "同一任务",
+    notes: "已改备注",
+    list_id: list.id,
+    attachments: [],
+  });
+});
+
+test("文件选择期间删除清单不会写入未核对的任务，核对未归属后可以添加", async ({
+  app,
+}) => {
+  const { page, call, files, directory } = app;
+  const a = await call("create_list", { name: "原清单" });
+  const { id } = await call("save_task", {
+    task: { title: "归属待核对", list_id: a.id },
+  });
+  files.open = path.join(directory, "check.txt");
+  await writeFile(files.open, "keep");
+  await page.reload();
+  await page.locator(".task-content").click();
+  const d = page.getByRole("dialog"),
+    choose = d.getByRole("button", { name: "选择文件…" });
+  await d.locator("summary").filter({ hasText: "附件" }).click();
+  await page.exposeFunction("deleteDuringPicker", () =>
+    call("delete_list", { id: a.id }),
+  );
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === "plugin:dialog|open") {
+        window.__TAURI_INTERNALS__.invoke = invoke;
+        await window.deleteDuringPicker();
+      }
+      return invoke(cmd, args);
+    };
+  });
+  await choose.click();
+  await expect(d.getByRole("alert")).toContainText("附件操作未执行");
+  await expect(choose).toBeDisabled();
+  await expect(
+    d.getByRole("status").filter({ hasText: "当前任务" }),
+  ).toContainText("未归属清单");
+  expect((await call("get_task", { id })).attachments).toHaveLength(0);
+  await d.getByRole("button", { name: "确认当前任务" }).click();
+  await choose.click();
+  await expect(d).toContainText("check.txt");
+  await app.restart();
+  expect(await call("get_task", { id })).toMatchObject({
+    list_id: a.id,
+    attachments: [{ name: "check.txt" }],
+  });
+});

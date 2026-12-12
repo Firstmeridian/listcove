@@ -628,6 +628,8 @@ export function Editor({
       {taskForm}
       {original && (
         <TaskExtras
+          original={original}
+          snapshot={snapshot}
           drafts={drafts}
           hasDraft={hasUnsavedChanges}
           busy={busy || !!pendingExtra}

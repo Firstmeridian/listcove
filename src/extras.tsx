@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ZonePicker } from "./zone-picker";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -7,26 +7,21 @@ import {
   ListChecks,
   Repeat,
   Trash2,
-  RotateCcw,
   Download,
 } from "lucide-react";
 import {
   call,
   errorMessage,
   useClock,
-  useDate,
+  labelOf,
+  useLanguage,
+  type WorkspaceMeta,
   useText,
   type Task,
 } from "./model";
 
-type EventRecord = {
-  id: string;
-  at: string;
-  op: string;
-  author: string;
-  fields: Record<string, unknown>;
-  initial_fields_unavailable?: boolean;
-};
+import { TaskHistory, displayValue } from "./task-history";
+
 export type PendingExtra = "edit" | "close" | null;
 type Rule = NonNullable<Task["recurrence"]>;
 export function useExtraDrafts() {
@@ -39,6 +34,8 @@ export function useExtraDrafts() {
 
 export function TaskExtras({
   task,
+  original,
+  snapshot,
   drafts,
   editorVersion,
   hasDraft,
@@ -48,6 +45,8 @@ export function TaskExtras({
   close,
 }: {
   task: Task;
+  original: Task;
+  snapshot: WorkspaceMeta;
   drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
   hasDraft: boolean;
@@ -57,7 +56,7 @@ export function TaskExtras({
   close: () => void;
 }) {
   const t = useText(),
-    formatDate = useDate();
+    lang = useLanguage();
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
   const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
@@ -94,76 +93,51 @@ export function TaskExtras({
         : { basis: draft?.basis ?? basis, rule: next },
     );
   }
-  const [events, setEvents] = useState<EventRecord[]>([]),
-    [eventId, setEventId] = useState(""),
-    [field, setField] = useState("");
-  // Bind the destructive action to the version actually reviewed. A
-  // background read must not silently upgrade an existing confirmation.
-  const [confirmation, setConfirmation] = useState<string | null>(null),
-    [historyVersion, setHistoryVersion] = useState(""),
-    [notice, setNotice] = useState("");
-  const labels: Record<string, string> = {
-    create_task: t("创建任务", "Created task"),
-    update_task: t("编辑任务", "Edited task"),
-    import_copy: t("导入副本", "Imported copy"),
-    delete_task: t("删除任务", "Deleted task"),
-    restore_task: t("恢复任务", "Restored task"),
-    set_task_completed: t("更新完成状态", "Changed completion state"),
-    restore_field: t("恢复字段", "Restored field"),
-    add_step: t("新增步骤", "Added step"),
-    set_step: t("更新步骤", "Updated step"),
-    remove_step: t("移除步骤", "Removed step"),
-    resolve_step: t("解决步骤冲突", "Resolved step conflict"),
-    add_attachment: t("新增附件", "Added attachment"),
-    remove_attachment: t("移除附件", "Removed attachment"),
-    set_recurrence: t("设置重复规则", "Set recurrence rule"),
-    generate_occurrence: t("生成重复实例", "Generated occurrence"),
-    title: t("标题", "Title"),
-    notes: t("备注", "Notes"),
-    priority: t("重要程度", "Priority"),
-    list_id: t("所属清单", "List"),
-    planned_date: t("计划日期", "Planned date"),
-    due: t("截止要求", "Due"),
-    reminder: t("提醒", "Reminder"),
-    decision: t("完成状态", "Completion"),
-    recurrence: t("重复规则", "Recurrence"),
-    tag_ids: t("标签", "Tags"),
-    deleted: t("删除状态", "Deletion"),
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const list = useMemo(
+    () => snapshot.lists.find((l) => l.id === task.list_id),
+    [snapshot.lists, task.list_id],
+  );
+  const currentList = list?.deleted ? undefined : list;
+  // A new list can arrive in a save receipt before workspace_meta refreshes.
+  // Only send null for an explicitly unassigned task or a known tombstone.
+  const pendingList = !list && !task.unassigned;
+  // The editor keeps its original values while a background refresh updates
+  // the task used for independent operations. Review only the changed target,
+  // never upgrade the editor's version for a save, restore or generation.
+  const identityChanged =
+    task.title !== original.title ||
+    task.list_id !== original.list_id ||
+    (!currentList && !original.unassigned);
+  const targetKey =
+    identityChanged && !pendingList
+      ? JSON.stringify([
+          task.id,
+          task.title,
+          task.list_id,
+          currentList?.version,
+        ])
+      : null;
+  const [reviewed, setReviewed] = useState<string | null>(null);
+  useEffect(() => {
+    setReviewed(null);
+  }, [targetKey]);
+  const checkTarget = targetKey !== null && targetKey !== reviewed;
+  const reviewList = useMemo(() => {
+    if (!targetKey || !currentList) return null;
+    const name = labelOf(currentList, lang);
+    const duplicate = snapshot.lists.some(
+      (l) => !l.deleted && l.id !== currentList.id && labelOf(l, lang) === name,
+    );
+    return duplicate ? name + " · " + currentList.id : name;
+  }, [currentList, lang, snapshot.lists, targetKey]);
+  const blockChanges = pendingList || checkTarget || task.deleted;
+  const targetVersion = {
+    expected_version: task.version,
+    expected_list_version: currentList?.version ?? null,
   };
-  function displayValue(field: string, value: unknown): string {
-    if (field.startsWith("step.")) {
-      if (value === null) return t("已移除", "Removed");
-      if (
-        typeof value === "object" &&
-        "title" in value &&
-        typeof value.title === "string" &&
-        "completed" in value &&
-        typeof value.completed === "boolean"
-      )
-        return (
-          value.title +
-          " · " +
-          (value.completed ? t("已完成", "Completed") : t("待完成", "Open"))
-        );
-    }
-    if (value === null) return t("未设置", "Unset");
-    if (field === "priority")
-      return value === "important"
-        ? t("重要", "Important")
-        : t("普通", "Normal");
-    if (
-      field === "decision" &&
-      typeof value === "object" &&
-      value &&
-      "state" in value
-    ) {
-      return value.state === "completed"
-        ? t("已完成", "Completed")
-        : t("待完成", "Open");
-    }
-    return typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  }
-  const selected = events.find((e) => e.id === eventId);
   const discardWarning = (hasDraft || draft || step.trim()) && (
     <p className="meta" role="status">
       {t(
@@ -217,7 +191,7 @@ export function TaskExtras({
     input: Record<string, unknown>,
   ) => {
     try {
-      await mutate(op, { ...input, expected_version: task.version });
+      await mutate(op, { ...input, ...targetVersion });
     } catch (error) {
       if (!errorMessage(error).includes("stale_version")) throw error;
       refresh();
@@ -237,12 +211,23 @@ export function TaskExtras({
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
     const saving = op === "set_recurrence";
     try {
-      await mutate(op, {
-        ...(saving ? rule : { through }),
-        expected_version: saving ? task.version : editorVersion,
-      });
+      await mutate(
+        op,
+        saving
+          ? { ...rule, ...targetVersion }
+          : { through, expected_version: editorVersion },
+      );
       if (saving) setDraft(null);
     } catch (error) {
+      if (errorMessage(error).includes("recurrence_list_unavailable")) {
+        refresh();
+        throw new Error(
+          t(
+            "原清单已不可用，未生成实例。请重新选择清单并保存任务。",
+            "The original list is unavailable. Choose a list and save the task before generating occurrences.",
+          ),
+        );
+      }
       if (!errorMessage(error).includes("stale_version")) throw error;
       refresh();
       throw new Error(
@@ -261,17 +246,35 @@ export function TaskExtras({
   const confirmChange = async (
     op: "delete_task" | "restore_field",
     version: string,
+    restoration?: { event_id: string; field: string },
   ) => {
     try {
       await mutate(op, {
         expected_version: version,
-        ...(op === "restore_field" ? { event_id: eventId, field } : {}),
+        ...restoration,
       });
       close();
     } catch (error) {
-      if (!errorMessage(error).includes("stale_version")) throw error;
+      const message = errorMessage(error);
+      if (
+        message.includes("restore_tag_unavailable") ||
+        message.includes("restore_list_unavailable")
+      ) {
+        refresh();
+        throw new Error(
+          message.includes("restore_tag_unavailable")
+            ? t(
+                "原标签已不可用，未恢复。请重新选择标签。",
+                "An original tag is unavailable. No changes made. Choose tags again.",
+              )
+            : t(
+                "原清单已不可用，未恢复。请重新选择清单。",
+                "The original list is unavailable. No changes made. Choose a list again.",
+              ),
+        );
+      }
+      if (!message.includes("stale_version")) throw error;
       setConfirmation(null);
-      setField("");
       refresh();
       throw new Error(
         t(
@@ -279,19 +282,6 @@ export function TaskExtras({
           "The task changed. No action was taken. Reopen the task and review it before confirming.",
         ),
       );
-    }
-  };
-  const loadHistory = async () => {
-    try {
-      const r = await call<{ events: EventRecord[] }>("history", {
-        id: task.id,
-      });
-      setEvents(r.events);
-      setHistoryVersion(editorVersion);
-      setEventId("");
-      setField("");
-    } catch (e) {
-      setErr(errorMessage(e));
     }
   };
   return (
@@ -308,6 +298,51 @@ export function TaskExtras({
       <legend className="meta">
         {t("以下操作单独保存", "These actions save immediately")}
       </legend>
+      {task.deleted ? (
+        <p role="status" className="conflict">
+          {t(
+            "任务已移至回收站。请先恢复任务。",
+            "This task is in the trash. Restore it first.",
+          )}
+        </p>
+      ) : pendingList ? (
+        <p role="status" className="meta">
+          {t("正在更新清单信息…", "Updating list details…")}
+        </p>
+      ) : (
+        targetKey && (
+          <div role="status" className="conflict">
+            <strong>{t("当前任务", "Current task")}</strong> · {task.title} ·{" "}
+            {reviewList ?? t("未归属清单", "Unassigned")}
+            {checkTarget ? (
+              <>
+                <p>
+                  {t(
+                    "标题或清单已在其他位置更改。请先核对，再修改步骤、附件或重复规则。",
+                    "The title or list changed elsewhere. Review this task before editing steps, attachments or its rule.",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewed(targetKey);
+                    setErr("");
+                  }}
+                >
+                  {t("确认当前任务", "Confirm current task")}
+                </button>
+              </>
+            ) : (
+              <p>
+                {t(
+                  "已核对。上方的输入保留原样。",
+                  "Confirmed. Your entries above are unchanged.",
+                )}
+              </p>
+            )}
+          </div>
+        )
+      )}
       <details>
         <summary>
           <ListChecks size={17} />
@@ -325,9 +360,12 @@ export function TaskExtras({
               )}
               {choices.map((candidate, i) => (
                 <div key={i} className="line">
-                  <span id={key + "-" + i}>{displayValue(key, candidate)}</span>
+                  <span id={key + "-" + i}>
+                    {displayValue(key, candidate, t)}
+                  </span>
                   <button
                     type="button"
+                    disabled={blockChanges}
                     aria-describedby={key + "-" + i}
                     onClick={() =>
                       void run(() =>
@@ -352,6 +390,7 @@ export function TaskExtras({
                 <label className="check">
                   <input
                     type="checkbox"
+                    disabled={blockChanges}
                     checked={s.completed}
                     onChange={(e) =>
                       void run(() =>
@@ -367,6 +406,7 @@ export function TaskExtras({
                 <button
                   type="button"
                   className="icon"
+                  disabled={blockChanges}
                   aria-label={t("移除步骤", "Remove step")}
                   onClick={() =>
                     void run(() => changeItem("remove_step", { step_id: s.id }))
@@ -386,7 +426,7 @@ export function TaskExtras({
             />
             <button
               type="button"
-              disabled={!step.trim()}
+              disabled={blockChanges || !step.trim()}
               onClick={() =>
                 void run(async () => {
                   await changeItem("add_step", { title: step });
@@ -434,6 +474,7 @@ export function TaskExtras({
                 <button
                   type="button"
                   className="icon"
+                  disabled={blockChanges}
                   aria-label={t("移除附件", "Remove attachment")}
                   onClick={() =>
                     void run(() =>
@@ -448,6 +489,7 @@ export function TaskExtras({
           ))}
           <button
             type="button"
+            disabled={blockChanges}
             onClick={() =>
               void run(async () => {
                 const path = await open({ multiple: false });
@@ -573,7 +615,7 @@ export function TaskExtras({
             )}
             <button
               type="button"
-              disabled={staleRule || invalidInterval}
+              disabled={blockChanges || staleRule || invalidInterval}
               onClick={() => void run(() => applyRule("set_recurrence"))}
             >
               {t("保存重复规则", "Save recurrence rule")}
@@ -594,7 +636,14 @@ export function TaskExtras({
                 onChange={(e) => setThrough(e.target.value)}
               />
             </label>
-            {staleSource ? (
+            {pendingList ? null : !currentList ? (
+              <p className="meta" role="status">
+                {t(
+                  "请重新选择清单并保存任务后再生成实例。",
+                  "Choose a list and save the task before generating occurrences.",
+                )}
+              </p>
+            ) : staleSource ? (
               <p className="meta" role="status">
                 {t(
                   "任务内容已更新。请重新打开任务，核对标题、清单等内容后再生成实例。",
@@ -612,6 +661,8 @@ export function TaskExtras({
             <button
               type="button"
               disabled={
+                !currentList ||
+                task.deleted ||
                 staleSource ||
                 !!draft ||
                 !task.recurrence ||
@@ -624,109 +675,31 @@ export function TaskExtras({
           </fieldset>
         </details>
       )}
-      <details
-        onToggle={(e) => {
-          if (e.currentTarget.open) void loadHistory();
-        }}
-      >
+      <details onToggle={(e) => setHistoryOpen(e.currentTarget.open)}>
         <summary>
           <History size={17} />
           {t("历史与字段恢复", "History and field recovery")}
         </summary>
-        <div className="section-body">
-          {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
-            <div key={k} className="conflict">
-              {t("冲突版本", "Conflicting versions")} ·{" "}
-              {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
-              <ul>
-                {v.map((val, i) => (
-                  <li key={i}>{displayValue(k, val)}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <label>
-            {t("变更记录", "Activity")}
-            <select
-              value={eventId}
-              onChange={(e) => {
-                setEventId(e.target.value);
-                setField("");
-              }}
-            >
-              <option value="">{t("选择变更", "Choose a change")}</option>
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id} data-op={ev.op}>
-                  {formatDate(ev.at)} · {labels[ev.op] || ev.op} · {ev.author}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selected && (
-            <>
-              {selected.initial_fields_unavailable && (
-                <p className="meta" role="status">
-                  {t(
-                    "无法确认此旧记录的部分初始值，仅可恢复下方列出的字段。",
-                    "Some initial values in this earlier record could not be verified. Only the fields listed below can be restored.",
-                  )}
-                </p>
-              )}
-              <label>
-                {t("字段", "Field")}
-                <select
-                  value={field}
-                  onChange={(e) => setField(e.target.value)}
-                >
-                  <option value="">{t("选择字段", "Choose a field")}</option>
-                  {Object.keys(selected.fields ?? {})
-                    .filter((k) =>
-                      [
-                        "title",
-                        "notes",
-                        "priority",
-                        "list_id",
-                        "planned_date",
-                        "due",
-                        "reminder",
-                        "decision",
-                        "tag_ids",
-                        "recurrence",
-                      ].includes(k),
-                    )
-                    .map((k) => (
-                      <option key={k} value={k}>
-                        {labels[k] || k}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              {field && (
-                <>
-                  <pre>{displayValue(field, selected.fields[field])}</pre>
-                  {discardWarning}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void run(
-                        () => confirmChange("restore_field", historyVersion),
-                        "close",
-                      )
-                    }
-                  >
-                    <RotateCcw size={15} />
-                    {discardWarning
-                      ? t(
-                          "放弃草稿并恢复此字段",
-                          "Discard drafts and restore this field",
-                        )
-                      : t("恢复此字段", "Restore this field")}
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
+        {historyOpen && (
+          <TaskHistory
+            key={task.id + ":" + task.version}
+            task={task}
+            snapshot={snapshot}
+            stale={staleSource || task.deleted}
+            discardWarning={discardWarning}
+            refresh={refresh}
+            restore={(event_id, field) =>
+              void run(
+                () =>
+                  confirmChange("restore_field", task.version, {
+                    event_id,
+                    field,
+                  }),
+                "close",
+              )
+            }
+          />
+        )}
       </details>
       {notice && <p role="status">{notice}</p>}
       {err && (

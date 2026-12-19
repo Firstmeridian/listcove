@@ -240,6 +240,13 @@ export function Calendar({
     // deliberate focus or navigation ends it, even if focus later hits body.
     (retry ?? date)?.focus();
     const leave = (event: Event) => {
+      // A modifier alone does not move focus. The next key in a shortcut
+      // (for example Tab in Shift+Tab) still signals deliberate navigation.
+      if (
+        event instanceof KeyboardEvent &&
+        ["Shift", "Control", "Alt", "Meta"].includes(event.key)
+      )
+        return;
       if (
         event.target !== retry ||
         (event instanceof KeyboardEvent &&

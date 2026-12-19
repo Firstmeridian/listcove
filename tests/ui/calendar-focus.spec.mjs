@@ -254,7 +254,32 @@ for (const operation of ["search_tasks", "workspace_meta"]) {
   });
 }
 
-for (const action of ["移焦后回到日期格", "切页", "另开弹窗"]) {
+test("日历刷新中单独按修饰键，未主动移焦时仍返回原任务", async ({ app }) => {
+  const view = await openCalendarTask(app);
+  const month = app.holdNextReply("search_tasks", november());
+  try {
+    await view.saveButton.click();
+    expect((await month.received).tasks).toMatchObject([view.expected]);
+    await expectWaiting(view);
+    for (const key of ["Shift", "Control", "Alt", "Meta"]) {
+      await app.page.keyboard.press(key);
+      await expect(view.selected).toBeFocused();
+    }
+  } finally {
+    month.release();
+  }
+  await month.delivered;
+  await expect(view.panel).toHaveAttribute("aria-busy", "false");
+  await expect(view.entry).toBeVisible();
+  expect(await activeControl(app.page)).toBe(view.entryId);
+});
+
+for (const action of [
+  "移焦后回到日期格",
+  "点击已聚焦的日期格",
+  "切页",
+  "另开弹窗",
+]) {
   test(`日历刷新中主动${action}，原查询送达不再抢回焦点`, async ({ app }) => {
     const { page } = app;
     const view = await openCalendarTask(app);
@@ -273,6 +298,9 @@ for (const action of ["移焦后回到日期格", "切页", "另开弹窗"]) {
         await add.click();
         target = view.dialog.locator("#detail-title");
         await target.fill("新弹窗的草稿");
+      } else if (action === "点击已聚焦的日期格") {
+        target = view.selected;
+        await target.click();
       } else {
         await page.keyboard.press("Tab");
         await expect(view.selected).not.toBeFocused();

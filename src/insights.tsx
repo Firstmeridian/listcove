@@ -202,8 +202,10 @@ export function AiAccess({
   const [issue, setIssue] = useState<Issuance | undefined>(() =>
     resume(key, data.workspace_id),
   );
-  const config = issue?.kind === "config" ? issue : undefined;
-  const review = issue?.kind === "review" ? issue : undefined;
+  const [revoking, setRevoking] = useState<string>();
+  const unverified = issue && "id" in issue && issue.id === revoking;
+  const config = !unverified && issue?.kind === "config" ? issue : undefined;
+  const review = !unverified && issue?.kind === "review" ? issue : undefined;
   const target = review && state?.clients.find((c) => c.id === review.id);
   const pending = issue?.kind === "pending" ? issue.input : undefined;
   useEffect(() => {
@@ -232,6 +234,7 @@ export function AiAccess({
     if (id !== request.current) return;
     setState(next);
     setIssue((previous) => checked(previous, next.clients));
+    setRevoking(undefined);
     return next;
   };
   useEffect(() => {
@@ -392,6 +395,14 @@ export function AiAccess({
             </button>
           </div>
         )}
+        {unverified && !busy && (
+          <p role="status">
+            {t(
+              "撤销结果待核对。请刷新状态以确认凭据是否仍有效。",
+              "Revocation is unconfirmed. Refresh to check whether the credential is still valid.",
+            )}
+          </p>
+        )}
         {issue?.kind === "check" && !busy && (
           <p role="status">
             {t(
@@ -507,6 +518,9 @@ export function AiAccess({
             }
             remove={(id) =>
               run(async () => {
+                // Keep the only copy in memory but hide it until a matching
+                // read verifies the grant, even if the first read also fails.
+                if (issue && "id" in issue && issue.id === id) setRevoking(id);
                 try {
                   await call("ai_revoke", {
                     id,

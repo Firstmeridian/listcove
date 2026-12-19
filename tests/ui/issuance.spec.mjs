@@ -317,3 +317,55 @@ for (const committed of [true, false]) {
     },
   );
 }
+
+for (const scenario of ["已撤销", "未送达", "撤销其他客户端"]) {
+  test(
+    "撤销回执与读回同时失败，刷新核对目标 · " + scenario,
+    async ({ app }) => {
+      const { page } = app;
+      const other = scenario === "撤销其他客户端";
+      await jump(page, "ai");
+      if (other) {
+        await add(page);
+        await shown(page);
+        await button(page, "完成并隐藏").click();
+      }
+      await add(page);
+      const id = await shown(page);
+      const profile = await config(page).inputValue();
+      const target = (await clients(app)).find((c) =>
+        other ? c.id !== id : c.id === id,
+      ).id;
+      const row = page.locator("details.client").filter({ hasText: target });
+      await row.locator("summary").click();
+      await button(row, "撤销客户端").click();
+      const committed = scenario !== "未送达";
+      const fault = committed
+        ? app.dropNextReply("ai_revoke")
+        : app.failNextRead("ai_revoke");
+      app.failNextRead("ai_state");
+      await button(row, "确认撤销凭据").click();
+      await fault;
+      await expect(page.getByRole("alert")).toContainText("模拟读取失败");
+      expect((await clients(app)).some((c) => c.id === target)).toBe(
+        !committed,
+      );
+      expect(await config(page).isVisible()).toBe(other);
+      if (!other) await expect(page.getByText(/撤销结果待核对/)).toBeVisible();
+      await expect(button(page, "添加只读客户端")).toBeDisabled();
+      await button(page, "刷新状态").click();
+      await expect(button(page, "刷新状态")).toBeEnabled();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText(/撤销结果待核对/)).toHaveCount(0);
+      await expect(row).toHaveCount(Number(!committed));
+      if (other || !committed) {
+        expect(await shown(page)).toBe(id);
+        expect((await config(page).inputValue()) === profile).toBe(true);
+      } else {
+        await expect(config(page)).toHaveCount(0);
+        await expect(button(page, "添加只读客户端")).toBeEnabled();
+      }
+      expect(app.requests("ai_revoke")).toHaveLength(1);
+    },
+  );
+}

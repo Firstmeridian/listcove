@@ -21,17 +21,20 @@ function ReminderSettings({
     [reminder, setReminder] = useState<ReminderState | null>(null),
     [error, setError] = useState(""),
     [readError, setReadError] = useState(""),
+    [reading, setReading] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const generation = useRef(0);
   const workspaceChanged = useCallback(() => {
     ++generation.current;
     setReminder(null);
+    setReading(false);
     setReadError("workspace_changed");
     refresh();
   }, [refresh]);
   const load = useCallback(async () => {
     const request = ++generation.current;
+    setReading(true);
     try {
       const state = await call<ReminderState>("reminder_state", {
         expected_workspace_id: workspaceId,
@@ -44,7 +47,14 @@ function ReminderSettings({
       if (request !== generation.current) return;
       const message = errorMessage(e);
       if (message === "workspace_changed") workspaceChanged();
-      else setReadError(message);
+      else {
+        // A write may already have committed, even without a receipt.
+        // Only a fresh read may re-enable the toggle and test button.
+        setReminder(null);
+        setReadError(message);
+      }
+    } finally {
+      if (request === generation.current) setReading(false);
     }
   }, [workspaceId, workspaceChanged]);
   useEffect(() => {
@@ -105,7 +115,7 @@ function ReminderSettings({
   };
   return (
     <>
-      <fieldset className="panel section-body" disabled={busy}>
+      <fieldset className="panel section-body" disabled={busy || reading}>
         <div className="section-heading">
           <h2>
             <Bell />
@@ -173,7 +183,12 @@ function ReminderSettings({
                 "工作区已切换，请核对当前工作区的提醒设置。",
                 "Workspace changed. Review reminders in the current workspace.",
               )
-            : readError}
+            : t(
+                "无法核对当前提醒设置，请刷新提醒状态。",
+                "Could not verify the current settings. Refresh reminder status.",
+              ) +
+              " " +
+              readError}
         </p>
       )}
     </>

@@ -343,3 +343,42 @@ test("只切换工作区的提醒设置，不打断本机时区搜索", async ({
   await page.getByRole("radio", { name: "UTC", exact: true }).click();
   await expect(picker).toHaveText("UTC");
 });
+
+for (const [label, wasEnabled, lost] of [
+  ["正常启用", false, false],
+  ["启用后回执丢失", false, true],
+  ["关闭后回执丢失", true, true],
+]) {
+  test(
+    label + "，提醒状态核对失败后只能刷新，不得再用旧开关",
+    async ({ app }) => {
+      const { page, call } = app;
+      if (wasEnabled) await call("test_enable_local_reminders");
+      await jump(page, "settings");
+      const toggle = page.getByRole("checkbox", { name: "启用此设备提醒" });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toBeChecked({ checked: wasEnabled });
+      const receipt = lost
+        ? app.dropNextReply("reminder_set")
+        : app.observeReply("reminder_set");
+      app.failNextRead("reminder_state");
+      await toggle.click();
+      expect((await receipt).enabled).toBe(!wasEnabled);
+      await expect(
+        page.getByRole("alert").filter({ hasText: "reminder_state" }),
+      ).toBeVisible();
+      expect((await call("reminder_state")).enabled).toBe(!wasEnabled);
+      expect(await toggle.count()).toBe(0);
+      await expect(button(page, "测试通知")).toBeDisabled();
+      const reads = app.requests("reminder_state").length;
+      await button(page, "刷新提醒状态").click();
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toBeChecked({ checked: !wasEnabled });
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      expect(app.requests("reminder_state")).toHaveLength(reads + 1);
+      expect(app.requests("reminder_set")).toHaveLength(1);
+      await app.restart();
+      expect((await call("reminder_state")).enabled).toBe(!wasEnabled);
+    },
+  );
+}

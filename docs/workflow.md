@@ -71,12 +71,12 @@ npm run tauri -- dev
 
 ### 按功能复验
 
-按改动范围选择专项检查。界面测试先按[开发命令](#development-entry)构建 `form_driver`。历次验收的环境、结果和回执见[验证记录](verification/)。
+按改动范围选择专项检查。先完成 Rust 测试，再构建 `form_driver` 并运行界面测试。其他 Cargo 命令可能替换同名驱动，并行复验时用 `LISTCOVE_FORM_DRIVER` 指定独立副本。[PR 验证](../.github/workflows/pr.yml)执行常规检查与生产界面全套，安装升级由[桌面工作流](../.github/workflows/desktop.yml)单独验证。
 
 | 领域 | 专项命令与操作 |
 | --- | --- |
 | 任务编辑与界面交互 | 表单、草稿与键盘用 `npm run test:ui -- forms editor-drafts`。macOS 桌面会话用 `python3 tests/native/macos/enter.py` 复验 WKWebView 原生回车键。布局、导航和分类用 `npm run test:ui -- layout navigation`。 |
-| 并发与重试 | 多窗口编辑、共享排序及读取失败用 `npm run test:ui -- revisions view-version read-recovery`。共享视图的版本检查用 `cargo test --locked -p listcove-core --test view_version`。 |
+| 并发与重试 | [详情与日历](verification/reliability.md)用 `npm run test:detail`、`npm run test:mutations` 和 `npm run test:ui -- detail calendar-focus steps`。共享排序与读取失败用 `npm run test:ui -- revisions view-version read-recovery`、`cargo test --locked -p listcove-core --test view_version`。 |
 | 同步 | 离线合并与大附件传输用 `cargo test --locked -p listcove-lan --test workspaces`。混合版本用 `cargo test --locked -p listcove-lan --lib mixed_version_tls`。 |
 | JSON 导入与导出 | `npm run test:ui -- exchange`、`cargo test --locked -p listcove-core -p listcove-host --test exchange`、`cargo test --locked -p listcove-core --test scoped_exchange` |
 | 备份与字段恢复 | 旧备份、大附件与初始字段用 `cargo test --locked -p listcove-core --test archive --test initial_history`。旧历史兼容性用 `cargo test --locked -p listcove-core --lib history::tests`。详情历史与恢复用 `npm run test:ui -- task-history`。 |

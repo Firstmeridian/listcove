@@ -1,0 +1,291 @@
+{
+  "date": "2026-12-19",
+  "workflow": ".github/workflows/pr.yml",
+  "event": "pull_request",
+  "platform": "ubuntu-24.04",
+  "runs": [
+    {
+      "run": "https://github.com/Firstmeridian/listcove/actions/runs/50465505963",
+      "job_id": 155714652706,
+      "head": "94b83b4fabf9fab9b093bbec630ff7fa1d38809c",
+      "checkout": "c1e42d3b914abe6bcd13086fe63975c164d91c58",
+      "conclusion": "failure",
+      "artifact": {
+        "id": 17301425226,
+        "digest": "sha256:2b08bd4f3f743a73bb5655cb7a5b3072c04af1a0219a13df12721e7f73c19b19",
+        "size_in_bytes": 111717,
+        "zip_and_reports_verified": true
+      },
+      "chrome_headless_shell": "159.0.8154.6 (playwright chromium-headless-shell v1255)",
+      "sha256": {
+        "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+        "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+        "target/debug/examples/form_driver": "c825a9c2827bf30b7171cf06288450f5a8def5e23f1e1d9211aed0f4f60c7f4f",
+        "dist/assets/index-D4J6rWMl.js": "c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0",
+        "dist/assets/index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+      },
+      "checks": [
+        {
+          "suite": "python",
+          "seconds": 0.335,
+          "exit_code": 0,
+          "collected": 8,
+          "passed": 8,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "rust",
+          "seconds": 80.831,
+          "exit_code": 0,
+          "collected": 75,
+          "passed": 72,
+          "failed": 0,
+          "skipped": 3,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "ui",
+          "seconds": 234.935,
+          "exit_code": 0,
+          "collected": 185,
+          "passed": 185,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "detail",
+          "seconds": 0.361,
+          "exit_code": 1,
+          "collected": 15,
+          "passed": 14,
+          "failed": 1,
+          "skipped": 0,
+          "retries": 0,
+          "failures": [
+            "trial-D4-return-to-origin"
+          ]
+        }
+      ],
+      "mutations": [
+        "return-to-origin: detected at active → move → move (141.6 ms)",
+        "unrelated-refresh: detected at active → notes (142.3 ms)",
+        "restored: both controls passed (149.2 ms)"
+      ],
+      "failed_step": "Check detail commands, state sequences and transport",
+      "assertion": "active → move → move"
+    },
+    {
+      "run": "https://github.com/Firstmeridian/listcove/actions/runs/50466365663",
+      "job_id": 155717317016,
+      "head": "1f6201ab89164c2f23caffa7d6f353fd2f0f9eb0",
+      "checkout": "460ae6ac82695b6d67a5619797a31fd4e0f89cfa",
+      "conclusion": "success",
+      "artifact": {
+        "id": 17300708621,
+        "digest": "sha256:31d59a406951cc9849e819f254cb2e01e7d39550d0648e5b8b7e1a8f8dc80d6e",
+        "size_in_bytes": 110932,
+        "zip_and_reports_verified": true
+      },
+      "chrome_headless_shell": "159.0.8154.6 (playwright chromium-headless-shell v1255)",
+      "sha256": {
+        "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+        "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+        "target/debug/examples/form_driver": "c825a9c2827bf30b7171cf06288450f5a8def5e23f1e1d9211aed0f4f60c7f4f",
+        "dist/assets/index-D4J6rWMl.js": "c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0",
+        "dist/assets/index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+      },
+      "checks": [
+        {
+          "suite": "python",
+          "seconds": 0.588,
+          "exit_code": 0,
+          "collected": 11,
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "rust",
+          "seconds": 81.112,
+          "exit_code": 0,
+          "collected": 75,
+          "passed": 72,
+          "failed": 0,
+          "skipped": 3,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "ui",
+          "seconds": 229.953,
+          "exit_code": 0,
+          "collected": 185,
+          "passed": 185,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "detail",
+          "seconds": 0.241,
+          "exit_code": 0,
+          "collected": 14,
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        }
+      ],
+      "mutations": [
+        "return-to-origin: detected at active → move → move (119.9 ms)",
+        "unrelated-refresh: detected at active → notes (116.1 ms)",
+        "restored: both controls passed (116.7 ms)"
+      ]
+    },
+    {
+      "run": "https://github.com/Firstmeridian/listcove/actions/runs/50467694161",
+      "job_id": 155721445543,
+      "head": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+      "checkout": "0d9f97fb0b0bfca06b6cd51b4bd63e6a6f9c50b9",
+      "conclusion": "failure",
+      "artifact": {
+        "id": 17301563752,
+        "digest": "sha256:d72a22abb0d7fc799a79fa8887680e095a49338c7d218f2a447be8d280f0abae",
+        "size_in_bytes": 113206,
+        "zip_and_reports_verified": true
+      },
+      "chrome_headless_shell": "159.0.8154.6 (playwright chromium-headless-shell v1255)",
+      "sha256": {
+        "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+        "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+        "target/debug/examples/form_driver": "c825a9c2827bf30b7171cf06288450f5a8def5e23f1e1d9211aed0f4f60c7f4f"
+      },
+      "checks": [
+        {
+          "suite": "python",
+          "seconds": 0.588,
+          "exit_code": 0,
+          "collected": 11,
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "rust",
+          "seconds": 80.357,
+          "exit_code": 0,
+          "collected": 75,
+          "passed": 72,
+          "failed": 0,
+          "skipped": 3,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "ui",
+          "seconds": 268.595,
+          "exit_code": 1,
+          "collected": 205,
+          "passed": 204,
+          "failed": 1,
+          "skipped": 0,
+          "retries": 0,
+          "failures": [
+            "revisions.spec.mjs:624 已删清单旧行无法编辑，原任务可从未归属清单明确打开"
+          ]
+        }
+      ],
+      "failed_step": "Run the production UI against the Rust host",
+      "assertion": "locator.click timed out waiting for .task-content at revisions.spec.mjs:635",
+      "not_run": [
+        "clippy",
+        "mutations",
+        "detail"
+      ]
+    },
+    {
+      "run": "https://github.com/Firstmeridian/listcove/actions/runs/50468643025",
+      "job_id": 155724380640,
+      "head": "43de4d5b4d8089a878f7705a6b13fbbafa550fe1",
+      "checkout": "2bfd9f6c25b40b87750a495230fa08056a0ad9ae",
+      "conclusion": "success",
+      "artifact": {
+        "id": 17302297239,
+        "digest": "sha256:d23c000aacd8c412018f6696ede965fbeb6ea477b0871d2a15d171bb4e2f486c",
+        "size_in_bytes": 113370,
+        "zip_and_reports_verified": true
+      },
+      "chrome_headless_shell": "159.0.8154.6 (playwright chromium-headless-shell v1255)",
+      "sha256": {
+        "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+        "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+        "target/debug/examples/form_driver": "c825a9c2827bf30b7171cf06288450f5a8def5e23f1e1d9211aed0f4f60c7f4f",
+        "dist/assets/index-C3Sq26nu.js": "dee57c10c42177cae5aed051cb38ef7399a6b85b33a4be67048f0f51710ba119",
+        "dist/assets/index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+      },
+      "checks": [
+        {
+          "suite": "python",
+          "seconds": 0.702,
+          "exit_code": 0,
+          "collected": 11,
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "rust",
+          "seconds": 82.634,
+          "exit_code": 0,
+          "collected": 75,
+          "passed": 72,
+          "failed": 0,
+          "skipped": 3,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "ui",
+          "seconds": 261.016,
+          "exit_code": 0,
+          "collected": 206,
+          "passed": 206,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        },
+        {
+          "suite": "detail",
+          "seconds": 0.317,
+          "exit_code": 0,
+          "collected": 16,
+          "passed": 16,
+          "failed": 0,
+          "skipped": 0,
+          "retries": 0,
+          "failures": []
+        }
+      ],
+      "mutations": [
+        "return-to-origin: detected at active → move → move (147.1 ms)",
+        "unrelated-refresh: detected at active → notes (150.2 ms)",
+        "restored: both controls passed (142.1 ms)"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # 任务详情与日历可靠性复验
 
+[六个反例和四项对照的逐例结果](receipts/reliability-local.json) · [独立 PR 验证](#pr-checks) · [结项复审与边界](#review) · [缺陷台账](../bugs.md#bug-0065)
+
 ## 1　生产基线与判据
 
 2026-12-19 在 macOS 26.1 arm64、CLT 26.2、Node 24.23.0、npm 11.21.3、Rust/Cargo 1.100.1 执行。Playwright 1.65.2、Chromium 148.0.7778.96（本机缓存 1223）、zh-CN、Asia/Hong_Kong、1040 × 760、单 worker、无重试。测试替换 WebView 通道和系统文件选择器，业务请求由真实 Rust 宿主执行，每例新建工作区，重启复用原目录。固定时钟只用于业务时间。
@@ -41,6 +43,8 @@ LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- steps forms time-zones -g "$cases"
 
 审查前的历史对照显示，D3 在 `88f7728` 允许，`47a2bf7` 首次使用缺失的未归属标志作判断后误拦。C1 至少在 `02fd601` 就落到日期格。更早版本没有相同的确认操作，无法证明 D1 曾经通过。本次直接重跑的旧产品为 `a42c59a`，没有把四版历史观察算成本轮执行。
 
+<a name="detail"></a>
+
 ## 2　任务详情与并发保护
 
 [读写边界](../../src/task-command.ts)检查 ID、版本、归属、时区和编辑字段。[局部转换](../../src/detail-session.ts)区分有效、已知未归属和等待元数据，分别保留用户接受的目标、待核对标记与本次主动提交的目标。延迟的成功回执只能推进自身前提仍然成立的字段。旧会话不会关闭新详情。默认读取和 MCP 的返回范围不变。[数据契约](../implementation/02-data-sync-mcp.md) · [核心](../../crates/core/tests/workspace.rs) · [宿主与 MCP](../../crates/host/tests/contract.rs)
@@ -67,16 +71,16 @@ LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- steps forms time-zones -g "$cases"
 LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- calendar-focus forms time-zones revisions read-recovery -g '日历|calendar|无日期|无截止日期|改期到下月'
 ```
 
-- [17 个返回场景](../../tests/ui/calendar-focus.spec.mjs)含 forms 和 time-zones 中的 C1、C2。单测这组可用 `calendar-focus forms time-zones -g 'calendar-focus|日历中同日只改|日历中跨午夜只改'`。以 `92bb881` 资源和本组测试对照，6 通过、11 失败，59.8 秒。通知先到且已完成月查询的路径原本即可通过。任务仍在但读取尚未结束时，旧实现会丢失焦点，元数据失败还可能开放旧行。
+- 阶段 3 的 `2a3f0be` 有 [15 个返回场景](../../tests/ui/calendar-focus.spec.mjs)，加 forms 和 time-zones 中的 C1、C2 共 17 个。单测这组可用 `calendar-focus forms time-zones -g 'calendar-focus|日历中同日只改|日历中跨午夜只改'`。以 `92bb881` 资源和本组测试对照，6 通过、11 失败，59.8 秒。通知先到且已完成月查询的路径原本即可通过。任务仍在但读取尚未结束时，旧实现会丢失焦点，元数据失败还可能开放旧行。
 - 首个修补在原来的 28 项通过后，新增的两种 Esc 顺序均复现等待中和最终焦点为 `BODY`。一是提交后暂扣回执，二是请求送达前关闭、核实旧修订并回到原行，再放行保存。现在前者等待工作区事实，后者在下一次刷新时只接续仍有焦点的行。
 - 本机生产 JS SHA-256 `8e2c44aea16a39a4348d1f91b3358ac5fbff3839c2e849d97b6f8d9bcbc118d6`，驱动同阶段 2。上述命令 31/31，34.690 秒，无重试或跳过。C1、C2 都在所选的 11 月 30 日按 ID 回到原任务，新备注与重启读回相同。另验同名、无日期、取消、改期到下月、任务移回、旧查询后到、两种读取失败和主动移焦。通知先行且月查询已结束或仍在途，重复相同修订通知都只查一次月数据。五个审查原例独立复跑 5/5，4.5 秒。
-- 17 个日历场景和 8 个详情场景以同一份生产资源各连续两轮，50/50，39.2 秒，无重试。复跑可在首节选择器前增加 `calendar-focus|`，把 `calendar-focus` 加入文件列表并追加 `--repeat-each=2`。
+- 当时的 17 个日历场景和 8 个详情场景以同一份生产资源各连续两轮，50/50，39.2 秒，无重试。复跑可在首节选择器前增加 `calendar-focus|`，把 `calendar-focus` 加入文件列表并追加 `--repeat-each=2`。结项复审增加两例后，日历返回组为 19 项，上方含周边场景的命令为 33 项。
 
 <a name="sequences"></a>
 
 ## 4　回执时序、操作序列和辨别力
 
-候选产品 `e8b73e1`，生产 JS SHA-256 `c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0`，CSS 与锁文件同基线，驱动同阶段 2。复用首节环境。下列专项命令用于定位单项，全量检查无需再重复运行浏览器子集。
+阶段 4 产品 `e8b73e1`，测试截至 `9357b9a`，生产 JS SHA-256 `c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0`，CSS 与锁文件同基线，驱动同阶段 2。复用首节环境。下列专项命令用于定位单项，全量检查无需再重复运行浏览器子集。
 
 ```sh
 cargo build --locked -p listcove-host --example form_driver
@@ -134,3 +138,66 @@ LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- detail steps editor-drafts revisio
 - [macOS 原生回执](receipts/reliability-macos.json)包含生产资源、驱动与原生二进制摘要、WindowServer PID、真实 WKWebView、两项任务 ID 和重启读回。按[原生窗口命令](native.md#复验)复跑。窗口创建 → MCP 读到该 ID → MCP 创建另一任务 → 窗口无需手动刷新即可打开 → 只改备注 → 关闭后用驱动重开，两条记录一致，闰秒截止与提醒原值保留。另执行 `python3 tests/native/macos/enter.py`，WebKit 21622.2.11.11.9，5/5，只有标题框触发一次保存。
 - 前一版 54 个专项场景各两轮，108/108，106.746 秒。独立复审随后发现 BUG-0073、0074 和未保存草稿同名的遗漏，补测再修复。最终 `LISTCOVE_TEST_PRODUCTION=1 npm run test:ui` 实收 185/185，206.276 秒，零失败、跳过及重试。Rust 格式、全工作区 Clippy、前端格式和类型通过。阶段 2 的输入偶发失败见 [BUG-0068](../bugs.md#bug-0068)。以上运行的场景有重叠，不累计为覆盖数。
 - 浏览器能控制两页共享宿主的时序，无法替代双机、系统文件选择或平台安装。原生验收独立检验实际通知路径。以上结果不外推为全部设备或长期质量趋势。
+
+<a name="pr-checks"></a>
+
+## 5　独立 PR 验证
+
+[工作流](../../.github/workflows/pr.yml)只响应 `pull_request`，以只读权限在 Ubuntu 24.04 干净检出 GitHub 生成的合并提交，核对实际检出和 PR 分支各自的 SHA。安装系统依赖、中文字体、锁定的工具链和依赖，使用本轮构建的驱动。桌面安装升级仍由[推送工作流](../../.github/workflows/desktop.yml)负责。没有改变分支保护。
+
+Linux 使用 Python 3.12，Playwright 1.65.2 下载的 Chrome Headless Shell 为 159.0.8154.6（1255），Mac 对照使用 Python 3.14.2、Chromium 148（1223）和独立的 WKWebView。两端浏览器均使用香港时区。锁文件和通过作业的生产 JS、CSS 与相应的 Mac 版本一致，调试驱动各自核验。下表中的作业均来自 [Draft PR #1](https://github.com/Firstmeridian/listcove/pull/1)。
+
+| PR 提交 → 实际检出 | 本轮观察 | 作业 |
+| --- | --- | --- |
+| `94b83b4` → `c1e42d3` | 在测试专用副本令回到 A 自动解除核对。仅 `trial-D4-return-to-origin` 于 `active → move → move` 断言失败。详情实收 15、通过 14、失败 1，进程退出 1，UI 185/185 | [预期失败](https://github.com/Firstmeridian/listcove/actions/runs/50465505963/job/155714652706) |
+| `1f6201a` → `460ae6a` | 移除一次性故障注入。详情 14/14、UI 185/185。新增三项报告自检，覆盖缺失结果、全跳过及命令失败 | [恢复通过](https://github.com/Firstmeridian/listcove/actions/runs/50466365663/job/155717317016) |
+| `e975d8b` → `0d9f97f` | 本机 UI 205/205，Linux UI 204/205。旧行测试在第 635 行等不到可点击行。该次未执行后续 Clippy、变异、详情及资源摘要步骤 | [时序失败](https://github.com/Firstmeridian/listcove/actions/runs/50467694161/job/155721445543) |
+| `43de4d5` → `2bfd9f6` | 只改夹具和旧行对照。Python 11/11、Rust 75 项中 72 通过 3 忽略、UI 206/206、详情 16/16。两项变异检出且恢复通过，格式、类型和 Clippy 通过 | [复验通过](https://github.com/Firstmeridian/listcove/actions/runs/50468643025/job/155724380640) |
+
+[各次提交、工具、归档、实际收集与耗时](receipts/reliability-pr.json)由作业日志和下载的报告交叉核对。各次均零重试，常规 Rust 跳过性能、传输基准和真实组播三项，其余已运行套件零跳过。[报告工具](../../scripts/verification/pr_check.py)保留原始日志、结构化结果及 Playwright 报告，Actions 归档保存 14 天。UI 时间含类型检查和生产构建，本机浏览器的 Playwright 时间单独记录。本轮 Linux 通过作业的 UI 步骤为 261.016 秒，详情为 0.317 秒。
+
+**时序失败复查**　在旧版暂停切页回调，连续三次见到主区域已禁止操作，当前导航仍为「全部任务」，旧行却通过了可见性断言。此时删除清单，放行后新查询正确返回空，详情请求为零。这一路径可解释 CI 的超时，CI 本身没有记录那一帧的 DOM。现在 [jump](../../tests/ui/fixture.mjs) 等切页提交，[旧行用例](../../tests/ui/revisions.spec.mjs)另等目标清单实际查到指定 ID 后才删除。点击仍可见的旧行，详情读取带原范围且被拒，改从未归属清单进入后才可保存，重启回读正确。反向用例在清单查询送达前删除，验证等待中无法操作、完成后无行。连同同名、勾选、恢复等八例各三轮 24/24，26.3 秒。未增加固定等待或重试次数。
+
+干净 Git 检出后，在[开发环境](../workflow.md#development-entry)中按以下顺序执行。已有兼容的 `LISTCOVE_CHROMIUM` 时可省略安装浏览器。生产界面命令已经执行类型检查和构建。日常复核辨别力用 `test:mutations` 即可。要复现最早的作业失败，分别在空目录解包 `git archive 94b83b4` 与 `git archive 1f6201a`，各执行 `npm ci`。仅在前者执行该版本 `.github/workflows/pr.yml` 中 `Exercise the D4 negative control in a test-only copy` 的脚本，再分别运行 `npm run test:detail`。Mac 已从两份归档复跑，前者 14 通过、仅指定断言失败，后者 14 通过。无需重推故障版本。
+
+```sh
+npm ci
+cargo fetch --locked
+npx playwright install chromium
+npm run format:check
+cargo fmt --all -- --check
+python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime scripts.verification.test_pr_check
+cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
+cargo build --locked -p listcove-host --example form_driver
+LISTCOVE_FORM_DRIVER="$PWD/target/debug/examples/form_driver" LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- --forbid-only --fail-on-flaky-tests
+cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
+npm run test:mutations
+npm run test:detail
+```
+
+<a name="review"></a>
+
+## 结项复审与适用边界
+
+独立复审核对了产品代码、失败断言、事件顺序、报告有效性及相邻入口。下列对照均进入正式测试。历史对照沿用第 4 节的临时解包方法，改用 `9357b9a`。将候选的 `tests/ui/{calendar-focus.spec,detail-refusal.spec,detail-retry.spec,editor-drafts.spec}.mjs` 放入解包目录下的 `tests/ui/`。按第 1 节准备依赖及驱动后，在新旧两个目录分别执行。
+
+```sh
+LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- calendar-focus detail-refusal detail-retry editor-drafts \
+  -g '修饰键|明确拒绝|录入时区|原标签被删除|编辑期间删除|重放等待中'
+```
+
+本机重建了阶段 4 的旧资源，核对两版 Rust 源码及锁文件相同后共用同一独立驱动。旧版 18 项中 4 项通过、14 项失败（43.381 秒），候选在全套中同名 18 项全部通过。这 14 项包含同一缺陷的多种变体，首次偏离包括提示缺失与拒绝原因不明。具体错误与读回结果分列于[本机对照](receipts/reliability-local.json)和缺陷台账。
+
+| 首次发现的缺口 | 反向检查与处理 |
+| --- | --- |
+| [日历](../../tests/ui/calendar-focus.spec.mjs)单按 Shift 最终停在日期格。阶段 3 的取消逻辑过宽 | `1110dc6` 区分修饰键、真实移焦及点击已有焦点。19 个日历返回场景全部通过 |
+| [独立操作](../../tests/ui/detail-refusal.spec.mjs)四种明确拒绝仍要求核对，超长步骤只提示字段无效。丢回复对照通过 | `2c771e5` 在说明拒绝原因后允许纠正。另测 2049 字节步骤拒绝、2048 成功和真实附件丢回复。[BUG-0076](../bugs.md#bug-0076) |
+| [时区](../../tests/ui/detail-retry.spec.mjs)在分字段保留草稿后仍共用一个时区。六例中四项失败，两项通过 | `e6e8f0b` 分别保留截止和提醒的时区、当地输入及原值。香港 18:00 在换区重试后写入 10:00Z，清空再按 UTC 重填才写入 18:00Z。三组修补联合复测 19 例两轮 38/38，31.6 秒。[BUG-0075](../bugs.md#bug-0075) |
+| [新增与详情](../../tests/ui/editor-drafts.spec.mjs)选择标签后标签被删除，`a42c59a` 已有两项失败。含重试的四项在 `e6e8f0b` 为三失败、一通过 | `e975d8b` 区分删除、真正解绑与未知 ID，重试保留原文。第一版在重放期间删除仍误拦，现用新观测对应的目录。相邻 13 例两轮 26/26，33 秒。8、128、1024 个标签分别核对目录只遍历一次，三次选择复用该目录。[BUG-0077](../bugs.md#bug-0077) |
+
+**最终本机对照**　产品 `e975d8b`，仅测试随后更新至 `43de4d5`。第一次本机全量执行期间另一个 Cargo 命令重新链接了同名驱动。为固定运行资源，在隔离目录从 Git 解包源码、按锁文件装依赖并构建独立驱动。该目录先跑 205/205（228.537 秒），随后更新两个测试文件，逐一核对全部 191 个受版控文件与 `43de4d5` 的文件内容一致。最终 UI 206/206（224.960 秒），包含第 1 节十项，零失败、跳过或重试。驱动运行前后 SHA-256 一致。[两版资源与断言、调用耗时样本、常规 Rust 与 Python 结果](receipts/reliability-local.json)
+
+- 本机 Node 详情 16/16，73.636 毫秒，638 个前缀与 45 对相邻操作。误放行、误拒绝及恢复分别用时 89.2、88.3、87.3 毫秒。Rust 常规 72 通过、3 忽略，三项在阶段 2 另行通过，之后 Rust 源码和锁文件无变化。Python 11/11。格式、Clippy 和类型检查通过。
+- [最终原生回执](receipts/reliability-final-macos.json)中的窗口 PID 为 33241，前端 JS 与独立构建相同。窗口与 MCP 双向读写、通知自动刷新、两条任务重启按 ID 读回、闰秒时刻保持及原生按键 5/5 通过。安装、升级与 WSLg 另查 [PR #1](https://github.com/Firstmeridian/listcove/pull/1) 所列同一提交的桌面作业和安装包。双机和通知横幅仍按[现场版本](physical-lan.md)及[提醒记录](mac-reminders.md)判断，本轮没有重做跨机、人工横幅或原生文件选择器实测。
+- 重点跟踪三条有持久化影响的重试路径。基线 [BUG-0070](../bugs.md#bug-0070) 会额外覆盖备注，阶段 4 修补期间 [BUG-0073](../bugs.md#bug-0073) 会夹带旧值，结项复审 [BUG-0075](../bugs.md#bug-0075) 会错写时刻。三条已验证修复，不自动推断旧数据原意。D1、D4 影响同一任务的归属核对，未观察到跨任务写入。未显示的中间变化不追溯，结果未确认时保留原表单，目标或同一字段在另一端也有改动时，先复制需要的输入再重新打开核对。[当前已知局限](../bugs.md#当前已知局限)
+- 这五个阶段的结论限于上述版本和触发顺序。同一规则复发、已证实的新回归、历史遗漏和来源未定项按首次发现阶段在台账跟踪。单轮结果不足以判断长期趋势。

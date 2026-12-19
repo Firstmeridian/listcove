@@ -27,6 +27,7 @@
 - **把显示值与实际结果分开核对。** [授权](../../tests/ui/grant-effective.spec.mjs)使用生成的真实配置启动 stdio，比较内容和有效身份。[设备页](../../tests/ui/devices.spec.mjs)同时读两端数据和冷启动后的配对。界面提示仅是证据的一部分。
 - **分别暂扣写入和读取。** 先变更再恢复原值，在同一窗口切页重进，并行改变同一目标或无关目标。[提醒](../../tests/ui/reminder-order.spec.mjs)与[授权](../../crates/host/tests/issuance.rs)分别验证权限等待和重启边界。[协议测试](../../crates/lan/tests/workspaces.rs)在接收快照时切换工作区。
 - **保留正常对照。** [弹窗与焦点](../../tests/ui/modal-isolation.spec.mjs)还覆盖正常关菜单、主动 Tab 和无状态变化的 Space。[关于](../../tests/ui/about.spec.mjs)核对相同图标、整行宽度、键盘、共享一次读取以及失败重试。继续使用原有 PR 全量入口和六个关键执行标记。
+- **从第一段输入检查到实际生效。** 对照逐键与整段输入、半填与清空、正常结束与中断。需要时在原生变更和应用读取之间[放行查询回执](../../tests/ui/input-refresh.mjs)，分别变更当前目标和无关项。比较原生值、草稿及其依据的版本、命令和重启结果。[输入与回执的对照](reliability-observation.md#输入与回执的对照)
 
 ## 证据与适用范围
 

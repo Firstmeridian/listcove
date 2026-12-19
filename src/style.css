@@ -687,8 +687,11 @@ main {
   z-index: 4;
 }
 .filter-options > label {
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: center;
+}
+.filter-options > label small {
+  flex-basis: 100%;
 }
 .filter-tag {
   display: flex;
@@ -1120,7 +1123,7 @@ dialog:has(.mobile-sidebar) .dialog-title {
     display: none;
   }
   .filter-options input[type="date"] {
-    max-width: 9rem;
+    max-width: 11rem;
   }
   .columns > :last-child .popover {
     left: 0;

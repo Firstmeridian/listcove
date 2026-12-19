@@ -1,3 +1,4 @@
+import { useDraftSelect } from "./controls";
 import {
   useEffect,
   useState,
@@ -120,6 +121,8 @@ export function TaskHistory({
   const [attempt, retry] = useState(0);
   const [eventId, setEventId] = useState(""),
     [field, setField] = useState("");
+  const eventSelect = useDraftSelect(eventId);
+  const fieldSelect = useDraftSelect(field);
   const updateTask = useEffectEvent(refresh);
   const categories = useMemo(
     () => ({
@@ -259,7 +262,7 @@ export function TaskHistory({
       <label>
         {t("变更记录", "Activity")}
         <select
-          value={eventId}
+          {...eventSelect}
           onChange={(e) => {
             setEventId(e.target.value);
             setField("");
@@ -285,7 +288,7 @@ export function TaskHistory({
           )}
           <label>
             {t("字段", "Field")}
-            <select value={field} onChange={(e) => setField(e.target.value)}>
+            <select {...fieldSelect} onChange={(e) => setField(e.target.value)}>
               <option value="">{t("选择字段", "Choose a field")}</option>
               {Object.keys(selected.fields ?? {})
                 .filter((k) =>

@@ -1,4 +1,6 @@
 import { test, expect, jump } from "./fixture.mjs";
+import { refreshDuringInput, useEnglish } from "./input-refresh.mjs";
+
 for (const op of ["reorder", "save_view"]) {
   test(op + " 两个窗口首次保存共享视图只接受第一份提交", async ({ app }) => {
     const { page, call } = app;
@@ -123,3 +125,36 @@ test("选择排序后另一窗口首先保存，已刷新的窗口必须核对�
     .toBe("due");
   await expect(page.getByText(/共享排序已更新为/)).toHaveCount(0);
 });
+
+for (const edited of [false, true])
+  for (const phase of ["input", "change", "keyup"]) {
+    test(`首次共享排序在 ${phase} 到达，核对前保留${edited ? "修改中" : "首次"}的选择和原版本`, async ({
+      app,
+    }) => {
+      const { page, call } = app;
+      await useEnglish(page);
+      await page.reload();
+      await jump(page, "list/inbox");
+      const sort = page.getByLabel("Sort order");
+      if (edited) await sort.selectOption("manual");
+      const saved = await call("save_view", {
+        list_id: "inbox",
+        sort: edited ? "created" : "manual",
+        expected_version: null,
+      });
+      await refreshDuringInput(app, sort, "workspace_meta", phase);
+      await sort.press("d");
+      await expect(sort).toHaveAttribute("data-native-input", "due");
+      await expect(page.locator(".task-content")).toContainText("后台新增");
+      await expect(sort).toHaveValue("due");
+      await expect(page.getByText(/Shared sorting changed/)).toBeVisible();
+      expect(app.requests("save_view")).toHaveLength(0);
+      await page.getByRole("button", { name: "Confirm save sort" }).click();
+      await expect(page.getByText(/Shared sorting changed/)).toHaveCount(0);
+      expect(app.requests("save_view")).toMatchObject([
+        { sort: "due", expected_version: saved.version },
+      ]);
+      await app.restart();
+      expect((await call("workspace_meta")).views[0].sort).toBe("due");
+    });
+  }

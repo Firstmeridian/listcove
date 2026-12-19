@@ -1,5 +1,6 @@
+import { DraftChoice, useDraftInput, useDraftSelect } from "./controls";
 import { useQueryRead } from "./query-read";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
@@ -82,7 +83,7 @@ function ConflictChoice({
       </legend>
       {options.map((value) => (
         <label className="check" key={JSON.stringify(value)}>
-          <input
+          <DraftChoice
             type="radio"
             name={id}
             disabled={missing(value)}
@@ -114,6 +115,53 @@ function ConflictChoice({
   );
 }
 
+// Keep native option identities through a keyboard/pointer selection. If an
+// option disappears between input and change, removing its DOM node would
+// silently select "Ungrouped" instead. Retire it on blur after React has
+// read the choice, keeping a disabled placeholder for any invalid selection.
+function GroupSelect({
+  value,
+  disabled,
+  change,
+}: {
+  value: string;
+  disabled: boolean;
+  change: (id: string) => void;
+}) {
+  const t = useText();
+  const { groups } = useCategoryLabels();
+  const input = useDraftSelect(value);
+  const [held, hold] = useState<ReadonlySet<string>>();
+  const ids = useMemo(() => {
+    const options = new Set(held);
+    for (const id of groups.keys()) options.add(id);
+    if (value) options.add(value);
+    return options;
+  }, [groups, held, value]);
+  useLayoutEffect(() => {
+    // Include options that arrived after focus. Release the snapshot on blur.
+    if (held && ids.size > held.size) hold(ids);
+  }, [held, ids]);
+  return (
+    <select
+      aria-label={t("分组", "Group")}
+      {...input}
+      disabled={disabled}
+      onFocus={() => hold(ids)}
+      onBlur={() => hold(undefined)}
+      onChange={(e) => change(e.currentTarget.value)}
+    >
+      <option value="">{t("无分组", "Ungrouped")}</option>
+      {Array.from(ids, (id) => (
+        <option key={id} disabled={!groups.has(id)} value={id}>
+          {groups.get(id) ??
+            t("分组已删除，请重新选择", "Group deleted. Choose another.")}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function Catalog({
   data,
   updated,
@@ -137,6 +185,9 @@ export function Catalog({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [retry, setRetry] = useState<Record<string, unknown>>();
+  const nameInput = useDraftInput(name);
+  const searchInput = useDraftInput(q);
+  const renameInput = useDraftInput(newName);
   const items = available(
       kind === "tag" ? data.tags : kind === "list" ? data.lists : data.groups,
     ),
@@ -246,21 +297,6 @@ export function Catalog({
   };
   const missingGroup = (id: string) =>
     kind === "list" && !!id && !labels.groups.has(id);
-  const groupOptions = (id: string) => (
-    <>
-      {missingGroup(id) && (
-        <option value={id} disabled>
-          {t("分组已删除，请重新选择", "Group deleted. Choose another.")}
-        </option>
-      )}
-      <option value="">{t("无分组", "Ungrouped")}</option>
-      {groups.map((g) => (
-        <option key={g.id} value={g.id}>
-          {labels.groups.get(g.id) ?? g.name}
-        </option>
-      ))}
-    </>
-  );
   const edit = (item: StoredCategory) => {
     setEdited(item);
     setRemove(undefined);
@@ -327,7 +363,7 @@ export function Catalog({
         }}
       >
         <input
-          value={name}
+          {...nameInput}
           disabled={busy || !!retry}
           placeholder={category.title}
           aria-label={category.title}
@@ -335,14 +371,11 @@ export function Catalog({
           onChange={(e) => setName(e.target.value)}
         />
         {kind === "list" && (
-          <select
-            aria-label={t("分组", "Group")}
+          <GroupSelect
             value={group}
+            change={setGroup}
             disabled={busy || !!retry}
-            onChange={(e) => setGroup(e.target.value)}
-          >
-            {groupOptions(group)}
-          </select>
+          />
         )}
         <button
           key={retry ? "retry" : "submit"}
@@ -378,7 +411,7 @@ export function Catalog({
         type="search"
         aria-label={category.search}
         placeholder={category.search + "…"}
-        value={q}
+        {...searchInput}
         onChange={(e) => setQ(e.target.value)}
       />
       {failure}
@@ -405,21 +438,18 @@ export function Catalog({
                 }}
               >
                 <input
-                  value={newName}
+                  {...renameInput}
                   disabled={busy || !!edited.conflicts?.name}
                   required
                   aria-label={t("新名称", "New name")}
                   onChange={(e) => setNewName(e.target.value)}
                 />
                 {kind === "list" && (
-                  <select
+                  <GroupSelect
                     value={newGroup}
+                    change={setNewGroup}
                     disabled={busy || !!edited.conflicts?.group_id}
-                    aria-label={t("分组", "Group")}
-                    onChange={(e) => setNewGroup(e.target.value)}
-                  >
-                    {groupOptions(newGroup)}
-                  </select>
+                  />
                 )}
                 <button disabled={busy || !canSave}>{t("保存", "Save")}</button>
                 <button

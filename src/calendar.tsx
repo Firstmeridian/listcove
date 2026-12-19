@@ -1,3 +1,4 @@
+import { useDraftSelect } from "./controls";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
 import { useContext, useState, useEffect, type RefObject } from "react";
@@ -98,6 +99,7 @@ export function Calendar({
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
   );
+  const dimensionSelect = useDraftSelect(dim);
   // Month arithmetic also operates on pure dates, including skipped days.
   const origin = new Date(month + "-01T00:00:00Z"),
     offset = (origin.getUTCDay() - prefs.week + 7) % 7;
@@ -204,7 +206,7 @@ export function Calendar({
         <div className="inline wrap">
           <select
             aria-label={t("日期维度", "Date dimension")}
-            value={dim}
+            {...dimensionSelect}
             onChange={(e) => setDim(e.target.value as typeof dim)}
           >
             <option value="planned">{t("计划日期", "Planned date")}</option>

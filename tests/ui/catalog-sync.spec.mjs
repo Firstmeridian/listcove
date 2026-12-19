@@ -267,7 +267,9 @@ test("清单创建后分组被删除，丢失的回执仍可确认且不会重�
   await expect(button(form, "重试创建")).toBeEnabled();
   await call("delete_group", { id: group.id });
   await app.notify();
-  await expect(form.getByRole("combobox")).toContainText("分组已删除");
+  await expect(
+    form.getByRole("combobox").locator("option:checked"),
+  ).toContainText("分组已删除");
   await button(form, "重试创建").click();
   await expect(form.getByLabel("新清单名称")).toHaveValue("");
   await expect(rows).toContainText("日程");

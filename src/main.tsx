@@ -845,13 +845,10 @@ function Workspace({
                     sort={sort}
                     failed={!!taskRead.failure}
                     choiceVersion={sortChoice[page]?.version}
-                    setSort={(value) =>
+                    setSort={(value, version) =>
                       setSort((current) => ({
                         ...current,
-                        [page]: {
-                          sort: value,
-                          version: shared?.version ?? null,
-                        },
+                        [page]: { sort: value, version },
                       }))
                     }
                     canMove={canMove && ready}

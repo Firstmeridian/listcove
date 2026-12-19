@@ -14,7 +14,13 @@ import {
 } from "lucide-react";
 import { useActivation } from "./activation";
 import { useCategoryLabels } from "./category-labels";
-import { Picker } from "./controls";
+import {
+  Picker,
+  ActionCheckbox,
+  DraftChoice,
+  useDraftInput,
+  useDraftSelect,
+} from "./controls";
 import {
   available,
   type ListWrite,
@@ -38,6 +44,56 @@ function useFilterChoices(categories: Category[], selected?: string[]) {
   }, [categories, selected]);
 }
 
+// Both an empty date and a partially cleared date serialize to "". Keep
+// querying with the last applied bound until the user finishes or clears it.
+function DateBound({
+  label,
+  applied,
+  change,
+}: {
+  label: string;
+  applied?: string;
+  change: (date?: string) => void;
+}) {
+  const t = useText();
+  const input = useDraftInput(applied ?? "");
+  const [partial, setPartial] = useState(false);
+  const read = (field: HTMLInputElement) => {
+    const incomplete = !field.validity.valid;
+    setPartial(incomplete);
+    const date = field.value || undefined;
+    if (!incomplete && date !== applied) change(date);
+  };
+  return (
+    <label>
+      {label}
+      <input
+        type="date"
+        {...input}
+        aria-label={label}
+        aria-invalid={partial}
+        onChange={(event) => read(event.currentTarget)}
+        // Clearing the last segment may not change the serialized value.
+        onKeyUp={(event) => read(event.currentTarget)}
+        onBlur={(event) => read(event.currentTarget)}
+      />
+      {partial && (
+        <small role="status">
+          {applied
+            ? t(
+                `日期未填完整，仍按 ${applied} 筛选`,
+                `Incomplete date. Still using ${applied}.`,
+              )
+            : t(
+                "日期未填完整，此条件尚未生效",
+                "Incomplete date. This bound is not applied.",
+              )}
+        </small>
+      )}
+    </label>
+  );
+}
+
 export function Filters({
   data,
   filters,
@@ -54,6 +110,10 @@ export function Filters({
   const t = useText(),
     [expanded, setExpanded] = useState(false);
   const { switching } = useClock();
+  const [dateReset, resetDates] = useState(0);
+  const searchInput = useDraftInput(filters.text || "");
+  const stateSelect = useDraftSelect(filters.state || "all");
+  const dimensionSelect = useDraftSelect(filters.dimension || "planned");
   const update = (patch: Query) => set({ ...filters, ...patch });
   const labels = useCategoryLabels();
   const tags = filters.tag_ids || [];
@@ -72,7 +132,7 @@ export function Filters({
           <input
             type="search"
             aria-label={t("搜索任务", "Search tasks")}
-            value={filters.text || ""}
+            {...searchInput}
             onChange={(e) => update({ text: e.target.value })}
             placeholder={t("搜索任务…", "Search tasks…")}
           />
@@ -141,7 +201,7 @@ export function Filters({
                 <div className="radio-group">
                   {(["any", "all"] as const).map((mode) => (
                     <label className="check" key={mode}>
-                      <input
+                      <DraftChoice
                         type="radio"
                         name="tag-match"
                         checked={(filters.tag_mode || "any") === mode}
@@ -166,7 +226,7 @@ export function Filters({
           </div>
           <select
             aria-label={t("完成状态", "Task state")}
-            value={filters.state || "all"}
+            {...stateSelect}
             onChange={(e) => update({ state: e.target.value })}
           >
             <option value="all">{t("全部状态", "Any status")}</option>
@@ -176,7 +236,7 @@ export function Filters({
           {!calendar && (
             <select
               aria-label={t("筛选日期维度", "Filter date dimension")}
-              value={filters.dimension || "planned"}
+              {...dimensionSelect}
               onChange={(e) =>
                 update({ dimension: e.target.value as Query["dimension"] })
               }
@@ -187,25 +247,24 @@ export function Filters({
               <option value="due">{t("按截止日期", "By due date")}</option>
             </select>
           )}
-          <label>
-            {t("从", "From")}
-            <input
-              type="date"
-              value={filters.from || ""}
-              onChange={(e) => update({ from: e.target.value || undefined })}
-            />
-          </label>
-          <label>
-            {t("至", "Through")}
-            <input
-              type="date"
-              value={filters.to || ""}
-              onChange={(e) => update({ to: e.target.value || undefined })}
-            />
-          </label>
+          <DateBound
+            key={"from-" + dateReset}
+            label={t("从", "From")}
+            applied={filters.from}
+            change={(from) => update({ from })}
+          />
+          <DateBound
+            key={"to-" + dateReset}
+            label={t("至", "Through")}
+            applied={filters.to}
+            change={(to) => update({ to })}
+          />
           <button
             className="link"
-            onClick={() => set(list ? { list_ids: filters.list_ids } : {})}
+            onClick={() => {
+              resetDates((current) => current + 1);
+              set(list ? { list_ids: filters.list_ids } : {});
+            }}
           >
             {t("清除附加筛选", "Clear filters")}
           </button>
@@ -223,7 +282,7 @@ type Props = {
   sort: string;
   failed: boolean;
   choiceVersion?: string | null;
-  setSort: (s: string) => void;
+  setSort: (s: string, version: string | null) => void;
   canMove: boolean;
   selected: ReadonlyMap<string, "checking" | "selected">;
   select: (task: Task, checked: boolean) => void;
@@ -277,6 +336,18 @@ export function TaskList({
   const shared = data.views.find((v) => v.id === list);
   // null is an explicit precondition: this window saw no shared view.
   const expectedVersion = shared?.version ?? null;
+  const sortSelect = useRef<HTMLSelectElement>(null);
+  const displayed = useRef({ sort, version: expectedVersion });
+  useLayoutEffect(() => {
+    const select = sortSelect.current;
+    if (!select) return;
+    // The shared order can change *during* input. Until change consumes
+    // the native choice, preserve both it and the version the user saw.
+    if (select.value !== displayed.current.sort && select.value !== sort)
+      return;
+    if (select.value !== sort) select.value = sort;
+    displayed.current = { sort, version: expectedVersion };
+  }, [sort, expectedVersion, list, data.workspace_id]);
   const savedSort = shared?.sort || shared?.base?.sort || "created";
   const reviewSort =
     choiceVersion !== undefined &&
@@ -330,8 +401,10 @@ export function TaskList({
           <select
             className="sort"
             aria-label={t("排序方式", "Sort order")}
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            key={JSON.stringify([data.workspace_id, list])}
+            defaultValue={sort}
+            ref={sortSelect}
+            onChange={(e) => setSort(e.target.value, displayed.current.version)}
           >
             <option value="created">{t("创建顺序", "Created order")}</option>
             <option value="due">{t("截止日期", "Due date")}</option>
@@ -434,8 +507,7 @@ export function TaskList({
               }}
             >
               {selection && (
-                <input
-                  type="checkbox"
+                <ActionCheckbox
                   aria-label={t("选择任务", "Select task") + " " + task.title}
                   checked={selected.has(task.id)}
                   disabled={selected.get(task.id) === "checking"}

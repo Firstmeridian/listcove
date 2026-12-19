@@ -1,6 +1,6 @@
 # 任务详情与日历可靠性复验
 
-[六个反例和四项对照的逐例结果](receipts/reliability-local.json) · [独立 PR 验证](#pr-checks) · [结项复审与边界](#review) · [缺陷台账](../bugs.md#bug-0065)
+[后续交互与同步复审](interaction-safety.md) · [六个反例和四项对照的逐例结果](receipts/reliability-local.json) · [独立 PR 验证](#pr-checks) · [结项复审与边界](#review) · [缺陷台账](../bugs.md#bug-0065)
 
 ## 1　生产基线与判据
 

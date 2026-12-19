@@ -111,6 +111,18 @@ export function Modal({
   );
 }
 
+// A menu command can open a modal over a focused field, including a field
+// in another dialog. Its focus and pointer events belong to that layer.
+export function outsideControl(root: HTMLElement | null, event: Event) {
+  const target = event.target;
+  return (
+    root &&
+    target instanceof Element &&
+    !root.contains(target) &&
+    root.closest("dialog") === target.closest("dialog")
+  );
+}
+
 type PickerProps = {
   labels?: ReadonlyMap<string, string>;
   label: string;
@@ -165,7 +177,7 @@ export function Picker({
     if (!open) return;
     searchRef.current?.focus();
     const outside = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) close();
+      if (outsideControl(root.current, e)) close();
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);

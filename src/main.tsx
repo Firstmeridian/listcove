@@ -13,7 +13,6 @@ import {
 import { createRoot } from "react-dom/client";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  Layers3,
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
@@ -71,7 +70,7 @@ import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import { Calendar, resolveScope, type FilterScope } from "./calendar";
 import { Settings } from "./settings";
-import { About, useAboutMenu } from "./about";
+import { About, appIcon, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
 import { DataSettings } from "./data-settings";
@@ -1015,9 +1014,7 @@ function WorkspaceShell({
       {!narrow && (
         <aside className="sidebar">
           <header className="brand">
-            <div className="brand-mark">
-              <Layers3 size={21} />
-            </div>
+            <img className="brand-mark" src={appIcon} alt="" />
             <b>ListCove</b>
           </header>
           {navigation}

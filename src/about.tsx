@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Info, ChevronRight } from "lucide-react";
 import { Modal } from "./controls";
 import { useText, type Lang } from "./model";
 
@@ -12,7 +12,57 @@ type BuildInfo = {
   arch: string;
 };
 
-const icon = new URL("../src-tauri/icons/128x128.png", import.meta.url).href;
+export const appIcon = new URL(
+  "../src-tauri/icons/128x128.png",
+  import.meta.url,
+).href;
+
+// Build identity is immutable for this webview. Settings and the native
+// menu can open concurrently, including while a retry is in flight.
+type Metadata = BuildInfo | "loading" | "failed" | undefined;
+let metadata: Metadata;
+const subscribers = new Set<() => void>();
+function publish(value: Metadata) {
+  metadata = value;
+  for (const notify of subscribers) notify();
+}
+function readBuildInfo() {
+  if (metadata && metadata !== "failed") return;
+  publish("loading");
+  void invoke<BuildInfo>("build_info").then(publish, () => publish("failed"));
+}
+function subscribe(notify: () => void) {
+  subscribers.add(notify);
+  if (!metadata) readBuildInfo();
+  return () => subscribers.delete(notify);
+}
+function useBuildInfo() {
+  return useSyncExternalStore(subscribe, () => metadata);
+}
+
+export function AboutLink({ open }: { open: () => void }) {
+  const t = useText();
+  const result = useBuildInfo();
+  const version = typeof result === "object" ? result.version : undefined;
+  const title = t("关于 ListCove", "About ListCove");
+  return (
+    <button
+      className="panel about-link"
+      type="button"
+      aria-label={title}
+      aria-description={version}
+      onClick={(event) => {
+        event.currentTarget.focus();
+        open();
+      }}
+    >
+      <Info aria-hidden="true" />
+      <span>{title}</span>
+      <small>{version}</small>
+      <ChevronRight size={17} aria-hidden="true" />
+    </button>
+  );
+}
 
 export function useAboutMenu(lang: Lang, setOpen: (open: boolean) => void) {
   useEffect(() => {
@@ -29,28 +79,13 @@ export function useAboutMenu(lang: Lang, setOpen: (open: boolean) => void) {
 
 export function About({ close }: { close: () => void }) {
   const t = useText();
-  const [info, setInfo] = useState<BuildInfo>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const result = useBuildInfo();
+  const info = typeof result === "object" ? result : undefined;
   const [closing, setClosing] = useState(false);
   const [copy, setCopy] = useState<"ready" | "pending" | "copied" | "manual">(
     "ready",
   );
   const manual = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    let current = true;
-    void invoke<BuildInfo>("build_info").then(
-      (result) => {
-        if (current) setInfo(result);
-      },
-      () => {
-        if (current) setFailed(true);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [attempt]);
   useEffect(() => {
     if (!closing) return;
     const timer = window.setTimeout(close, 120);
@@ -111,7 +146,7 @@ export function About({ close }: { close: () => void }) {
       close={dismiss}
     >
       <div className="about-body">
-        <img width="60" height="60" alt="" src={icon} />
+        <img width="60" height="60" alt="" src={appIcon} />
         <p>
           {t(
             "离线优先的个人任务管理应用",
@@ -159,15 +194,10 @@ export function About({ close }: { close: () => void }) {
               value={text}
             />
           </>
-        ) : failed ? (
+        ) : result === "failed" ? (
           <div role="alert">
             <p>{t("无法读取版本信息", "Unable to read version info")}</p>
-            <button
-              onClick={() => {
-                setFailed(false);
-                setAttempt((n) => n + 1);
-              }}
-            >
+            <button type="button" onClick={readBuildInfo}>
               {t("重试", "Retry")}
             </button>
           </div>

@@ -110,7 +110,8 @@ button:hover:not(:disabled),
 summary:hover {
   background: var(--soft);
 }
-button:disabled {
+button:disabled,
+.settings fieldset[aria-busy="true"] [aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -204,8 +205,7 @@ small,
 small {
   overflow-wrap: anywhere;
 }
-button svg,
-.brand-mark svg {
+button svg {
   flex: none;
 }
 label,
@@ -291,11 +291,6 @@ pre {
   letter-spacing: -0.055em;
 }
 .brand-mark {
-  background: var(--accent-fill);
-  color: white;
-  border-radius: 0.65rem;
-  display: grid;
-  place-items: center;
   width: 2.25rem;
   height: 2.25rem;
   flex: none;
@@ -1224,9 +1219,37 @@ dialog:has(.mobile-sidebar) .dialog-title {
   height: auto;
 }
 
+@media (max-height: 820px) {
+  .settings .section-body {
+    gap: 0.65rem;
+    padding-block: 0.9rem;
+  }
+}
 .about-link {
-  align-self: flex-start;
-  justify-self: start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 3.35rem;
+  padding-block: 0.6rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.about-link svg:first-child {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--accent);
+}
+.about-link small,
+.about-link svg:last-child {
+  color: var(--muted);
+  font-weight: 400;
+}
+.about-link small {
+  max-width: 32vw;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 dialog.about {
   width: min(23rem, calc(100vw - 1.4rem));

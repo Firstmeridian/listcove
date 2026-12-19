@@ -76,6 +76,13 @@ export function transport(primary, execute) {
       }
     });
     await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
+      if (cmd === "build_info")
+        return {
+          version: "0.0.0-test",
+          build: null,
+          platform: "linux",
+          arch: "x86_64",
+        };
       if (cmd === "plugin:dialog|open") return files.open;
       if (cmd === "plugin:dialog|save") {
         const before = files.beforeSave;
@@ -139,11 +146,11 @@ export function transport(primary, execute) {
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
         unregisterListener: unregister,
       };
-      window.listcoveNotify = () => {
+      window.listcoveNotify = (name = "workspace-changed", payload = null) => {
         let count = 0;
         for (const [id, { event, handler }] of listeners) {
-          if (event === "workspace-changed") {
-            callbacks.get(handler)({ event, id, payload: null });
+          if (event === name) {
+            callbacks.get(handler)({ event, id, payload });
             count++;
           }
         }

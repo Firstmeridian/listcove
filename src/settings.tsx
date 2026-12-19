@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Info, RefreshCw, Settings2 } from "lucide-react";
+import { Bell, RefreshCw, Settings2 } from "lucide-react";
 import { call, errorMessage, useText, type Prefs } from "./model";
+import { AboutLink } from "./about";
+import { useActivation } from "./activation";
 import { ZonePicker } from "./zone-picker";
 
 interface ReminderState {
@@ -21,20 +23,20 @@ function ReminderSettings({
     [reminder, setReminder] = useState<ReminderState | null>(null),
     [error, setError] = useState(""),
     [readError, setReadError] = useState(""),
-    [reading, setReading] = useState(false),
+    [settled, setSettled] = useState<number | null>(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const generation = useRef(0);
   const workspaceChanged = useCallback(() => {
     ++generation.current;
     setReminder(null);
-    setReading(false);
+    setSettled(generation.current);
     setReadError("workspace_changed");
     refresh();
   }, [refresh]);
   const load = useCallback(async () => {
     const request = ++generation.current;
-    setReading(true);
+    setSettled(null);
     try {
       const state = await call<ReminderState>("reminder_state", {
         expected_workspace_id: workspaceId,
@@ -54,7 +56,7 @@ function ReminderSettings({
         setReadError(message);
       }
     } finally {
-      if (request === generation.current) setReading(false);
+      if (request === generation.current) setSettled(request);
     }
   }, [workspaceId, workspaceChanged]);
   useEffect(() => {
@@ -65,10 +67,18 @@ function ReminderSettings({
       window.removeEventListener("focus", load);
     };
   }, [load]);
+  // Disabling the fieldset on window focus drops keyboard focus. Keep the
+  // controls mounted and block actions even before the pending render.
+  const waiting = busy || settled === null;
+  const { guard, checkbox, interruption } = useActivation();
+  const blocked = () => busy || settled !== generation.current;
+  const intent = () => [blocked(), reminder?.enabled];
   const run = async (
     op?: "reminder_set" | "reminder_test",
     input: Record<string, unknown> = {},
   ) => {
+    if (blocked() || (op && !reminder)) return;
+    ++generation.current;
     setBusy(true);
     setError("");
     setNotice("");
@@ -88,6 +98,10 @@ function ReminderSettings({
     await load();
     setBusy(false);
   };
+  const { onChange, ...press } = checkbox(
+    intent,
+    () => void run("reminder_set", { enabled: !reminder?.enabled }),
+  );
   const permissions: Record<string, string> = {
     "not-determined": t("尚未询问", "Not requested"),
     denied: t("已拒绝", "Denied"),
@@ -115,13 +129,17 @@ function ReminderSettings({
   };
   return (
     <>
-      <fieldset className="panel section-body" disabled={busy || reading}>
+      <fieldset className="panel section-body" aria-busy={waiting}>
         <div className="section-heading">
           <h2>
             <Bell />
             {t("本机提醒", "On-device reminders")}
           </h2>
-          <button type="button" onClick={() => void run()}>
+          <button
+            type="button"
+            aria-disabled={waiting}
+            onClick={() => void run()}
+          >
             <RefreshCw size={16} />
             {t("刷新提醒状态", "Refresh reminder status")}
           </button>
@@ -145,13 +163,12 @@ function ReminderSettings({
                 {reminder.last_error}
               </p>
             )}
-            <label className="check">
+            <label className="check" {...press}>
               <input
                 type="checkbox"
                 checked={reminder.enabled}
-                onChange={(e) =>
-                  void run("reminder_set", { enabled: e.target.checked })
-                }
+                aria-disabled={waiting}
+                onChange={onChange}
               />
               {t("启用此设备提醒", "Enable reminders on this device")}
             </label>
@@ -165,10 +182,12 @@ function ReminderSettings({
         </p>
         <button
           disabled={!reminder?.enabled}
-          onClick={() => void run("reminder_test", {})}
+          aria-disabled={waiting || !reminder?.enabled}
+          {...guard(intent, () => void run("reminder_test"))}
         >
           {t("测试通知", "Test notification")}
         </button>
+        {interruption}
       </fieldset>
       {notice && <p role="status">{notice}</p>}
       {error && (
@@ -210,7 +229,7 @@ export function Settings({
 }) {
   const t = useText();
   return (
-    <div className="page-stack">
+    <div className="page-stack settings">
       <section className="panel section-body">
         <h2>
           <Settings2 />
@@ -281,17 +300,7 @@ export function Settings({
         workspaceId={workspaceId}
         refresh={refresh}
       />
-      <button
-        className="about-link"
-        type="button"
-        onClick={(event) => {
-          event.currentTarget.focus();
-          showAbout();
-        }}
-      >
-        <Info size={17} />
-        {t("关于 ListCove", "About ListCove")}
-      </button>
+      <AboutLink open={showAbout} />
     </div>
   );
 }

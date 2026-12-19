@@ -10,7 +10,7 @@ import {
 import { ChevronDown, Plus, Star } from "lucide-react";
 import { choiceLabels, useCategoryLabels } from "./category-labels";
 import { zoneLabel } from "./zone-picker";
-import { Picker, useModalDismiss } from "./controls";
+import { outsideControl, Picker, useModalDismiss } from "./controls";
 import {
   available,
   errorMessage,
@@ -264,7 +264,7 @@ export function Editor({
   useEffect(() => {
     if (!quick) return;
     const out = (e: PointerEvent) => {
-      if (!form.current?.contains(e.target as Node)) collapse();
+      if (outsideControl(form.current, e)) collapse();
     };
     document.addEventListener("pointerdown", out);
     return () => document.removeEventListener("pointerdown", out);

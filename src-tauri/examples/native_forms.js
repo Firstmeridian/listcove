@@ -17,8 +17,17 @@
     const title = "ListCove from native window";
     // Return to the unfiltered built-in view. The example uses a dedicated test workspace.
     (await wait(() => document.querySelector('[data-nav="all"]'))).click();
-    const field = await wait(() => document.querySelector("#quick-title"));
+    // The composer can mount before the initial view and clock are ready.
+    // Match a real user's ability to focus it before sending any input.
+    const field = await wait(() => {
+      const input = document.querySelector("#quick-title:enabled");
+      if (!document.querySelector('[data-nav="all"][aria-current="page"]') ||
+          !document.querySelector('.tasks[aria-busy="false"]') ||
+          !input?.getClientRects().length || input.closest("[inert]")) return;
+      return input;
+    });
     field.focus();
+    if (document.activeElement !== field) throw Error("Quick add did not take focus");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, title);
     field.dispatchEvent(new Event("input", { bubbles: true }));
     (await wait(() => document.querySelector('.composer button[type="submit"]'))).click();

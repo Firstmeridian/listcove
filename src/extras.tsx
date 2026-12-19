@@ -1,4 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
+import { editTask, type Edits, type Detail } from "./task-command";
+import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
@@ -34,7 +36,9 @@ export function useExtraDrafts() {
 
 export function TaskExtras({
   task,
-  original,
+  review,
+  onConfirm,
+  readFailed,
   snapshot,
   drafts,
   editorVersion,
@@ -44,21 +48,24 @@ export function TaskExtras({
   refresh,
   close,
 }: {
-  task: Task;
-  original: Task;
+  task: Detail;
+  review: Review;
+  onConfirm: () => void;
+  readFailed: boolean;
   snapshot: WorkspaceMeta;
   drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
   hasDraft: boolean;
   busy: boolean;
   setPending: (action: PendingExtra) => void;
-  refresh: (savedExtension?: Task) => void;
+  refresh: Refresh;
   close: () => void;
 }) {
   const t = useText(),
     lang = useLanguage();
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
     key.startsWith("step."),
   );
@@ -96,48 +103,27 @@ export function TaskExtras({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const list = useMemo(
-    () => snapshot.lists.find((l) => l.id === task.list_id),
-    [snapshot.lists, task.list_id],
+  const currentList = task.active_list;
+  const pendingList = currentList === undefined;
+  const showTarget = review.pending || review.confirmed;
+  // Replacing the button cancels a pointer or space-key activation that
+  // began on a different target. Unrelated changes keep the same control.
+  const confirmationKey = useMemo(
+    () =>
+      JSON.stringify([task.id, task.title, task.list_id, currentList?.name]),
+    [task.id, task.title, task.list_id, currentList?.name],
   );
-  const currentList = list?.deleted ? undefined : list;
-  // A new list can arrive in a save receipt before workspace_meta refreshes.
-  // Only send null for an explicitly unassigned task or a known tombstone.
-  const pendingList = !list && !task.unassigned;
-  // The editor keeps its original values while a background refresh updates
-  // the task used for independent operations. Review only the changed target,
-  // never upgrade the editor's version for a save, restore or generation.
-  const identityChanged =
-    task.title !== original.title ||
-    task.list_id !== original.list_id ||
-    (!currentList && !original.unassigned);
-  const targetKey =
-    identityChanged && !pendingList
-      ? JSON.stringify([
-          task.id,
-          task.title,
-          task.list_id,
-          currentList?.version,
-        ])
-      : null;
-  const [reviewed, setReviewed] = useState<string | null>(null);
-  useEffect(() => {
-    setReviewed(null);
-  }, [targetKey]);
-  const checkTarget = targetKey !== null && targetKey !== reviewed;
   const reviewList = useMemo(() => {
-    if (!targetKey || !currentList) return null;
+    if (!showTarget || !currentList) return null;
     const name = labelOf(currentList, lang);
     const duplicate = snapshot.lists.some(
       (l) => !l.deleted && l.id !== currentList.id && labelOf(l, lang) === name,
     );
     return duplicate ? name + " · " + currentList.id : name;
-  }, [currentList, lang, snapshot.lists, targetKey]);
-  const blockChanges = pendingList || checkTarget || task.deleted;
-  const targetVersion = {
-    expected_version: task.version,
-    expected_list_version: currentList?.version ?? null,
-  };
+  }, [currentList, lang, snapshot.lists, showTarget]);
+  // Capture both tokens in this handler, before a dialog can suspend it.
+  const writeTarget = writeBasis(review, task);
+  const blockChanges = readFailed || uncertain || !writeTarget;
   const discardWarning = (hasDraft || draft || step.trim()) && (
     <p className="meta" role="status">
       {t(
@@ -162,62 +148,59 @@ export function TaskExtras({
       setPending(null);
     }
   };
-  const mutate = async (op: string, input: Record<string, unknown>) => {
-    const result = await call<Task | { ids: string[] }>(op, {
-      id: task.id,
-      ...input,
-    });
-    const extension =
-      op === "set_recurrence" ||
-      op.endsWith("_step") ||
-      op.endsWith("_attachment");
-    refresh(
-      extension &&
-        input.expected_version === task.version &&
-        "version" in result
-        ? result
-        : undefined,
-    );
-    setNotice(t("本机已保存", "Saved on this device"));
-  };
-  const changeItem = async (
-    op:
-      | "add_step"
-      | "set_step"
-      | "remove_step"
-      | "resolve_step"
-      | "add_attachment"
-      | "remove_attachment",
+  const mutate = async (
+    op: "delete_task" | "restore_field" | "generate_occurrences",
     input: Record<string, unknown>,
   ) => {
+    await call(op, { id: task.id, ...input });
+    refresh();
+    setNotice(t("本机已保存", "Saved on this device"));
+  };
+  const changeItem = async <K extends keyof Edits>(op: K, input: Edits[K]) => {
+    if (blockChanges || !writeTarget) throw Error("missing_task_basis");
     try {
-      await mutate(op, { ...input, ...targetVersion });
+      refresh(await editTask(op, writeTarget, input));
+      setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
-      if (!errorMessage(error).includes("stale_version")) throw error;
+      const message = errorMessage(error);
+      if (!message.includes("stale_version")) {
+        if (
+          !/invalid_field|invalid_date|invalid_rule|not_found|too_large|outside_workspace|cannot open|No such file/i.test(
+            message,
+          )
+        ) {
+          setUncertain(true);
+          refresh("verify");
+        }
+        throw error;
+      }
       refresh();
       throw new Error(
-        op.endsWith("_attachment")
+        op === "set_recurrence"
           ? t(
-              "任务已更新，附件操作未执行。请核对最新内容。",
-              "The task changed. Review the latest attachments before trying again.",
+              "任务已更新，重复规则未保存。",
+              "The task changed before the rule could be saved.",
             )
-          : t(
-              "任务已更新，步骤未保存。请核对最新内容。",
-              "The task changed. Review the latest steps before trying again.",
-            ),
+          : op.endsWith("_attachment")
+            ? t(
+                "任务已更新，附件操作未执行。请核对最新内容。",
+                "The task changed. Review the latest attachments before trying again.",
+              )
+            : t(
+                "任务已更新，步骤未保存。请核对最新内容。",
+                "The task changed. Review the latest steps before trying again.",
+              ),
       );
     }
   };
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
-    const saving = op === "set_recurrence";
+    if (op === "set_recurrence") {
+      await changeItem(op, rule);
+      setDraft(null);
+      return;
+    }
     try {
-      await mutate(
-        op,
-        saving
-          ? { ...rule, ...targetVersion }
-          : { through, expected_version: editorVersion },
-      );
-      if (saving) setDraft(null);
+      await mutate(op, { through, expected_version: editorVersion });
     } catch (error) {
       if (errorMessage(error).includes("recurrence_list_unavailable")) {
         refresh();
@@ -231,15 +214,10 @@ export function TaskExtras({
       if (!errorMessage(error).includes("stale_version")) throw error;
       refresh();
       throw new Error(
-        saving
-          ? t(
-              "任务已更新，重复规则未保存。",
-              "The task changed before the rule could be saved.",
-            )
-          : t(
-              "任务已更新，未生成实例。请核对任务内容和重复规则后重试。",
-              "The task changed. No occurrences were generated. Review the task and its rule before trying again.",
-            ),
+        t(
+          "任务已更新，未生成实例。请核对任务内容和重复规则后重试。",
+          "The task changed. No occurrences were generated. Review the task and its rule before trying again.",
+        ),
       );
     }
   };
@@ -308,13 +286,24 @@ export function TaskExtras({
       ) : pendingList ? (
         <p role="status" className="meta">
           {t("正在更新清单信息…", "Updating list details…")}
+          <button
+            type="button"
+            disabled={readFailed}
+            onClick={() => refresh("verify")}
+          >
+            {t("刷新清单", "Refresh list")}
+          </button>
+        </p>
+      ) : !showTarget && !currentList ? (
+        <p className="meta" role="status">
+          {t("未归属清单", "Unassigned")}
         </p>
       ) : (
-        targetKey && (
+        showTarget && (
           <div role="status" className="conflict">
             <strong>{t("当前任务", "Current task")}</strong> · {task.title} ·{" "}
             {reviewList ?? t("未归属清单", "Unassigned")}
-            {checkTarget ? (
+            {review.pending ? (
               <>
                 <p>
                   {t(
@@ -323,9 +312,11 @@ export function TaskExtras({
                   )}
                 </p>
                 <button
+                  key={confirmationKey}
                   type="button"
+                  disabled={readFailed}
                   onClick={() => {
-                    setReviewed(targetKey);
+                    onConfirm();
                     setErr("");
                   }}
                 >
@@ -342,6 +333,26 @@ export function TaskExtras({
             )}
           </div>
         )
+      )}
+      {uncertain && (
+        <div role="alert" className="conflict">
+          <p>
+            {t(
+              "未收到保存结果。请先检查当前步骤、附件和重复规则，以免重复添加。",
+              "The save result is unknown. Check the steps, attachments and rule before making another change.",
+            )}
+          </p>
+          <button
+            type="button"
+            disabled={readFailed || pendingList}
+            onClick={() => {
+              setUncertain(false);
+              setErr("");
+            }}
+          >
+            {t("已检查保存结果", "I've checked the result")}
+          </button>
+        </div>
       )}
       <details>
         <summary>
@@ -662,6 +673,7 @@ export function TaskExtras({
               type="button"
               disabled={
                 !currentList ||
+                readFailed ||
                 task.deleted ||
                 staleSource ||
                 !!draft ||
@@ -685,7 +697,7 @@ export function TaskExtras({
             key={task.id + ":" + task.version}
             task={task}
             snapshot={snapshot}
-            stale={staleSource || task.deleted}
+            stale={staleSource || task.deleted || readFailed}
             discardWarning={discardWarning}
             refresh={refresh}
             restore={(event_id, field) =>

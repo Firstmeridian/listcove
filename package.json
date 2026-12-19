@@ -14,8 +14,9 @@
     "check": "tsc --noEmit",
     "build": "npm run check && vite build",
     "test:ui": "playwright test",
+    "test:detail": "node --test tests/detail/*.test.mjs",
     "tauri": "tauri",
-    "format:check": "prettier --check src tests/ui playwright.config.ts vite.config.ts tsconfig.json package.json index.html"
+    "format:check": "prettier --check src tests/ui tests/detail playwright.config.ts vite.config.ts tsconfig.json package.json index.html"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

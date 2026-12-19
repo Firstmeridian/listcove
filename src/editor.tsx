@@ -4,7 +4,6 @@ import { zoneLabel } from "./zone-picker";
 import { Picker, useModalDismiss } from "./controls";
 import {
   available,
-  call,
   errorMessage,
   useClock,
   useLanguage,
@@ -12,26 +11,47 @@ import {
   useText,
   type Category,
   type Due,
+  type EditorTimes,
   type WorkspaceMeta,
   type Task,
 } from "./model";
 import { useEditorTime } from "./editor-clock";
 import { TaskExtras, useExtraDrafts, type PendingExtra } from "./extras";
+import {
+  saveTask,
+  type SaveInput,
+  type SaveBody,
+  type Detail,
+  type Fields,
+} from "./task-command";
+import {
+  confirm,
+  finishSave,
+  initialReview,
+  observe,
+  ordinaryVersion,
+  propose,
+  type Refresh,
+} from "./detail-session";
+
+type Attempt = { input: SaveInput; times: EditorTimes; intent: string };
 
 type Props = {
   snapshot: WorkspaceMeta;
-  task?: Task;
+  task?: Detail;
+  readFailed?: boolean;
   quick?: boolean;
   defaultList?: string;
   planned?: string;
   due?: string;
   close: () => void;
   saved: () => void;
-  refresh: (receipt?: Task, ordinary?: boolean) => void;
+  refresh: Refresh;
 };
 export function Editor({
   snapshot,
   task,
+  readFailed = false,
   quick,
   defaultList,
   planned,
@@ -62,6 +82,19 @@ export function Editor({
     [tags, setTags] = useState(original?.tag_ids ?? []);
   const [newLists, setNewLists] = useState<Category[]>([]),
     [newTags, setNewTags] = useState<Category[]>([]);
+  // A task opened from an old row can already know about a rename or
+  // deletion that hasn't reached the sidebar. Show the same evidence we use.
+  const lists = useMemo(() => {
+    const options = available(snapshot.lists);
+    const current = task?.active_list;
+    if (current === undefined) return options;
+    if (current === null) return options.filter((l) => l.id !== task?.list_id);
+    const index = options.findIndex((l) => l.id === current.id);
+    const item = { ...current, deleted: false };
+    if (index < 0) options.push(item);
+    else options[index] = item;
+    return options;
+  }, [snapshot.lists, task?.list_id, task?.active_list]);
   const [important, setImportant] = useState(
     original?.priority === "important",
   );
@@ -130,37 +163,15 @@ export function Editor({
   const lock = useRef(false),
     composing = useRef(false),
     form = useRef<HTMLFormElement>(null);
-  const request = useRef({ body: "", key: "" });
-  // The two immutable snapshots only change on a loaded task or receipt.
-  // Avoid serializing unchanged task data on each ordinary or step keystroke.
-  const expectedVersion = useMemo(() => {
-    if (!task || !original || original.version === task.version)
-      return original?.version;
-    // Extensions can be edited independently within this detail view. A changed
-    // ordinary field or candidate still requires a fresh version check.
-    const contentKeys = [
-      "title",
-      "notes",
-      "list_id",
-      "tag_ids",
-      "priority",
-      "planned_date",
-      "due",
-      "reminder",
-      "deleted",
-    ] as const;
-    const editorConflicts = (row: Task) =>
-      Object.entries(row.conflicts).filter(
-        ([key]) => key !== "recurrence" && !key.startsWith("step."),
-      );
-    const sameContent =
-      JSON.stringify(editorConflicts(original)) ===
-        JSON.stringify(editorConflicts(task)) &&
-      contentKeys.every(
-        (k) => JSON.stringify(original[k]) === JSON.stringify(task[k]),
-      );
-    return sameContent ? task.version : original.version;
-  }, [original, task]);
+  const [retry, setRetry] = useState<Attempt>();
+  const [review, setReview] = useState(initialReview);
+  const expectedVersion = useMemo(
+    () =>
+      original && task
+        ? ordinaryVersion(original, task, snapshot.tags)
+        : original?.version,
+    [original, task, snapshot.tags],
+  );
   useEffect(() => {
     if (!quick) return;
     const out = (e: PointerEvent) => {
@@ -183,6 +194,12 @@ export function Editor({
   );
   const effectiveList =
     chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
+  // Keep the review within this keyed editor. Reconcile before children
+  // render so a refreshed row never exposes a stale enabled control.
+  const seen = task
+    ? observe(review, task, effectiveList !== task.list_id || !!unsaved)
+    : review;
+  if (seen !== review) setReview(seen);
   const hasUnsavedChanges =
     !!original &&
     (title !== original.title ||
@@ -202,9 +219,35 @@ export function Editor({
     if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
     setValue(value);
   }
-  async function submit(e: FormEvent) {
+  // An unchanged intent must replay the original request, even if a later
+  // observation changed the version we'd use for a new submission.
+  const intent = () =>
+    JSON.stringify([
+      title,
+      notes,
+      important,
+      effectiveList,
+      tags,
+      plan,
+      dueMode,
+      dueDate,
+      dueTime,
+      reminder,
+    ]);
+  function submit(e: FormEvent) {
     e.preventDefault();
     if (composing.current || lock.current || resolving || pendingExtra) return;
+    if (retry) {
+      if (intent() === retry.intent) void send(retry);
+      else
+        setError(
+          t(
+            "输入已改变。请先重试上次保存，再单独保存新修改。",
+            "Your draft changed. Retry the previous save before saving new changes.",
+          ),
+        );
+      return;
+    }
     if (deadline.error || alarm.error) {
       setExpanded(true);
       return;
@@ -224,81 +267,112 @@ export function Editor({
       setExpanded(true);
       return;
     }
+    const newList = newLists.find((x) => x.id === effectiveList);
+    const selected = new Set(tags);
+    const existing = new Set(original?.tag_ids);
+    const freshTags = newTags.filter((x) => selected.has(x.id));
+    const fresh = new Set(freshTags.map((x) => x.id));
+    const nextDue: Due | null =
+      dueMode === "time"
+        ? (deadline.intent ?? null)
+        : dueDate
+          ? { date: dueDate }
+          : null;
+    const changes: Fields = {
+      title: title.trim(),
+      notes,
+      priority: important ? "important" : "normal",
+      planned_date: plan || null,
+      due: nextDue,
+      reminder: alarm.intent ?? null,
+      list_id: newList ? undefined : effectiveList,
+    };
+    const fields: Fields = Object.fromEntries(
+      Object.entries(changes).filter(
+        ([key, value]) =>
+          value !== undefined &&
+          (!original ||
+            JSON.stringify(value) !==
+              JSON.stringify(original[key as keyof Task])),
+      ),
+    );
+    fields.add_tags = tags.filter((id) => !fresh.has(id) && !existing.has(id));
+    fields.remove_tags = (original?.tag_ids ?? []).filter(
+      (id) => !selected.has(id),
+    );
+    const body: SaveBody = {
+      ...(original
+        ? {
+            id: original.id,
+            expected_version: expectedVersion ?? original.version,
+            task: fields,
+          }
+        : { task: { ...fields, title: title.trim() } }),
+      ...(newList ? { new_list: { name: newList.name } } : {}),
+      new_tags: freshTags.map((x) => ({ name: x.name })),
+    };
+    const input = { ...body, idempotency_key: crypto.randomUUID() };
+    if (task) setReview(propose(seen, task, input, lists));
+    void send({
+      input,
+      intent: intent(),
+      times: {
+        timezone: editZone,
+        due: nextDue && "at" in nextDue ? deadline.clock : undefined,
+        reminder: alarm.intent ? alarm.clock : undefined,
+      },
+    });
+  }
+  async function send(attempt: Attempt, changed = false) {
+    if (lock.current || pendingExtra) return;
     lock.current = true;
     setBusy(true);
     setSavedInPlace(false);
     setError("");
     setConfirmClose(false);
     try {
-      const newList = newLists.find((x) => x.id === effectiveList);
-      const freshTags = newTags.filter((x) => tags.includes(x.id));
-      const nextDue: Due | null =
-        dueMode === "time"
-          ? (deadline.intent ?? null)
-          : dueDate
-            ? { date: dueDate }
-            : null;
-      const fields: Record<string, unknown> = {};
-      const changes = {
-        title: title.trim(),
-        notes,
-        priority: important ? "important" : "normal",
-        planned_date: plan || null,
-        due: nextDue,
-        reminder: alarm.intent ?? null,
-        list_id: newList ? undefined : effectiveList,
-      };
-      for (const [key, value] of Object.entries(changes)) {
-        if (
-          value !== undefined &&
-          (!original ||
-            JSON.stringify(value) !==
-              JSON.stringify(original[key as keyof Task]))
-        )
-          fields[key] = value;
-      }
-      fields.add_tags = tags.filter(
-        (id) =>
-          !newTags.some((c) => c.id === id) && !original?.tag_ids.includes(id),
-      );
-      fields.remove_tags = (original?.tag_ids ?? []).filter(
-        (id) => !tags.includes(id),
-      );
-      const body = {
-        ...(original
-          ? { id: original.id, expected_version: expectedVersion }
-          : {}),
-        task: fields,
-        ...(newList ? { new_list: { name: newList.name } } : {}),
-        new_tags: freshTags.map((x) => ({ name: x.name })),
-      };
-      const encoded = JSON.stringify(body);
-      if (encoded !== request.current.body)
-        request.current = { body: encoded, key: crypto.randomUUID() };
-      const receipt = await call<Task>("save_task", {
-        ...body,
-        idempotency_key: request.current.key,
-      });
-      if (!original || !unsaved) {
+      const receipt = await saveTask(attempt.input);
+      setRetry(undefined);
+      if (!original || (!unsaved && !changed)) {
         saved();
         return;
       }
-      // Keep independent drafts mounted. Rebase only the submitted fields
-      // using real category IDs and the exact wall times accepted by Rust.
-      const deleted = new Set(
-        snapshot.tags.filter((x) => x.deleted).map((x) => x.id),
-      );
-      const next = {
-        ...receipt,
-        tag_ids: receipt.tag_ids.filter((id) => !deleted.has(id)),
-        editor_times: {
-          timezone: editZone,
-          due: receipt.due && "at" in receipt.due ? deadline.clock : undefined,
-          reminder: receipt.reminder ? alarm.clock : undefined,
-        },
-      };
+      const next = refresh({ ...receipt, times: attempt.times });
+      if (!next) return; // This editor was replaced or closed.
+      setReview((previous) => finishSave(previous, receipt, next));
+      const newer = next.version !== receipt.task.version;
+      if (changed) {
+        // The user explicitly retried a different, earlier intent. Retain
+        // their new inputs. Never bless an unseen concurrent edit as its base.
+        if (!newer) setOriginal(next);
+        // Category creation is atomic with the submitted task. Those
+        // selectors stay pinned until the real IDs can replace draft IDs.
+        if (attempt.input.new_list || attempt.input.new_tags.length) {
+          setChosenList(next.list_id);
+          setTags(next.tag_ids);
+          setNewLists([]);
+          setNewTags([]);
+        }
+        setError(
+          newer
+            ? t(
+                "上次保存已确认，但任务又有更新。已保留输入，请核对最新内容。",
+                "The earlier save succeeded, but the task changed again. Review it before using your retained draft.",
+              )
+            : t(
+                "上次保存已确认。当前输入尚未保存。",
+                "The previous save succeeded. Your new edits are still unsaved.",
+              ),
+        );
+        return;
+      }
+      // Keep independent drafts mounted. Only the current observation can
+      // supply a new baseline when a receipt has already been superseded.
       setOriginal(next);
       setTitle(next.title);
+      setNotes(next.notes);
+      setImportant(next.priority === "important");
+      setPlan(next.planned_date ?? "");
       setChosenList(next.list_id);
       setTags(next.tag_ids);
       setNewLists([]);
@@ -307,19 +381,48 @@ export function Editor({
       setDueMode(next.editor_times.due ? "time" : "date");
       setDueDate(next.due && "date" in next.due ? next.due.date : "");
       setDueTime(next.editor_times.due?.local ?? "");
-      setSavedInPlace(true);
-      refresh(next, true);
+      setReminder(next.editor_times.reminder?.local ?? "");
+      if (newer)
+        setError(
+          t(
+            "保存已确认。任务随后又有修改，已显示最新内容。",
+            "Save confirmed. Showing newer changes to this task.",
+          ),
+        );
+      else setSavedInPlace(true);
     } catch (err) {
       setExpanded(true);
       const message = errorMessage(err);
-      setError(
-        message.includes("invalid_local_time")
-          ? t(
-              "此本地时间不存在，请另选时刻",
-              "This local time does not exist. Choose a different time.",
-            )
-          : message,
-      );
+      refresh();
+      if (
+        /^(stale_version|not_found|invalid_field|invalid_date|invalid_local_time|deleted_task|duplicate_tag|idempotency_key_reused)\b/.test(
+          message,
+        )
+      ) {
+        setRetry(undefined);
+        setReview((r) => ({ ...r, proposal: undefined }));
+        setError(
+          message.includes("stale_version")
+            ? t(
+                "任务已更新，本次保存未执行。请核对最新内容。",
+                "The task changed. Review its latest contents before saving.",
+              )
+            : message.includes("invalid_local_time")
+              ? t(
+                  "此本地时间不存在，请另选时刻",
+                  "This local time does not exist. Choose a different time.",
+                )
+              : message,
+        );
+      } else {
+        setRetry(attempt);
+        setError(
+          t(
+            "保存结果未确认。重试将使用上次的输入，不会重复写入。",
+            "Save result unknown. Retrying uses the previous request without duplicating it.",
+          ),
+        );
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -387,7 +490,7 @@ export function Editor({
             quick ? t("添加待办", "Add a task") : t("任务标题", "Task title")
           }
           id={quick ? "quick-title" : "detail-title"}
-          disabled={inputLocked}
+          disabled={inputLocked || (!!retry && !original)}
           value={title}
           onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
@@ -422,7 +525,10 @@ export function Editor({
         )}
       </div>
       {expanded && (
-        <fieldset className="form-body" disabled={inputLocked}>
+        <fieldset
+          className="form-body"
+          disabled={inputLocked || (!!retry && !original)}
+        >
           <label>
             {t("备注", "Notes")}
             <textarea
@@ -432,13 +538,19 @@ export function Editor({
               placeholder={t("添加备注…", "Add notes…")}
             />
           </label>
-          <div className="columns">
+          <fieldset
+            className="bare columns"
+            disabled={
+              !!retry &&
+              (!!retry.input.new_list || retry.input.new_tags.length > 0)
+            }
+          >
             <div className="field">
               <span>{t("所属清单", "List")}</span>
               <Picker
                 label={t("所属清单", "List")}
                 empty={t("请重新选择清单", "Choose a new list")}
-                items={[...available(snapshot.lists), ...newLists]}
+                items={[...lists, ...newLists]}
                 selected={[effectiveList]}
                 change={(ids) => setChosenList(ids[0])}
                 createLabel={t("新建清单", "New list")}
@@ -458,7 +570,7 @@ export function Editor({
                 create={(v) => addCategory("tag", v)}
               />
             </div>
-          </div>
+          </fieldset>
           {zone !== editZone && (
             <p className="meta" role="status">
               {t(
@@ -619,16 +731,39 @@ export function Editor({
           )}
         </fieldset>
       )}
+      {retry && (
+        <div className="actions">
+          {!original && (
+            <button type="button" disabled={busy} onClick={close}>
+              {t("放弃本地草稿", "Discard local draft")}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || !!pendingExtra}
+            onClick={() => void send(retry, intent() !== retry.intent)}
+          >
+            {t("重试上次保存", "Retry previous save")}
+          </button>
+        </div>
+      )}
     </form>
   );
   if (quick) return taskForm;
   // The independent controls in TaskExtras must not affect form validity.
   return (
-    <div className="editor" onInputCapture={() => setConfirmClose(false)}>
+    // Closing the discard prompt during capture can render the old field
+    // value before React delivers the change to the controlled input.
+    <div
+      className="editor"
+      onInput={confirmClose ? () => setConfirmClose(false) : undefined}
+    >
       {taskForm}
       {original && (
         <TaskExtras
-          original={original}
+          review={seen}
+          onConfirm={() => setReview(confirm(seen, task ?? original))}
+          readFailed={readFailed}
           snapshot={snapshot}
           drafts={drafts}
           hasDraft={hasUnsavedChanges}

@@ -161,10 +161,14 @@ export function transport(primary, execute) {
           .get(page)
           .filter((c) => c.op === op)
           .map((c) => c.input),
-      notify: async (page = primary) => {
-        const count = await page.evaluate(() => window.listcoveNotify());
-        if (count !== 1)
-          throw Error(`Expected one workspace listener, found ${count}`);
+      notify: async (page = primary, repeat = 1) => {
+        await page.evaluate((n) => {
+          for (let i = 0; i < n; i++) {
+            const count = window.listcoveNotify();
+            if (count !== 1)
+              throw Error(`Expected one workspace listener, found ${count}`);
+          }
+        }, repeat);
       },
       holdNextReply: (...args) => next("hold", ...args),
       holdNextRequest: (...args) => next("before", ...args),

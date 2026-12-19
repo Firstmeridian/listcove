@@ -9,6 +9,7 @@ import {
   useLanguage,
   useText,
   type StoredCategory,
+  type CatalogWrite,
   type Task,
   type WorkspaceMeta,
 } from "./model";
@@ -104,7 +105,7 @@ export function Catalog({
   const visible = items.filter((c) =>
     labelOf(c, lang).toLowerCase().includes(search),
   );
-  const run = async (op: string, input: Record<string, unknown>) => {
+  const run = async (op: CatalogWrite, input: Record<string, unknown>) => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -209,7 +210,7 @@ export function Catalog({
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim() && !missingGroup(group))
-            void run("create_" + kind, {
+            void run(`create_${kind}`, {
               name,
               ...(kind === "list" && group ? { group_id: group } : {}),
             });
@@ -259,7 +260,7 @@ export function Catalog({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (missingGroup(newGroup)) return;
-                  await run("rename_" + kind, {
+                  await run(`rename_${kind}`, {
                     id: item.id,
                     expected_version: edited.version,
                     name: newName,
@@ -334,7 +335,7 @@ export function Catalog({
                           className="danger"
                           disabled={busy}
                           onClick={() =>
-                            void run("delete_" + kind, {
+                            void run(`delete_${kind}`, {
                               id: item.id,
                               expected_version: remove.version,
                             })

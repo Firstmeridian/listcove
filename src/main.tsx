@@ -46,6 +46,7 @@ import {
   useDate,
   useText,
   type Query,
+  type ListWrite,
   type Task,
   type WorkspaceMeta,
   type Prefs,
@@ -54,6 +55,13 @@ import { TaskViewHelp } from "./page-help";
 import { Modal } from "./controls";
 import { ClockNotice, DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
+import { getTask, type Detail } from "./task-command";
+import {
+  applyCommit,
+  sameProjection,
+  withList,
+  type Refresh,
+} from "./detail-session";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import {
@@ -119,10 +127,11 @@ type Draft = {
   session: number;
   id?: string;
   openedFrom?: Query;
-  task?: Task;
+  task?: Detail;
   planned?: string;
   due?: string;
   readError?: string;
+  checking?: boolean;
   attempt?: number;
 };
 function Workspace({
@@ -152,8 +161,22 @@ function Workspace({
   const [selection, setSelection] = useState(
     () => new Map<string, "checking" | "selected">(),
   );
-  const [detail, setDetail] = useState<Draft | null>(null),
+  const [detail, renderDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0);
+  // Reads and receipts can arrive in the same React batch. Serialize them
+  // against the last accepted snapshot, including before the next paint.
+  const latestDetail = useRef<Draft | null>(null);
+  const latestMeta = useRef<WorkspaceMeta | null>(null);
+  const setDetail = useCallback(
+    (change: Draft | null | ((current: Draft | null) => Draft | null)) => {
+      const next =
+        typeof change === "function" ? change(latestDetail.current) : change;
+      latestDetail.current = next;
+      renderDetail(next);
+      return next;
+    },
+    [],
+  );
   const { day, zone, unsupported, switching } = useClock();
   const nextDetailSession = useRef(0),
     main = useRef<HTMLElement>(null),
@@ -199,6 +222,7 @@ function Workspace({
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const load = useCallback(async () => {
     const n = ++requested.current;
+    const atRequest = latestDetail.current?.task;
     try {
       const result = await call<WorkspaceMeta>("workspace_meta");
       const identity = JSON.stringify([
@@ -210,13 +234,21 @@ function Workspace({
       setLoadError("");
       if (identity !== currentIdentity.current) {
         currentIdentity.current = identity;
+        latestMeta.current = result;
+        setDetail((d) => {
+          // A newer detail may have arrived after this metadata was read.
+          // The revision change will refresh it without a temporary rollback.
+          if (!d?.task || d.task !== atRequest) return d;
+          const task = withList(d.task, result.lists);
+          return task === d.task ? d : { ...d, task };
+        });
         setData(result);
         setRevision((x) => x + 1);
       }
     } catch (e) {
       if (n === requested.current) setLoadError(errorMessage(e));
     }
-  }, []);
+  }, [setDetail]);
   const refresh = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -296,7 +328,7 @@ function Workspace({
     refresh();
     setMessage(t("本机已保存", "Saved on this device"));
   };
-  const write = async (op: string, input: Record<string, unknown>) => {
+  const write = async (op: ListWrite, input: Record<string, unknown>) => {
     setError("");
     try {
       await call(op, input);
@@ -358,50 +390,36 @@ function Workspace({
   const waitingForClock = switching && !detail?.task;
   const closeDetail = () =>
     setDetail((current) => (current?.session === session ? null : current));
-  const refreshDetail = (receipt?: Task, ordinary = false) => {
-    if (receipt) {
-      setDetail((current) => {
-        if (
-          !current?.task ||
-          current.session !== session ||
-          current.task.version !== detail?.task?.version
-        )
-          return current;
-        if (ordinary)
-          return { ...current, task: receipt, readError: undefined };
-        // Keep the active list/tag projection supplied by get_task. A
-        // version-checked extension command updates only these fields.
-        const {
-          recurrence,
-          steps,
-          attachments,
-          version,
-          conflicts,
-          updated_at,
-        } = receipt;
-        return {
-          ...current,
-          task: {
-            ...current.task,
-            recurrence,
-            steps,
-            attachments,
-            version,
-            conflicts,
-            updated_at,
-          },
-          readError: undefined,
-        };
-      });
+  const refreshDetail: Refresh = (commit) => {
+    if (commit === "verify") {
+      if (latestDetail.current?.session !== session) {
+        refresh();
+        return;
+      }
+      setDetail((d) =>
+        d?.session === session && d
+          ? { ...d, checking: true, attempt: (d.attempt || 0) + 1 }
+          : d,
+      );
+      return;
     }
     refresh();
+    if (!commit) return;
+    const next = setDetail((current) => {
+      if (!current?.task || current.session !== session || !latestMeta.current)
+        return current;
+      const task = applyCommit(current.task, commit, latestMeta.current);
+      return task === current.task ? current : { ...current, task };
+    });
+    return next?.session === session ? next?.task : undefined;
   };
   useEffect(() => {
     const id = detail?.id;
     if (!id || waitingForClock) return;
     const readVersion = detail.task?.version;
+    const identity = currentIdentity.current;
     let active = true;
-    void call<Task>("get_task", {
+    void getTask({
       id,
       timezone: zone,
       // A row can move before the workspace change notification arrives.
@@ -417,24 +435,34 @@ function Workspace({
         : {}),
     })
       .then((row) => {
+        if (identity !== currentIdentity.current) return;
+        if (active && detail.checking) refresh();
         if (active)
           setDetail((d) => {
             if (
               !d ||
               d.session !== session ||
-              (d.task?.version === row.version && !d.readError)
+              d.attempt !== detail.attempt ||
+              (d.task &&
+                !d.checking &&
+                !d.readError &&
+                sameProjection(d.task, row))
             )
               return d;
             // A commit receipt arrived during the read. Recheck only when
             // the returned snapshot cannot be ordered against that receipt.
-            if (d.task?.version !== readVersion)
-              return row.version === readVersion
+            if (
+              d.task?.version !== readVersion &&
+              d.task?.version !== row.version
+            )
+              return row.version === readVersion && !d.checking
                 ? d
                 : { ...d, attempt: (d.attempt || 0) + 1 };
-            return { ...d, task: row, readError: undefined };
+            return { ...d, task: row, readError: undefined, checking: false };
           });
       })
       .catch((e) => {
+        if (identity !== currentIdentity.current) return;
         if (active && errorMessage(e).includes("task_left_query")) {
           setDetail((d) => (d?.session === session ? null : d));
           setError(
@@ -448,7 +476,10 @@ function Workspace({
         }
         if (active)
           setDetail((d) =>
-            d && d.session === session && d.task?.version === readVersion
+            d &&
+            d.session === session &&
+            d.attempt === detail.attempt &&
+            d.task?.version === readVersion
               ? { ...d, readError: errorMessage(e) }
               : d,
           );
@@ -666,7 +697,10 @@ function Workspace({
                     defaultList={list}
                     quick
                     close={() => setQuickId((x) => x + 1)}
-                    refresh={refresh}
+                    refresh={() => {
+                      refresh();
+                      return undefined;
+                    }}
                     saved={() => {
                       setQuickId((x) => x + 1);
                       saved();
@@ -787,6 +821,7 @@ function Workspace({
                         key={detail.session}
                         snapshot={data}
                         task={detail.task}
+                        readFailed={!!detail.readError || !!detail.checking}
                         defaultList={list}
                         planned={detail.planned}
                         due={detail.due}

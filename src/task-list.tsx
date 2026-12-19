@@ -15,7 +15,7 @@ import {
 import { Picker } from "./controls";
 import {
   available,
-  call,
+  type ListWrite,
   dueDay,
   labelOf,
   useClock,
@@ -225,7 +225,7 @@ type Props = {
   selected: ReadonlyMap<string, "checking" | "selected">;
   select: (task: Task, checked: boolean) => void;
   open: (t: Task) => void;
-  write: (op: string, input: Record<string, unknown>) => Promise<void>;
+  write: (op: ListWrite, input: Record<string, unknown>) => Promise<void>;
   ready: boolean;
 };
 export function TaskList({

@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  editTask,
+  getTask,
+  saveTask,
+  readResult,
+  saveResult,
+  extensionResult,
+} from "../../src/task-command.ts";
+import {
+  applyCommit,
+  sameProjection,
+  withList,
+} from "../../src/detail-session.ts";
+
+const list = { id: "L", name: "List", version: "L1" };
+const read = { id: "t", timezone: "UTC" };
+const input = {
+  id: "t",
+  expected_version: "v1",
+  task: { notes: "B" },
+  new_tags: [],
+  idempotency_key: "k",
+};
+const basis = { id: "t", expected_version: "v1", expected_list_version: "L1" };
+const raw = {
+  id: "t",
+  title: "Task",
+  notes: "A",
+  list_id: "L",
+  tag_ids: ["active"],
+  state: "open",
+  completed_at: null,
+  priority: "normal",
+  planned_date: null,
+  due: null,
+  reminder: null,
+  conflicts: {},
+  steps: [],
+  attachments: [],
+  deleted: false,
+  created_at: "2026-12-19T05:00:00Z",
+  updated_at: "2026-12-19T05:00:00Z",
+  version: "v1",
+};
+const times = { timezone: "UTC" };
+const row = { ...raw, active_list: list, editor_times: times };
+const detail = readResult(read, row);
+const meta = {
+  lists: [list],
+  tags: [
+    { id: "active", deleted: false },
+    { id: "removed", deleted: true },
+  ],
+};
+
+test("the editor rejects incomplete inputs before invoking the bridge", async () => {
+  await assert.rejects(getTask({ id: "t" }), /invalid_task_query/);
+  for (const invalid of [
+    { ...input, idempotency_key: undefined },
+    { ...input, expected_version: null },
+    { ...input, id: undefined },
+  ])
+    await assert.rejects(saveTask(invalid), /invalid_task_request/);
+  for (const key of Object.keys(basis))
+    await assert.rejects(
+      editTask("add_step", { ...basis, [key]: undefined }, { title: "x" }),
+      /invalid_task_basis/,
+    );
+});
+
+test("a raw or mismatched response cannot open the editor or advance its basis", () => {
+  assert.equal(detail.kind, "detail");
+  const orphan = readResult(read, {
+    ...row,
+    active_list: null,
+    unassigned: true,
+  });
+  assert.equal(orphan.active_list, null);
+  for (const invalid of [
+    raw,
+    { ...row, active_list: null },
+    { ...row, unassigned: true },
+    { ...row, active_list: { ...list, id: "X" } },
+    { ...row, active_list: { ...list, version: "" } },
+    { ...row, editor_times: { timezone: "GMT" } },
+    { ...row, reminder: { at: "now", timezone: "UTC" } },
+  ])
+    assert.throws(() => readResult(read, invalid), /invalid_task_detail/);
+  for (const key of Object.keys(raw)) {
+    const copy = { ...row };
+    delete copy[key];
+    assert.throws(() => readResult(read, copy), /invalid_task_detail/, key);
+    assert.throws(() => saveResult(input, copy), /invalid_save_receipt/, key);
+  }
+  for (const invalid of [
+    { ...row, id: "wrong" },
+    { ...row, attachments: [{}] },
+    { ...row, steps: [false] },
+    { ...row, conflicts: { title: 3 } },
+  ]) {
+    assert.throws(() => readResult(read, invalid));
+    assert.throws(() => saveResult(input, invalid));
+    assert.throws(() => extensionResult(basis, invalid));
+  }
+});
+
+test("equal task versions can have different list, tag and time projections", () => {
+  assert.ok(sameProjection(detail, structuredClone(detail)));
+  for (const patch of [
+    { active_list: { ...list, version: "L2" } },
+    { active_list: { ...list, name: "D" } },
+    { unassigned: true, active_list: null },
+    { tag_ids: [] },
+    { editor_times: { timezone: "Asia/Tokyo" } },
+  ])
+    assert.ok(!sameProjection(detail, { ...detail, ...patch }));
+  assert.equal(withList(detail, [{ ...list, group_id: "moved" }]), detail);
+  const deleted = withList(detail, [{ ...list, deleted: true }]);
+  assert.equal(deleted.unassigned, true);
+  const receipt = saveResult(input, {
+    ...raw,
+    notes: "B",
+    version: "v2",
+    tag_ids: ["active", "removed"],
+  });
+  assert.equal(receipt.kind, "saved");
+  const result = applyCommit(deleted, { ...receipt, times }, meta);
+  assert.deepEqual(result.tag_ids, ["active"]);
+  assert.equal(result.unassigned, true);
+  assert.equal(result.active_list, null);
+  const created = saveResult(
+    { ...input, new_list: { name: "New" } },
+    { ...receipt.task, list_id: "N" },
+  );
+  const pending = applyCommit(deleted, { ...created, times }, meta);
+  assert.equal(pending.unassigned, undefined);
+  assert.equal(pending.active_list, undefined);
+  assert.equal(
+    withList(pending, [{ id: "N", name: "New", version: "n1" }]).active_list.id,
+    "N",
+  );
+});
+
+test("extension receipts advance only extension fields and never regress an observation", () => {
+  const step = { id: "s", title: "check", completed: false };
+  const change = extensionResult(basis, {
+    ...raw,
+    steps: [step],
+    title: "ignored",
+    tag_ids: ["removed"],
+    version: "v2",
+  });
+  assert.equal(change.kind, "extension");
+  assert.deepEqual(applyCommit(detail, change, meta), {
+    ...detail,
+    recurrence: undefined,
+    version: "v2",
+    steps: [step],
+  });
+  const advanced = { ...detail, version: "v3" };
+  assert.equal(applyCommit(advanced, change, meta), advanced);
+  const replay = saveResult(input, { ...raw, notes: "B", version: "v2" });
+  assert.equal(applyCommit(advanced, { ...replay, times }, meta), advanced);
+});

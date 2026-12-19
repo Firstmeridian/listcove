@@ -16,7 +16,7 @@ export type Category = {
 };
 export type TimeIntent = { at: string; timezone: string };
 export type CivilTime = { local: string; offset: string; ambiguous: boolean };
-type EditorTimes = {
+export type EditorTimes = {
   timezone: string;
   due?: CivilTime;
   reminder?: CivilTime;
@@ -99,8 +99,52 @@ export type Query = {
   offset?: number;
   limit?: number;
 };
-export type Action = <T = unknown>(
-  op: string,
+// Detail reads and writes have their own checked contracts in task-command.
+export type ListWrite =
+  | "save_view"
+  | "reorder"
+  | "restore_task"
+  | "set_task_completed"
+  | "update_task";
+export type CatalogWrite =
+  `${"create" | "rename" | "delete"}_${"tag" | "list" | "group"}`;
+type GeneralOperation =
+  | ListWrite
+  | CatalogWrite
+  | "workspace_meta"
+  | "search_tasks"
+  | "stats"
+  | "check_task_selection"
+  | "history"
+  | "delete_task"
+  | "restore_field"
+  | "generate_occurrences"
+  | "desktop_clock"
+  | "list_timezones"
+  | "resolve_editor_time"
+  | "reminder_state"
+  | "reminder_set"
+  | "reminder_test"
+  | "preview_export"
+  | "file_export"
+  | "file_preview"
+  | "file_import"
+  | "file_attachment"
+  | "backup"
+  | "restore_backup"
+  | "ai_state"
+  | "ai_create"
+  | "ai_grant"
+  | "ai_revoke"
+  | "sync_status"
+  | "sync_now"
+  | "sync_auto"
+  | "sync_invite"
+  | "sync_join"
+  | "sync_confirm"
+  | "sync_remove";
+type Action = <T = unknown>(
+  op: GeneralOperation,
   input?: Record<string, unknown>,
 ) => Promise<T>;
 export const call: Action = (op, input = {}) =>
@@ -142,7 +186,7 @@ export function dueDay(task: Task) {
   if (!task.due) return null;
   return "date" in task.due ? task.due.date : (task.due_day ?? null);
 }
-export const labelOf = (c: Category, lang: Lang) =>
+export const labelOf = (c: Pick<Category, "id" | "name">, lang: Lang) =>
   c.id === "inbox" ? (lang === "en" ? "Inbox" : "收集箱") : c.name;
 export type Prefs = {
   lang: Lang;

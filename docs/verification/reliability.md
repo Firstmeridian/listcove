@@ -36,3 +36,23 @@ LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- steps forms time-zones -g "$cases"
 | 生产 JS | `c1f0f9c4f9b0870954f578ce0dde90767c31e3a28a3b152cc8c15255a0448233` |
 | CSS | `372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1` |
 | form_driver | `58d07042b18cb73a060debdaf6a52e690320f329343cdcaa5efd600a154fac48` |
+
+要看首次偏离，在包含分支历史的检出里以 `git archive 63f94f06d65b5d6696a82e49059e424b909b71c4` 解包到单独的空目录，在那里运行上述命令。该提交仅新增测试与文档。`git diff a42c59a 63f94f0 -- src crates src-tauri Cargo.lock package-lock.json` 为空。当前目录执行相同命令核对修复后结果。不要让 `LISTCOVE_FORM_DRIVER` 指到另一版驱动。
+
+审查前的历史对照显示，D3 在 `88f7728` 允许，`47a2bf7` 首次使用缺失的未归属标志作判断后误拦。C1 至少在 `02fd601` 就落到日期格。更早版本没有相同的确认操作，无法证明 D1 曾经通过。本次直接重跑的旧产品为 `a42c59a`，没有把四版历史观察算成本轮执行。
+
+## 2　任务详情与并发保护
+
+[读写边界](../../src/task-command.ts)检查 ID、版本、归属、时区和编辑字段。[局部转换](../../src/detail-session.ts)区分有效、已知未归属和等待元数据，分别保留用户接受的目标、待核对标记与本次主动提交的目标。延迟的成功回执只能推进自身前提仍然成立的字段。旧会话不会关闭新详情。默认读取和 MCP 的返回范围不变。[数据契约](../implementation/02-data-sync-mcp.md) · [核心](../../crates/core/tests/workspace.rs) · [宿主与 MCP](../../crates/host/tests/contract.rs)
+
+- Rust `a95be0d`，锁文件及 CSS 同基线。此阶段生产 JS 为 `aced73ee5b38d28d50d52afb7b60603ec5eff501bf01d4cae58a823640f45043`，驱动为 `691f44c2a14a20ddf5de42ada71be66257309ef8756bf4cc9870ca1a2e35c5ef`。格式、类型和全工作区 Clippy 通过。常规 Rust 72 通过，默认忽略 3 项，另行显式执行均通过，含同机 mDNS、传输和性能样本。
+- `npm run test:detail` 初始 4 项通过，类型反例由 `npm run check` 收集。首轮扩大复验 119 项通过（144.514 秒，排除 C1、C2）。补齐反向时序后 `LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- steps detail editor-drafts revisions task-history forms --grep-invert '日历中同日只改备注'` 实收 92，全部通过，114.906 秒。两次均无重试与跳过，测试有重叠。
+- D1、D4 先见 B 再回 A，核对后真实文件与步骤重启各一份，草稿 C 未提交。D2 识别改名与同名。D3 保存备注后可继续向未归属任务添加步骤。四项近邻也通过。另查按住确认期间移回、放弃提示下继续输入、目录与详情反序、删标签与真实解绑、主动重选、附件后立即增改步骤、选文件期间删除或移动、迟到回执、历史与生成的独立保护。
+- [七入口](../../tests/ui/detail-writes.spec.mjs)各对有效清单和未归属执行。核对前零请求，核对后 14 次实际请求均带双前提，每次分别改旧其中一个，共 28 次 `stale_version`，工作区版本未推进。核心另核对文档头、历史、附件落盘和不存在路径的拒绝顺序。成功后读回步骤冲突、规则与真实附件。[交错补读](../../tests/ui/detail-recheck.spec.mjs) 9 项另跑 9.9 秒，失败重试与旧目录均不能提前解禁。
+- [调用计数](../../tests/ui/detail-session.spec.mjs)从打开历史面板后计增量，顺序为 `workspace_meta / get_task / history`。30 次逐键输入为 0/0/0，连续添加三步为 3/3/3。每组 12 次通知，无关任务改变为 1/1/0，版本未变为 1/0/0，同任务改备注为 1/1/1。只有编辑版本变化才更新已展开历史。补读失败由用户重试，另有回执与读取版本无法排序时的重新读取。
+
+### 详情读取成本
+
+准备上节两版驱动后，在候选根目录运行 `python3 scripts/verification/detail_projection.py "$OLD_DRIVER" target/debug/examples/form_driver`，其中 `OLD_DRIVER` 指向基线检出构建的驱动。脚本对同一临时库按旧、新、新、旧交替，每进程每项预热 1 次，每版每项测 6 次，计时含 stdio 和 JSON，逐次比较完整内容、标签顺序和版本。SQLite 3.54.1 旧查询先扫标签目录再遍历关联，现按每个关联 ID 查索引并保留原顺序。
+
+本机调试版的一次独立复跑，目录大小和关联数都为 8、128、512、1024 时，中位毫秒分别从 0.097、2.184、29.373、112.447 变为 0.104、0.408、1.463、3.045。目录 1024 项、关联为 0 和 1 时从 1.806、2.130 变为 0.170、0.109。另一次定位实验中，1024 全关联的 SQL 虚拟机步数从 4,216,886 降到 20,546。单机小样本有波动，不据此推断所有设备或全工作区操作的耗时。

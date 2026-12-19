@@ -173,3 +173,39 @@ test("旧窗口签发客户端的请求不能在已恢复的工作区生效", as
   await app.restart();
   expect((await app.call("ai_state")).clients).toEqual([]);
 });
+
+test("另一窗口恢复时日历新增只供复制，明确关闭后可在新工作区添加", async ({
+  app,
+}) => {
+  const { page, call } = app,
+    { file, entry } = await prepare(app);
+  await entry.clear();
+  await jump(page, "calendar");
+  const add = button(page, "添加任务");
+  await add.click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByLabel("任务标题"),
+    notes = dialog.getByRole("textbox", { name: "备注", exact: true });
+  await title.fill("日历未保存");
+  await notes.fill("保留输入");
+  await call("restore_backup", { path: file });
+  await app.notify();
+  await expect(dialog.getByText(/上一工作区的草稿/)).toBeVisible();
+  await expect(title).not.toBeEditable();
+  await expect(title).toHaveValue("日历未保存");
+  await expect(notes).toHaveValue("保留输入");
+  await expect(notes).not.toBeEditable();
+  await title.press("Enter");
+  await expect(button(dialog, "保存")).toHaveCount(0);
+  expect(app.requests("save_task")).toHaveLength(0);
+  await button(dialog, "放弃旧草稿并关闭").click();
+  await add.click();
+  await title.fill("新工作区日程");
+  const reply = app.observeReply("save_task");
+  await button(dialog, "保存").click();
+  await reply;
+  await app.restart();
+  expect((await call("snapshot")).tasks.map((t) => t.title).sort()).toEqual(
+    ["恢复的任务", "新工作区日程"].sort(),
+  );
+});

@@ -125,6 +125,7 @@ function App() {
 }
 type Draft = {
   session: number;
+  detached?: EditorSnapshot;
   id?: string;
   openedFrom?: Query;
   task?: Detail;
@@ -224,6 +225,10 @@ function Workspace({
   // typed while another window or a pairing request adopts a workspace.
   const previous =
     quickOwner && quickOwner.workspace !== workspace ? quickOwner : undefined;
+  const modalLabels = useMemo(
+    () => (detail?.detached ? categoryLabels(detail.detached, lang) : labels),
+    [detail?.detached, labels, lang],
+  );
   const quickDraft = !!quickOwner && !previous;
   const trackDraft = useCallback(
     (dirty: boolean) => {
@@ -280,7 +285,11 @@ function Workspace({
           (previous.workspace_id !== result.workspace_id ||
             previous.writer_id !== result.writer_id);
         if (switched) {
-          setDetail(null);
+          // A fresh workspace can still have a calendar creation dialog.
+          // Keep its native inputs mounted against the old directory.
+          setDetail((d) =>
+            d && !d.id ? { ...d, detached: d.detached ?? previous } : null,
+          );
           setSort({});
           setSelection(new Map());
           setDetailRefresh(undefined);
@@ -933,21 +942,24 @@ function Workspace({
                       <p role="status">{t("正在读取任务…", "Loading task…")}</p>
                     )}
                     {(!detail.id || detail.task) && (
-                      <Editor
-                        key={detail.session}
-                        snapshot={data}
-                        task={detail.task}
-                        readFailed={!!detail.readError || !!detail.checking}
-                        defaultList={list}
-                        planned={detail.planned}
-                        due={detail.due}
-                        close={closeDetail}
-                        refresh={refreshDetail}
-                        saved={(version) => {
-                          finishDetail({ version });
-                          saved();
-                        }}
-                      />
+                      <CategoryLabels.Provider value={modalLabels}>
+                        <Editor
+                          key={detail.session}
+                          snapshot={detail.detached ?? data}
+                          detached={!!detail.detached}
+                          task={detail.task}
+                          readFailed={!!detail.readError || !!detail.checking}
+                          defaultList={list}
+                          planned={detail.planned}
+                          due={detail.due}
+                          close={closeDetail}
+                          refresh={refreshDetail}
+                          saved={(version) => {
+                            finishDetail({ version });
+                            saved();
+                          }}
+                        />
+                      </CategoryLabels.Provider>
                     )}
                   </Modal>
                 )}

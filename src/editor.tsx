@@ -606,7 +606,9 @@ export function Editor({
             )}
           </p>
           <button type="button" onClick={close}>
-            {t("放弃旧草稿并新建", "Discard old draft and start a new task")}
+            {quick
+              ? t("放弃旧草稿并新建", "Discard old draft and start a new task")
+              : t("放弃旧草稿并关闭", "Discard old draft and close")}
           </button>
         </div>
       )}

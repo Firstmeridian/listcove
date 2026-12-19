@@ -1,4 +1,13 @@
 import { useActivation } from "./activation";
+import {
+  checked,
+  pendingKey,
+  remember,
+  resume,
+  type IssueRequest,
+  type IssueReply,
+  type Issuance,
+} from "./issuance";
 import { useCategoryLabels } from "./category-labels";
 import { useQueryRead } from "./query-read";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -188,12 +197,19 @@ export function AiAccess({
     [state, setState] = useState<Access | null>(null),
     [error, setError] = useState(""),
     [name, setName] = useState("");
-  const [config, setConfig] = useState<{
-      id: string;
-      name: string;
-      text: string;
-    }>(),
-    [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const key = pendingKey(data);
+  const [issue, setIssue] = useState<Issuance | undefined>(() =>
+    resume(key, data.workspace_id),
+  );
+  const config = issue?.kind === "config" ? issue : undefined;
+  const review = issue?.kind === "review" ? issue : undefined;
+  const target = review && state?.clients.find((c) => c.id === review.id);
+  const pending = issue?.kind === "pending" ? issue.input : undefined;
+  useEffect(() => {
+    if (!issue || issue.kind === "config" || issue.kind === "revoked")
+      remember(key);
+  }, [issue, key]);
   const active = useMemo(() => {
     const lists = available(data.lists);
     const groups = new Map(
@@ -210,14 +226,13 @@ export function AiAccess({
   const request = useRef(0);
   const load = async () => {
     const id = ++request.current;
-    const next = await call<Access>("ai_state");
+    const next = await call<Access>("ai_state", {
+      expected_workspace_id: data.workspace_id,
+    });
     if (id !== request.current) return;
     setState(next);
-    setConfig((previous) =>
-      previous && next.clients.some((client) => client.id === previous.id)
-        ? previous
-        : undefined,
-    );
+    setIssue((previous) => checked(previous, next.clients));
+    return next;
   };
   useEffect(() => {
     const read = load();
@@ -229,14 +244,15 @@ export function AiAccess({
       ++request.current;
     };
   }, []);
-  async function run(fn: () => Promise<void>) {
+  async function run(fn: () => Promise<void | ((state: Access) => void)>) {
     if (busy) return;
     ++request.current;
     setBusy(true);
     setError("");
     try {
-      await fn();
-      await load();
+      const verify = await fn();
+      const next = await load();
+      if (next) verify?.(next);
     } catch (e) {
       const message = errorMessage(e);
       if (/workspace_changed|stale_scope/.test(message)) {
@@ -260,6 +276,50 @@ export function AiAccess({
     } finally {
       setBusy(false);
     }
+  }
+  function send(input: IssueRequest) {
+    void run(async () => {
+      remember(key, input);
+      setIssue({ kind: "pending", input });
+      try {
+        const reply = await call<IssueReply>("ai_create", input);
+        setName("");
+        setIssue({ kind: "check", input, reply });
+      } catch (e) {
+        const message = errorMessage(e);
+        if (
+          /workspace_changed|stale_issuance|invalid client name|idempotency_key_reused|invalid issuance request/.test(
+            message,
+          )
+        ) {
+          setIssue(undefined);
+          if (message.includes("invalid client name")) {
+            throw new Error(
+              t(
+                "请填写客户端名称，最多 256 个 UTF-8 字节。",
+                "Enter a client name up to 256 UTF-8 bytes.",
+              ),
+            );
+          }
+          if (message.includes("stale_issuance")) {
+            setName("");
+            throw new Error(
+              t(
+                "原客户端或授权已变化，未重新签发。请刷新状态并核对客户端。",
+                "The client or permissions changed. No replacement was issued. Refresh and review the client.",
+              ),
+            );
+          }
+          throw e;
+        }
+        throw new Error(
+          t(
+            "签发结果未确认。请重试原请求，已签发的客户端不会重复创建。",
+            "Issuance wasn't confirmed. Retry the original request without creating a duplicate client.",
+          ),
+        );
+      }
+    });
   }
   return (
     <fieldset disabled={busy} className="bare page-stack">
@@ -292,38 +352,11 @@ export function AiAccess({
           className="inline wrap"
           onSubmit={(e) => {
             e.preventDefault();
-            if (config) return;
-            void run(async () => {
-              const r = await call<{
-                id: string;
-                token: string;
-                executable: string;
-                workspace: string;
-              }>("ai_create", {
-                name,
-                expected_workspace_id: data.workspace_id,
-              });
-              setName("");
-              setConfig({
-                id: r.id,
-                name: name.trim(),
-                text: JSON.stringify(
-                  {
-                    mcpServers: {
-                      listcove: {
-                        command: r.executable,
-                        args: ["--mcp"],
-                        env: {
-                          LISTCOVE_WORKSPACE: r.workspace,
-                          LISTCOVE_TOKEN: r.token,
-                        },
-                      },
-                    },
-                  },
-                  null,
-                  2,
-                ),
-              });
+            if (issue) return;
+            send({
+              name,
+              expected_workspace_id: data.workspace_id,
+              request_id: crypto.randomUUID(),
             });
           }}
         >
@@ -331,13 +364,106 @@ export function AiAccess({
             required
             aria-label={t("客户端名称", "Client name")}
             placeholder={t("客户端名称", "Client name")}
-            value={name}
+            value={pending?.name ?? name}
+            readOnly={!!issue && !config}
             onChange={(e) => setName(e.target.value)}
           />
-          <button disabled={!!config}>
+          <button disabled={!!issue}>
             {t("添加只读客户端", "Add read-only client")}
           </button>
         </form>
+        {pending && !busy && (
+          <div className="section-body">
+            <span role="status">
+              {pending.replace
+                ? t(
+                    "待核对的替换请求将撤销原客户端",
+                    "Pending replacement will revoke client",
+                  ) +
+                  " " +
+                  pending.replace.id
+                : t(
+                    "上次签发仍待核对。",
+                    "The previous request is still pending.",
+                  )}
+            </span>
+            <button onClick={() => send(pending)}>
+              {t("重试签发", "Retry issuance")}
+            </button>
+          </div>
+        )}
+        {issue?.kind === "check" && !busy && (
+          <p role="status">
+            {t(
+              "已收到签发结果。请刷新状态以核对客户端。",
+              "A response arrived. Refresh to verify the client.",
+            )}
+          </p>
+        )}
+        {issue?.kind === "revoked" && (
+          <div className="section-body">
+            <p role="status">
+              {t(
+                "此客户端已撤销，未重新签发。",
+                "This client was revoked. No replacement was issued.",
+              )}{" "}
+              <small>{issue.id}</small>
+            </p>
+            <button onClick={() => setIssue(undefined)}>
+              {t("关闭提示", "Dismiss")}
+            </button>
+          </div>
+        )}
+        {review && target && (
+          <div key={review.id} className="section-body">
+            <strong>
+              {t("已签发客户端", "Client already issued")} · {target.name}{" "}
+              <small>{target.id}</small>
+            </strong>
+            <p role="status">
+              {t(
+                "先前已签发，一次性配置无法再次显示。请核对客户端 ID。",
+                "The client was already issued. The one-time configuration cannot be shown again. Verify the client ID.",
+              )}
+            </p>
+            {target.tools.length === 0 && target.list_ids === null ? (
+              <>
+                <p className="meta">
+                  {t(
+                    "重新签发会立即撤销该凭据，创建一个可读取所有清单的新客户端。",
+                    "Reissuing immediately revokes this credential and creates a new client with read access to all lists.",
+                  )}
+                </p>
+                <button
+                  className="danger"
+                  onClick={() =>
+                    send({
+                      name: review.input.name,
+                      expected_workspace_id: data.workspace_id,
+                      request_id: crypto.randomUUID(),
+                      replace: {
+                        id: target.id,
+                        request_id: review.input.request_id,
+                      },
+                    })
+                  }
+                >
+                  {t("撤销并重新签发", "Revoke and reissue")}
+                </button>
+              </>
+            ) : (
+              <p>
+                {t(
+                  "权限已变更，无法按初始权限重新签发。请核对下方的授权。",
+                  "Permissions changed. Review access below before replacing this client.",
+                )}
+              </p>
+            )}
+            <button onClick={() => setIssue(undefined)}>
+              {t("保留现有客户端", "Keep existing client")}
+            </button>
+          </div>
+        )}
         {config && (
           <div className="section-body">
             <strong>
@@ -356,7 +482,7 @@ export function AiAccess({
               value={config.text}
               aria-label={t("MCP 客户端配置", "MCP client configuration")}
             />
-            <button onClick={() => setConfig(undefined)}>
+            <button onClick={() => setIssue(undefined)}>
               {t("完成并隐藏", "Done and hide")}
             </button>
           </div>
@@ -381,9 +507,29 @@ export function AiAccess({
             }
             remove={(id) =>
               run(async () => {
-                await call("ai_revoke", { id });
-                setConfig((current) =>
-                  current?.id === id ? undefined : current,
+                try {
+                  await call("ai_revoke", {
+                    id,
+                    expected_workspace_id: data.workspace_id,
+                  });
+                } catch (e) {
+                  if (errorMessage(e).includes("workspace_changed")) throw e;
+                  // A lost reply must not leave a revoked credential visible.
+                  // A failed send must not discard the only copy either.
+                  return (next: Access) => {
+                    if (next.clients.some((client) => client.id === id))
+                      throw new Error(
+                        t(
+                          "撤销尚未确认，客户端仍在列表中。请核对后重试。",
+                          "Revocation is unconfirmed. The client is still listed. Review it before retrying.",
+                        ),
+                      );
+                  };
+                }
+                setIssue((current) =>
+                  current && "id" in current && current.id === id
+                    ? undefined
+                    : current,
                 );
               })
             }

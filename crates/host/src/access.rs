@@ -12,6 +12,9 @@ pub fn init(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS mcp_client(
         id TEXT PRIMARY KEY,workspace TEXT NOT NULL,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
         tools TEXT NOT NULL,lists TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mcp_issuance(
+        workspace TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,client TEXT NOT NULL,
+        PRIMARY KEY(workspace,request)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS mcp_log(seq INTEGER PRIMARY KEY,workspace TEXT NOT NULL,at TEXT NOT NULL,
         client TEXT NOT NULL,tool TEXT NOT NULL,result TEXT NOT NULL,objects TEXT NOT NULL);")?;
     Ok(())
@@ -48,6 +51,73 @@ fn decode(row: &rusqlite::Row) -> rusqlite::Result<Client> {
 fn hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
+
+// A credential can only be returned at issuance. Keep a non-secret, local
+// receipt for the workspace lifetime, even when that client is later revoked.
+fn issue(ws: &Workspace, wid: &str, args: &Value, executable: &std::path::Path) -> Result<Value> {
+    let name = args["name"].as_str().unwrap_or("").trim();
+    ensure!(!name.is_empty() && name.len() <= 256, "invalid client name");
+    let workspace = ws
+        .directory()
+        .to_str()
+        .context("workspace path is not UTF-8")?;
+    let executable = executable
+        .to_str()
+        .context("executable path is not UTF-8")?;
+    let tx = ws.connection().unchecked_transaction()?;
+    let id = Uuid::new_v4().to_string();
+    // Older local callers create a new client per call. The desktop always
+    // supplies both the workspace and a random key, including replacements.
+    if let Some(key) = args.get("request_id") {
+        let key = key.as_str().context("invalid request ID")?;
+        ensure!(
+            args["expected_workspace_id"] == wid && Uuid::try_parse(key).is_ok(),
+            "invalid issuance request"
+        );
+        let digest = hash(&args.to_string());
+        let receipt = tx
+            .query_row(
+                "SELECT digest,client FROM mcp_issuance WHERE workspace=? AND request=?",
+                [wid, key],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((prior, client)) = receipt {
+            ensure!(prior == digest, "idempotency_key_reused");
+            return Ok(json!({"id":client,"processed":true}));
+        }
+        if let Some(target) = args.get("replace") {
+            // Replacing is only safe for this exact, still-default read-only
+            // grant. A narrowed grant must never silently grow to all lists.
+            let removed = tx.execute(
+                "DELETE FROM mcp_client WHERE workspace=?1 AND name=?2 AND id=?3
+                 AND tools='[]' AND lists='null' AND EXISTS
+                 (SELECT 1 FROM mcp_issuance WHERE workspace=?1 AND client=?3 AND request=?4)",
+                params![
+                    wid,
+                    name,
+                    target["id"].as_str(),
+                    target["request_id"].as_str()
+                ],
+            )?;
+            ensure!(removed == 1, "stale_issuance");
+        }
+        tx.execute(
+            "INSERT INTO mcp_issuance(workspace,request,digest,client) VALUES(?,?,?,?)",
+            params![wid, key, digest, id],
+        )?;
+    } else {
+        ensure!(args.get("replace").is_none(), "missing request ID");
+    }
+    let token = format!("lc_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    tx.execute(
+        "INSERT INTO mcp_client VALUES(?,?,?,?,?,?)",
+        params![id, wid, name, hash(&token), "[]", "null"],
+    )?;
+    tx.commit()?;
+    Ok(json!({"id":id,"token":token,"executable":executable,"workspace":workspace}))
+}
+
 pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
     let wid = ws.workspace_id()?;
     if let Some(expected) = args.get("expected_workspace_id") {
@@ -72,22 +142,7 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
                 json!({"clients":clients,"calls":calls,"tools":TOOLS.keys().collect::<Vec<_>>(),"executable":path}),
             )
         }
-        "ai_create" => {
-            let name = args["name"].as_str().unwrap_or("").trim();
-            ensure!(!name.is_empty() && name.len() <= 256, "invalid client name");
-            let workspace = ws
-                .directory()
-                .to_str()
-                .context("workspace path is not UTF-8")?;
-            let executable = path.to_str().context("executable path is not UTF-8")?;
-            let id = Uuid::new_v4().to_string();
-            let token = format!("lc_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-            db.execute(
-                "INSERT INTO mcp_client VALUES(?,?,?,?,?,?)",
-                params![id, wid, name, hash(&token), "[]", "null"],
-            )?;
-            Ok(json!({"id":id,"token":token,"executable":executable,"workspace":workspace}))
-        }
+        "ai_create" => issue(ws, &wid, &args, &path),
         "ai_grant" => {
             let id = args["id"].as_str().context("missing client")?;
             let tools: Vec<String> = serde_json::from_value(args["tools"].clone())?;

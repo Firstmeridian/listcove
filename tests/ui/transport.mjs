@@ -1,7 +1,7 @@
 // A page owns each one-shot control. Direct fixture commands never consume
 // browser gates. A reply can be held *after* the real Rust command commits.
 export function transport(primary, execute) {
-  const calls = new Map();
+  const calls = new WeakMap();
   const gates = new Set();
   let serial = 0;
 
@@ -21,9 +21,12 @@ export function transport(primary, execute) {
       matches,
       signal,
       resume,
+      // This promise can only resolve after the host result reaches the
+      // page. An earlier settlement is necessarily cancellation or error.
+      cancelled: delivery.promise,
       finish(error) {
+        if (!gates.delete(gate)) return;
         clearTimeout(timer);
-        gates.delete(gate);
         if (error) {
           signal.reject(error);
           resume.reject(error);
@@ -84,9 +87,15 @@ export function transport(primary, execute) {
         throw Error("Unexpected native invocation " + cmd);
       const { op, input } = args;
       requests.push({ op, input });
-      const gate = [...gates].find(
-        (g) => !g.started && g.page === page && g.op === op && g.matches(input),
-      );
+      const gate = [...gates].find((g) => {
+        if (g.started || g.page !== page || g.op !== op) return false;
+        try {
+          return g.matches(input);
+        } catch (error) {
+          g.finish(error);
+          throw error;
+        }
+      });
       if (!gate) return { result: await execute(op, input) };
       gate.started = true;
       try {
@@ -94,10 +103,16 @@ export function transport(primary, execute) {
         if (gate.mode === "before") {
           gate.signal.resolve(input);
           await gate.resume.promise;
+          if (!gates.has(gate)) return gate.cancelled;
         }
-        const result = await execute(op, input);
+        // A host command may outlive its page. Cancelling the observer
+        // stops delivery, never reverses or repeats a dispatched write.
+        const result = await Promise.race([execute(op, input), gate.cancelled]);
         if (gate.mode !== "observe") gate.signal.resolve(result);
-        if (gate.mode === "hold") await gate.resume.promise;
+        if (gate.mode === "hold") {
+          await gate.resume.promise;
+          if (!gates.has(gate)) return gate.cancelled;
+        }
         if (gate.mode === "drop") throw Error("Response lost after dispatch");
         gate.result = result;
         return { result, observe: gate.id };

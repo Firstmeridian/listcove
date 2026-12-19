@@ -18,6 +18,29 @@ import {
   type Category,
 } from "./model";
 
+// A background render can land between native input and React's onChange.
+// Seed on mount and only reconcile actual draft changes (e.g. after a retry).
+// Rewriting an unchanged value would also lose partial date segments or IME input.
+export function useDraftInput<
+  T extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
+>(value: string) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    const input = ref.current;
+    if (input && input.value !== value) input.value = value;
+  }, [value]);
+  return { ref, defaultValue: value };
+}
+
+export function useDraftCheckbox(checked: boolean) {
+  const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const input = ref.current;
+    if (input && input.checked !== checked) input.checked = checked;
+  }, [checked]);
+  return { ref, defaultChecked: checked };
+}
+
 // The mounted detail editor also owns the decision to leave via Esc or X.
 // An empty, loading or failed dialog can always be dismissed directly.
 const ModalDismiss = createContext<RefObject<(() => void) | null> | null>(null);

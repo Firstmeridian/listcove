@@ -10,7 +10,13 @@ import {
 import { ChevronDown, Plus, Star } from "lucide-react";
 import { choiceLabels, useCategoryLabels } from "./category-labels";
 import { zoneLabel } from "./zone-picker";
-import { outsideControl, Picker, useModalDismiss } from "./controls";
+import {
+  outsideControl,
+  Picker,
+  useModalDismiss,
+  useDraftInput,
+  useDraftCheckbox,
+} from "./controls";
 import {
   available,
   errorMessage,
@@ -554,11 +560,18 @@ export function Editor({
       editField(setTags, [...tags, item.id]);
     }
   };
+  const titleInput = useDraftInput(title);
+  const notesInput = useDraftInput<HTMLTextAreaElement>(notes);
+  const planInput = useDraftInput(plan);
+  const dueInput = useDraftInput(dueMode === "date" ? dueDate : dueTime);
+  const reminderInput = useDraftInput(reminder);
+  const priorityInput = useDraftCheckbox(important);
   const taskForm = (
     <form
       ref={form}
       onSubmit={submit}
-      onInputCapture={readIncomplete}
+      // Let React read the new value before updating partial-date state.
+      onInput={quick ? readIncomplete : undefined}
       onBlurCapture={readIncomplete}
       className={quick ? "composer" : "page-stack"}
       onCompositionStart={() => {
@@ -625,7 +638,7 @@ export function Editor({
           id={quick ? "quick-title" : "detail-title"}
           readOnly={detached}
           disabled={!detached && (inputLocked || (!!retry && !original))}
-          value={title}
+          {...titleInput}
           onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
           onFocus={() => setExpanded(true)}
@@ -670,7 +683,7 @@ export function Editor({
             <textarea
               readOnly={detached}
               rows={quick ? 2 : 3}
-              value={notes}
+              {...notesInput}
               onChange={(e) => editField(setNotes, e.target.value)}
               placeholder={t("添加备注…", "Add notes…")}
             />
@@ -751,7 +764,7 @@ export function Editor({
                 type="date"
                 disabled={detached}
                 data-time-field="planned_date"
-                value={plan}
+                {...planInput}
                 onChange={(e) => editField(setPlan, e.target.value)}
               />
             </label>
@@ -785,7 +798,7 @@ export function Editor({
                 aria-describedby={deadline.error ? dueId + "-error" : undefined}
                 disabled={detached || (switching && dueMode === "time")}
                 type={dueMode === "date" ? "date" : "datetime-local"}
-                value={dueMode === "date" ? dueDate : dueTime}
+                {...dueInput}
                 onChange={(e) => {
                   const value = e.target.value;
                   // Clearing either type also releases the hidden time,
@@ -824,7 +837,7 @@ export function Editor({
                     ? alarmId + "-hint"
                     : undefined
               }
-              value={reminder}
+              {...reminderInput}
               onChange={(e) => editClock("reminder", e.target.value)}
             />
             {alarm.hint && (
@@ -839,7 +852,7 @@ export function Editor({
               <input
                 type="checkbox"
                 disabled={detached}
-                checked={important}
+                {...priorityInput}
                 onChange={(e) => editField(setImportant, e.target.checked)}
               />
               <Star size={15} />

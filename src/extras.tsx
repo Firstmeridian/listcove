@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useDraftInput } from "./controls";
 import { useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
@@ -175,6 +176,11 @@ export function TaskExtras({
       interval: 1,
       until: null,
     };
+  const stepInput = useDraftInput(step);
+  const startInput = useDraftInput(rule.start);
+  const untilInput = useDraftInput(rule.until ?? "");
+  const intervalInput = useDraftInput(String(rule.interval || ""));
+  const throughInput = useDraftInput(through);
   // A step or attachment can advance the task version without changing the
   // rule being edited. Include concurrent alternatives even if the winner
   // is unchanged, then check the latest observed task version at commit.
@@ -512,7 +518,7 @@ export function TaskExtras({
           <div className="inline">
             <input
               aria-label={t("步骤名称", "Step title")}
-              value={step}
+              {...stepInput}
               onChange={(e) => setStep(e.target.value)}
               placeholder={t("添加一个步骤…", "Add a step…")}
             />
@@ -636,7 +642,7 @@ export function TaskExtras({
                 {t("起始日期", "Starts on")}
                 <input
                   type="date"
-                  value={rule.start}
+                  {...startInput}
                   onChange={(e) => editRule({ start: e.target.value })}
                 />
               </label>
@@ -649,7 +655,7 @@ export function TaskExtras({
                   min={1}
                   max={365}
                   aria-invalid={invalidInterval}
-                  value={rule.interval || ""}
+                  {...intervalInput}
                   onChange={(e) =>
                     editRule({ interval: Number(e.target.value) })
                   }
@@ -667,7 +673,7 @@ export function TaskExtras({
                 {t("结束日期（可选）", "End date (optional)")}
                 <input
                   type="date"
-                  value={rule.until ?? ""}
+                  {...untilInput}
                   onChange={(e) => editRule({ until: e.target.value || null })}
                 />
               </label>
@@ -735,7 +741,7 @@ export function TaskExtras({
               {t("生成实例至", "Generate occurrences through")}
               <input
                 type="date"
-                value={through}
+                {...throughInput}
                 onChange={(e) => setThrough(e.target.value)}
               />
             </label>

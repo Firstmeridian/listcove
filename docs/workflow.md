@@ -5,9 +5,10 @@
 ## 每次实施的最小循环
 
 1. **明确结果。** 核对当前分支和未提交改动，确认这次要改变什么、怎样判断完成。修复缺陷时先确认触发现象和预期行为。属于首版路线时，从[实施指南](implementation/01-implementation-guide.md)查对应包的依赖和退出条件。
-2. **完成改动。** 选取一项能从实际入口验证的改动。UI、MCP 和导入涉及同一业务规则时，复用 Rust 核心的实现。
-3. **验证并审阅。** 按可能的失败方式选择检查，记录实测环境、结果和覆盖范围。把实现、验证证据及受影响的文档放在一起审阅。
-4. **留下结果。** 将结论和证据写回承接这项工作的地方。首版工作包更新任务表原行，已登记缺陷更新缺陷记录，独立小改动可在提交、PR 或本地交付说明中写清结果。需要下次接手时，补上第一步可执行的动作。
+2. **复用历史经验。** 按需查阅[相关缺陷及复盘](bugs.md)，评估已知局限与剩余风险，复用适用的预防措施和测试思路。修复缺陷时，记录有复用价值的经验。
+3. **完成改动。** 选取一项能从实际入口验证的改动。UI、MCP 和导入涉及同一业务规则时，复用 Rust 核心的实现。
+4. **验证并审阅。** 按可能的失败方式选择检查，记录实测环境、结果和覆盖范围，按需说明已知局限、剩余风险及尚未验证的范围。把实现、验证证据及受影响的文档放在一起审阅。
+5. **留下结果。** 将结论和证据写回承接这项工作的地方。首版工作包更新任务表原行，已登记缺陷更新缺陷记录，独立小改动可在提交、PR 或本地交付说明中写清结果。需要下次接手时，补上第一步可执行的动作。
 
 ## 变更应写在哪里
 
@@ -28,6 +29,7 @@
 | 共享结构、历史或格式迁移 | 新增共享结构时即构造两个离线分支，检查并发次序、候选和最终状态。变更格式时验证旧样本、离线副本、恢复或停止写入的路径。 |
 | 同步、MCP 和数据交换 | 按影响验证配对身份、缺失依赖补齐、断连重连、授权范围、幂等重试、部分导出和备份恢复。业务 JSON 往返和原生历史恢复各自使用相应样本。 |
 | UI、提醒与桌面能力 | 实际操作受影响的用户路径。涉及输入、布局或系统接口时，按需检查中文输入法、键盘、窄窗、通知权限与退出/恢复。注明 WSLg、原生桌面或实际安装包环境。 |
+| 多个草稿或异步操作 | 按需核对已提交内容、未提交输入和实际生效结果。涉及并发或重试时，参考[相关历史缺陷](bugs.md)及[交错操作与结果核对方法](verification/reliability-decisions.md#复用第二轮的检查方法)，选择有代表性的操作顺序和失败场景。 |
 
 具体场景由[项目规格](specs/listcove-spec.md)、[数据契约](implementation/02-data-sync-mcp.md)和[UI 契约](implementation/03-ui-ux.md)定义。选择能证明这次结果的检查即可。改动交互文案或文档路径时，可用实际入口、链接和术语一致性核验。
 
@@ -35,21 +37,71 @@
 
 ## 开发命令与环境
 
-下表集中维护已验证的开发入口。首次跑通一项命令时写入工作目录、命令及适用环境。工具链、脚本或构建方式改变时，重新运行受影响的入口，并在同一变更中更新本表。待建立的入口在实际验证后补齐。
+各命令从仓库根执行。项目固定 Node.js 24.23.0、npm 11.21.3、Rust 1.100.1。macOS 26.1 arm64、SDK 26.2 和 Apple CLT 版本见[环境回执](verification/environment.md)。初次构建需要从 npm 与 crates.io 获取依赖。本机复验使用已填充的官方包缓存 `export CARGO_HOME="$PWD/.verify/resolver-cache"` 和 `export CARGO_NET_OFFLINE=true`。新检出可使用默认 Cargo 目录，先联网执行 `cargo fetch --locked`。
 
-| 入口 | 应记录的可复现信息 | 已验证入口 |
+| 入口 | 命令 | 验证状态 |
 | --- | --- | --- |
-| 环境和依赖 | Rust、Node、包管理器、Linux 系统依赖、锁文件及程序实际使用的 SQLite 版本 | 待建立 |
-| 桌面开发启动 | 工作目录、命令、WSLg 启动结果及日期 | 待建立 |
-| 核心验证 | 脱离窗口的 Rust 验证命令、测试数据位置 | 待建立 |
-| 前端检查与构建 | 实际的类型、格式及构建脚本 | 待建立 |
-| 安装包与发布验收 | 目标平台、构建命令、产物类型、安装/升级验证位置 | 按平台补齐 |
+| 前端依赖 | `npm ci` | 锁文件为 `package-lock.json` |
+| 类型、格式与静态构建 | `npm run check`、`npm run format:check`、`npm run build` | macOS 已通过，产物为 `dist/` |
+| 独立 Rust 检查 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan` | 实测结果随[当前任务表](status.md)记录 |
+| SQLite 运行时版本 | `cargo test --locked -p listcove-core actual_sqlite_version_reopen_and_atomic_receipts -- --nocapture` | 使用真实临时工作区连接，断言 3.54.1 |
+| 原生开发窗口 | `npm run tauri -- dev` | 可用[临时工作区](#macos-ui)试用界面。macOS 开发入口及握手见[窗口回执](verification/dev-window.md)。WSLg 另列。 |
+| 真实宿主的界面验收 | `cargo build --locked -p listcove-host --example form_driver` 后执行 `npm run test:ui` | 可用 `LISTCOVE_CHROMIUM` 指定浏览器可执行文件，见[浏览器准备](verification/ui.md#重现) |
+| 生产资源的界面验收 | 构建上述 `form_driver` 后，在 macOS 终端执行 `LISTCOVE_TEST_PRODUCTION=1 npm run test:ui` | 先构建生产资源，再通过本机预览服务执行全套界面测试 |
+| 核心与局域网全项 | `cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture` | 包含性能、真实回环 TLS 和实际组播，需可用的 IPv4 网络接口 |
+| Rust 格式与静态检查 | `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings` | 使用项目锁和固定工具链 |
+| 安装包构建 | `python3 scripts/platform/build.py --out artifacts/packages` | 默认构建升级夹具与候选包，需本地 Git 包含[平台脚本](../scripts/platform/README.md)指定的夹具提交。仅构建候选包可追加 `--candidate-only` |
+
+<a name="macos-ui"></a>
+
+### 在 macOS 临时工作区试用界面
+
+按上文准备好开发环境后，在仓库根目录、同一个终端执行以下两条命令。整段执行一次就会创建一个空工作区。
+
+```sh
+listcove_ui_dir="$(mktemp -d -t listcove-ui)" &&
+CARGO_HOME="$PWD/.verify/resolver-cache" \
+LISTCOVE_WORKSPACE="$listcove_ui_dir" \
+npm run tauri -- dev
+```
+
+- `CARGO_HOME` 复用本机已准备好的 Rust 依赖缓存。使用默认 Cargo 缓存时，可省略这一行。`LISTCOVE_WORKSPACE` 指定临时目录，测试任务和附件保存在其中。可用 `printf '%s\n' "$listcove_ui_dir"` 查看路径。
+- 测完按 ⌘Q 正常退出。若启动命令仍在运行，可在终端按 Ctrl+C。退出后目录会保留，系统可能定期清理临时文件。
+- 要核对重启后数据是否仍在，在同一终端只重跑第二条命令，即从 `CARGO_HOME=` 到 `npm run tauri -- dev` 的三行。已换终端时先将 `listcove_ui_dir` 设为之前记录的目录，避免使用空变量。
+
+### 按功能复验
+
+按改动范围选择专项检查。先完成 Rust 测试，再构建 `form_driver` 并运行界面测试。其他 Cargo 命令可能替换同名驱动，并行复验时用 `LISTCOVE_FORM_DRIVER` 指定独立副本。[PR 验证](../.github/workflows/pr.yml)执行常规检查与生产界面全套，安装升级由[桌面工作流](../.github/workflows/desktop.yml)单独验证。
+
+| 领域 | 专项命令与操作 |
+| --- | --- |
+| 任务编辑与界面交互 | 表单、草稿与键盘用 `npm run test:ui -- forms editor-drafts`。macOS 桌面会话用 `python3 tests/native/macos/enter.py` 复验 WKWebView 键盘、鼠标与焦点。布局、导航和分类用 `npm run test:ui -- layout navigation`。 |
+| 并发与重试 | [详情与日历](verification/reliability.md)用 `npm run test:detail`、`npm run test:mutations` 和 `npm run test:ui -- detail calendar-focus steps`。[手势、返回与分类](verification/interaction-safety.md)用 `npm run test:ui -- activation return- catalog-sync workspace-draft`。共享排序与读取失败用 `npm run test:ui -- revisions view-version read-recovery`、`cargo test --locked -p listcove-core --test view_version`。 |
+| 同步 | 离线合并与大附件传输用 `cargo test --locked -p listcove-lan --test workspaces`。混合版本用 `cargo test --locked -p listcove-lan --lib mixed_version_tls`。 |
+| JSON 导入与导出 | `npm run test:ui -- exchange`、`cargo test --locked -p listcove-core -p listcove-host --test exchange`、`cargo test --locked -p listcove-core --test scoped_exchange` |
+| 备份与字段恢复 | 旧备份、大附件与初始字段用 `cargo test --locked -p listcove-core --test archive --test initial_history`。旧历史兼容性用 `cargo test --locked -p listcove-core --lib history::tests`。详情历史与恢复用 `npm run test:ui -- task-history`。 |
+| MCP 与访问控制 | 授权、签发与分页用 `cargo test --locked -p listcove-host --test contract --test issuance`。传输与异常输入用 `cargo test --locked -p listcove-host --lib stdio_`。[签发重试与跨库](verification/reliability-follow-up.md) · [生效授权、配对和设置复验](verification/reliability-decisions.md#复跑) |
+| 时区与提醒 | `npm run test:ui -- time-zones`、`cargo test --locked -p listcove-core --test editor_time`。系统通知见 [macOS 提醒复验](verification/mac-reminders.md#复验命令)。 |
+| 重复任务与步骤 | 长系列和部分导入用 `cargo test --locked -p listcove-core --test workspace series`。步骤编辑与冲突用 `npm run test:ui -- steps` 和 `cargo test --locked -p listcove-core --test step_conflicts`。 |
+
+### 桌面安装、升级与启动
+
+安装、升级和全新恢复的命令及适用条件见[平台脚本说明](../scripts/platform/README.md)。macOS 验收脚本需要桌面会话，将应用安装到临时目录内的 `Applications`。Windows 和普通 Linux 会安装或替换系统注册的应用，须在专用测试环境中使用 `--allow-system-install`。Windows 的驱动文件名为 `form_driver.exe`。
+
+- **macOS**　安装到 `/Applications` 后用 `open /Applications/ListCove.app` 启动。`/Applications/ListCove.app/Contents/MacOS/listcove --notification-status` 仅读取通知权限，不触发授权弹窗。窗口与 MCP 双向读写见[原生复验](verification/native.md#复验)。
+- **Windows 与 Linux**　Windows 使用 MSVC、Windows SDK 和 WebView2。Ubuntu 桌面及 WSLg 使用 WebKitGTK 4.1、GTK 等系统依赖。各平台的 CI 命令见[桌面工作流](../.github/workflows/desktop.yml)。
+- **WSLg**　在已启用 WSLg、`DISPLAY` 可用且安装了 DEB 的 Ubuntu 发行版内运行 `/usr/bin/listcove`。安装 xdotool 后可执行 `python3 scripts/platform/wslg_smoke.py --binary /usr/bin/listcove --receipt wslg.json`，见[窗口验收](verification/platforms.md#wslg)。
+- **双机同步**　按[双机操作](verification/device-handoff.md#两台设备的局域网)启动本轮安装的应用。两端各用独立测试工作区，离线重启时复用各自的目录。
+
+平台验收按安装、升级、全新恢复和 WSLg 启动分别保留操作系统版本、CPU 架构、应用版本及 [WebView 版本与取证方式](verification/platforms.md#webview-runtime)。无法确认运行时时保留 `unknown`。排查时间差异时还应记录时区、样例时刻和可确认的时区数据版本。
 
 ## 仓库维护与发布
 
 现行文档、英文代理入口、依赖锁文件和必要的脱敏回归样本随代码进入 Git。文档版本由 Git 保存，交付 ZIP 留在仓库外。按真实布局忽略构建产物、依赖缓存和应用产生的本机数据库、密钥及日志，保留格式样本与配置所需的 JSON 文件。
 
-使用项目实际采用的 Rust/TypeScript 格式与类型检查配置。新增依赖说明用途、版本及许可。一次提交聚焦一个可审查的行为或修复，写清动机、实际验证与未覆盖的范围。有关联的需求、缺陷或工作包时附上编号。短期分支或 worktree 可支持并行工作，已有更改应完整保留。
+使用项目实际采用的 Rust/TypeScript 格式与类型检查配置。新增依赖说明用途、版本及许可。一次提交聚焦一个可审查的行为或修复。提交标题和正文均用英文。标题以动词原形开头，用简短的祈使句具体说明实现、修复或验证的行为，例如 `Preserve task edits when reopening details`。简单改动只写标题。需要背景时，标题后空一行，在正文中说明原因、关键取舍或行为影响；直接涉及工作包时可在正文引用实际编号（例如 `T-002`）。短期分支或 worktree 可支持并行工作，已有更改应完整保留。
+
+交付前核对 PR 正文及其引用、候选提交、CI 结果和安装包来源的一致性。区分归档摘要与安装包摘要，历史验收记录注明适用版本。分支更新后重新核对受影响的内容。
 
 先把本地可重复执行的核心检查接入 CI，再按平台增加构建、兼容和恢复检查。发布时按本次承诺的功能与平台核对安装、升级、数据迁移和备份恢复，用根 README 和 Release Notes 或 CHANGELOG 给用户可执行的说明。提交、远端合并和实际发布分别据实记录。
 

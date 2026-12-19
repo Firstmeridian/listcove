@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-08",
+  "platform": "macOS 26.1 arm64",
+  "legacy_workspace_upgrade": {
+    "old_source": "5eb6b2ad9f501550544fe55c2f2e61c48cc20c86",
+    "new_base": "acbb0fbd067b4920f18b8af990d5a70d91d5c1b4",
+    "new_core_checkout": "working tree with P1 archive changes",
+    "files": 6,
+    "bytes_each": 16777216,
+    "old_backup_error": "snapshot size_limit",
+    "preserved_projection_on_upgrade": true,
+    "backup_format": 2,
+    "backup_bytes": 100665632,
+    "backup_sha256": "be7a70022ba03f4d184eed1523dbe2eab06b09d3fde74a0e3c860e7334553b8d",
+    "restored_projection_equal": true,
+    "restored_steps": 1,
+    "restored_attachment_sha256": {
+      "example-0.bin": "080acf35a507ac9849cfcba47dc2ad83e01b75663a516279c8b9d243b719643e",
+      "example-1.bin": "b70a752bfdf8d3446d286dc7562cc34093f611be1c88867c062b35b442b0bd04",
+      "example-2.bin": "b4aa14dd36acca26a048fad9bd7fdf4767ba0045a8854e2c33ff159575edaa05",
+      "example-3.bin": "5d21172efe316e19fc423c15f25dd0afd8dcac1a41c599683f6f99a25c363bf3",
+      "example-4.bin": "0eb5ff0fbf25bdfc5b715336ef839b991306ca5cd18b2dcb455db254d681a156",
+      "example-5.bin": "a7a63fedcd45190b5f3b6f8a102cef563f71d9e1ac110c6c8fc8d7ba6cf72ca4"
+    },
+    "old_five_restored_by_new": true,
+    "new_five_restored_by_old": true,
+    "new_v1_bytes": 111850909,
+    "old_v1_reader_verified_digests": 5
+  },
+  "mixed_tls_loopback": {
+    "old_commit": "ba639940c4f01fd4c947faf85fb68e7164e396b3",
+    "old_executable_sha256": "af925f36d2502f48227d37bd853e01f00cb92c909c765ceaaafff3c644907522",
+    "new_executable_sha256": "e400eef397108c606d087b9d6b60510b5c389e5bebacb6a42202043cebb6ccdc",
+    "small_pairs": [
+      {
+        "order": "old-invites",
+        "attachment_sha256": "bff31e72c49408785decbcf8da4068febbf804eff0ae7405a9767e0a5059721c",
+        "rounds": [
+          {
+            "initiator": "old",
+            "both_synced": true,
+            "heads": "d644e21ce59f98943aff13e0414aba715bf794f01eaec4a0b1f36a1e22ea1223,f0eea4c8f59d160b498fd8cd13f816b2ba75db786c3c9f1b0b85024b3df5d269"
+          },
+          {
+            "initiator": "new",
+            "both_synced": true,
+            "heads": "175efbef174e6303ab5b8e6974c2d65efc5b1062bcfd79ace1a38fc5e24f449b,f0d907bb1600006e4c79e4dabda128592f6d08bc057635deeafb441fe3a36750"
+          }
+        ]
+      },
+      {
+        "order": "new-invites",
+        "attachment_sha256": "bff31e72c49408785decbcf8da4068febbf804eff0ae7405a9767e0a5059721c",
+        "rounds": [
+          {
+            "initiator": "old",
+            "both_synced": true,
+            "heads": "0b10376d26e924534ccbd796b5176927ea25b505dca9fb94865ca0455605f8a0,3fec40e44fb292ab8a61028c8268e56ad0e28050504140ced8bd70ca648767ff"
+          },
+          {
+            "initiator": "new",
+            "both_synced": true,
+            "heads": "10d66a6785277c1db9e08b56421dac067a8f509e5cbe6ca43275f7dc0888dd4e,94315f0e25c7e8bf2f63e1f42188ed5b888cf61140d8806f70a64ec9e988b496"
+          }
+        ]
+      }
+    ],
+    "over_limit": {
+      "unique_attachment_bytes": 100663322,
+      "old_sync_rejection": "request not accepted (upgrade both ListCove devices to sync this workspace)",
+      "new_sync_error": "upgrade both ListCove devices to sync this workspace",
+      "old_join_rejection": "request not accepted (upgrade both ListCove devices to sync this workspace)",
+      "old_unchanged": true,
+      "fresh_joiner_unchanged": true
+    },
+    "ok": true
+  }
+}

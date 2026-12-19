@@ -1,0 +1,102 @@
+name: Desktop package acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/desktop-implementation]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Install and upgrade on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2022]
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The package builder checks out the pinned schema-1 source locally.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux build and window dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file xvfb xdotool dbus-x11 dunst
+      - name: Verify toolchain and locked dependencies
+        run: |
+          npm install -g npm@11.21.3
+          node --version
+          npm --version
+          rustc --version --verbose
+          cargo --version
+          npm ci
+          cargo fetch --locked
+      - name: Check real core and host on this OS
+        run: |
+          cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
+          cargo build --locked -p listcove-host --example form_driver
+      - name: Build pinned schema-1 fixture and current native installer
+        run: python scripts/platform/build.py --out artifacts/packages
+      - name: Install, launch, write, upgrade and reopen on macOS
+        if: runner.os == 'macOS'
+        run: python scripts/platform/install_smoke.py --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json
+      - name: Install, launch, write, upgrade and reopen on Linux under X11
+        if: runner.os == 'Linux'
+        env:
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: xvfb-run -a dbus-run-session -- python scripts/platform/install_smoke.py --native-notification --allow-system-install --packages artifacts/packages --driver target/debug/examples/form_driver --receipt artifacts/install.json
+      - name: Install, launch, write, upgrade and reopen on Windows
+        if: runner.os == 'Windows'
+        run: python scripts/platform/install_smoke.py --native-notification --allow-system-install --packages artifacts/packages --driver target/debug/examples/form_driver.exe --receipt artifacts/install.json
+      - name: Preserve built candidate and installation receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ListCove-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            artifacts/packages/candidate/
+            artifacts/packages/fixture/
+            artifacts/install.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  wslg:
+    name: Install the Ubuntu candidate and open its window on WSLg
+    runs-on: windows-2025
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Provision verified Ubuntu, check WSLg and run the same-workflow package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/platform/wslg_runner.py --receipt artifacts/wslg.json
+      - name: Preserve WSLg or prerequisite evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ListCove-WSLg-${{ github.sha }}
+          path: artifacts/wslg.json
+          if-no-files-found: error
+          retention-days: 14

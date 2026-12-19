@@ -1,0 +1,504 @@
+{
+  "date": "2026-12-10",
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "baseline": "b0a7a0d6723844786df7a4b46be6fe6957575307",
+  "candidate_source": "c51b959405195a655cc7e4cfdc248023a1b7aef8",
+  "suites": {
+    "rust_baseline_passed_including_ignored": 45,
+    "rust_sources_unchanged": true,
+    "playwright_baseline_passed": 23,
+    "playwright_candidate_passed": 26,
+    "native_mac_window": {
+      "size": "1150 x 780",
+      "ui_mcp_roundtrip": true,
+      "tasks_reopened": 2
+    }
+  },
+  "ui_comparison": {
+    "method": "Chromium with delayed replies from the same Rust form driver and separate temporary workspaces. Calendar probe only clicks while waiting. The checked-in test also edits the fresh result after waiting.",
+    "14204ec5adc6810a59980c9b786272a12215892e": {
+      "step_draft": {
+        "canSave": true,
+        "visible": "2",
+        "saved": 2,
+        "stepCount": 1,
+        "notice": []
+      },
+      "rule_wait": {
+        "visible": "monthly",
+        "saved": "monthly",
+        "saveEnabled": true
+      },
+      "stale_generate": {
+        "visible": "weekly",
+        "interval": "2",
+        "saveEnabled": true,
+        "generateEnabled": true,
+        "actual": "daily",
+        "persistedInstances": [
+          "2026-12-01",
+          "2026-12-02",
+          "2026-12-03",
+          "2026-12-04",
+          "2026-12-05",
+          "2026-12-06",
+          "2026-12-07",
+          "2026-12-08",
+          "2026-12-09",
+          "2026-12-10",
+          "2026-12-11",
+          "2026-12-12",
+          "2026-12-13",
+          "2026-12-14"
+        ]
+      },
+      "cal_cross": {
+        "dimension": "截止日期",
+        "visible": 1,
+        "openedDue": "2026-12-11",
+        "A": "更新无截止日期任务",
+        "B": ""
+      }
+    },
+    "b0a7a0d6723844786df7a4b46be6fe6957575307": {
+      "step_draft": {
+        "canSave": false,
+        "visible": "2",
+        "saved": 1,
+        "stepCount": 1,
+        "notice": [
+          "任务已更新。载入最新规则后可重新编辑。",
+          "本机已保存"
+        ]
+      },
+      "rule_wait": {
+        "visible": "weekly",
+        "saved": "monthly",
+        "saveEnabled": true
+      },
+      "stale_generate": {
+        "visible": "weekly",
+        "interval": "2",
+        "saveEnabled": false,
+        "generateEnabled": true,
+        "actual": "daily",
+        "persistedInstances": [
+          "2026-12-01",
+          "2026-12-02",
+          "2026-12-03",
+          "2026-12-04",
+          "2026-12-05",
+          "2026-12-06",
+          "2026-12-07",
+          "2026-12-08",
+          "2026-12-09",
+          "2026-12-10",
+          "2026-12-11",
+          "2026-12-12",
+          "2026-12-13",
+          "2026-12-14"
+        ]
+      },
+      "cal_cross": {
+        "dimension": "截止日期",
+        "visible": 1,
+        "openedDue": "2026-12-11",
+        "A": "更新无截止日期任务",
+        "B": ""
+      }
+    },
+    "after_fix": {
+      "step_draft": {
+        "canSave": true,
+        "visible": "2",
+        "saved": 2,
+        "stepCount": 1,
+        "notice": [
+          "本机已保存"
+        ]
+      },
+      "rule_wait": {
+        "visible": "monthly",
+        "saved": "monthly",
+        "saveEnabled": true
+      },
+      "stale_generate": {
+        "visible": "weekly",
+        "interval": "2",
+        "saveEnabled": false,
+        "generateEnabled": false,
+        "actual": "daily",
+        "persistedInstances": []
+      },
+      "cal_cross": {
+        "dimension": "截止日期",
+        "visible": 0,
+        "A": "",
+        "B": ""
+      }
+    }
+  },
+  "candidate_motion": {
+    "method": "Headless Chromium, 500 stored tasks, 250 ms requestAnimationFrame sample across sidebar collapse. Event counts cover sidebar, picker, composer, reorder, completion and task details.",
+    "no_preference": {
+      "sidebar_frame_intervals_ms": [
+        16.74,
+        16.7,
+        16.6,
+        16.7,
+        16.7,
+        16.6,
+        16.7,
+        16.6,
+        16.7,
+        16.7,
+        16.6,
+        16.7,
+        16.7,
+        15.9,
+        16.4,
+        16.7
+      ],
+      "animation_start_or_transition_events": 25,
+      "reorder_animations": 1
+    },
+    "reduce": {
+      "sidebar_frame_intervals_ms": [
+        16.65,
+        16.7,
+        16.7,
+        16.6,
+        16.7,
+        16.7,
+        16.6,
+        16.6,
+        16.8,
+        16.6,
+        16.7,
+        16.6,
+        16.7,
+        16.7,
+        16.6,
+        16.7
+      ],
+      "animation_start_or_transition_events": 0,
+      "reorder_animations": 0
+    },
+    "narrow_main_widths_client_scroll_heading_px": {
+      "before": [
+        360,
+        2015,
+        2000
+      ],
+      "after": [
+        360,
+        360,
+        330
+      ]
+    }
+  },
+  "recurrence": {
+    "calendar": {
+      "period_checks": [
+        {
+          "frequency": "daily",
+          "start": "2024-01-31",
+          "interval": 1,
+          "count": 500,
+          "equal_to_civil_reference": true
+        },
+        {
+          "frequency": "weekly",
+          "start": "2023-10-31",
+          "interval": 3,
+          "count": 81,
+          "equal_to_civil_reference": true
+        },
+        {
+          "frequency": "monthly",
+          "start": "2024-01-31",
+          "interval": 1,
+          "count": 125,
+          "equal_to_civil_reference": true
+        },
+        {
+          "frequency": "monthly",
+          "start": "2024-02-29",
+          "interval": 2,
+          "count": 94,
+          "equal_to_civil_reference": true
+        },
+        {
+          "frequency": "yearly",
+          "start": "2096-02-29",
+          "interval": 1,
+          "count": 31,
+          "equal_to_civil_reference": true
+        },
+        {
+          "frequency": "yearly",
+          "start": "2000-02-29",
+          "interval": 4,
+          "count": 32,
+          "equal_to_civil_reference": true
+        }
+      ],
+      "long_series": {
+        "materialized": 5101,
+        "after_shrink_extend_count": 1,
+        "extension_ms": 17.36,
+        "skipped_rows": 3,
+        "imported_including_rule": 5099,
+        "covered_ids": 5102,
+        "new_materializations": 4,
+        "first_generate_ms": 54.19,
+        "deleted_retained": true,
+        "moved_retained": true,
+        "restored_identical": true
+      }
+    },
+    "joint_instance": {
+      "title": "A instance title",
+      "notes": "B instance notes",
+      "planned_date": "2025-03-10",
+      "original_date": "2025-01-01"
+    },
+    "conflicting_rules": "resolve_recurrence_conflict",
+    "identical_restore": true
+  },
+  "stdio": {
+    "source": "b0a7a0d6723844786df7a4b46be6fe6957575307",
+    "driver_sha256": "9e149b0ce6f6fce7312bd2dd13165b6407db4448eb3c5c67b802b99118618dab",
+    "pagination": {
+      "list_lists": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      },
+      "list_tags": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      },
+      "search_tasks": {
+        "total": 3,
+        "checked_integer_and_decimal": 15,
+        "invalid_pages_rejected": 4
+      }
+    },
+    "equivalent_desktop_queries": 4,
+    "long_notes": [
+      {
+        "bytes": 65537,
+        "response_bytes": 132025,
+        "equal": true
+      },
+      {
+        "bytes": 262144,
+        "response_bytes": 525239,
+        "equal": true
+      },
+      {
+        "bytes": 262144,
+        "response_bytes": 3408823,
+        "equal": true
+      }
+    ],
+    "idempotency": {
+      "same_body_matches": true,
+      "other_body_rejected": true,
+      "subsequent_notes_kept": true,
+      "stale_edit_rejected": true,
+      "reopened_match": true,
+      "matching_task_count": 1
+    },
+    "unicode_key": {
+      "schema": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "length": 86,
+      "bytes": 258,
+      "result": {
+        "rejected": {
+          "code": "command_rejected"
+        }
+      },
+      "85_chinese_characters": "accepted"
+    },
+    "large_batch": {
+      "json_escaped_bytes": 2160440,
+      "ascii_encoded_reply": {
+        "closed": true,
+        "code": 1,
+        "reason": "Error: frame too large or incomplete\n"
+      },
+      "workspace_unchanged": true,
+      "json_utf8_bytes": 1080440,
+      "utf8_accepted": 6,
+      "full_notes_and_replay": true
+    },
+    "ascii_batch": {
+      "tasks": 32,
+      "characters_each": 65536,
+      "bytes": 2098878,
+      "reply": {
+        "closed": true,
+        "code": 1,
+        "reason": "Error: frame too large or incomplete\n"
+      },
+      "workspace_unchanged": true
+    }
+  },
+  "leap_second": {
+    "method": "isolated Rust form_driver + independent stdio MCP, Chromium via desktop transport, Vite production, Asia/Hong_Kong",
+    "before": {
+      "version": "b0a7a0d6723844786df7a4b46be6fe6957575307",
+      "ordinary_values_preserved": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "reminder": {
+        "displayed": [
+          ""
+        ],
+        "old": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        },
+        "new": null,
+        "oldNotes": "",
+        "newNotes": "only edited the notes",
+        "errors": []
+      },
+      "saved_due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "utc_lookup": true,
+      "hong_kong_lookup": true,
+      "windows": [
+        {
+          "ordinaryAfterRestart": [],
+          "restarted": false,
+          "bodyLength": 0,
+          "quickTitleCount": 0,
+          "taskCount": 0,
+          "errors": [
+            "RangeError: Invalid time value"
+          ],
+          "hostCount": 6,
+          "hostReminder": null
+        },
+        {
+          "ordinaryAfterRestart": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "restarted": true,
+          "bodyLength": 0,
+          "quickTitleCount": 0,
+          "taskCount": 0,
+          "errors": [
+            "RangeError: Invalid time value"
+          ],
+          "hostCount": 6,
+          "hostReminder": null
+        }
+      ],
+      "after_changing_to_second_59": {
+        "visibleRows": 6,
+        "errors": []
+      }
+    },
+    "after": {
+      "version": "c51b959405195a655cc7e4cfdc248023a1b7aef8",
+      "ordinary_values_preserved": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "reminder": {
+        "displayed": [
+          ""
+        ],
+        "old": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        },
+        "new": null,
+        "oldNotes": "",
+        "newNotes": "only edited the notes",
+        "errors": []
+      },
+      "saved_due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "utc_lookup": true,
+      "hong_kong_lookup": true,
+      "windows": [
+        {
+          "ordinaryAfterRestart": [],
+          "restarted": false,
+          "bodyLength": 0,
+          "quickTitleCount": 0,
+          "taskCount": 0,
+          "errors": [
+            "RangeError: Invalid time value"
+          ],
+          "hostCount": 6,
+          "hostReminder": null
+        },
+        {
+          "ordinaryAfterRestart": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "restarted": true,
+          "bodyLength": 0,
+          "quickTitleCount": 0,
+          "taskCount": 0,
+          "errors": [
+            "RangeError: Invalid time value"
+          ],
+          "hostCount": 6,
+          "hostReminder": null
+        }
+      ],
+      "after_changing_to_second_59": {
+        "visibleRows": 6,
+        "errors": []
+      }
+    }
+  },
+  "preview_invalid_warnings": {
+    "warn": "one note",
+    "errors": [
+      "incoming.report.warnings?.map is not a function"
+    ],
+    "uiBefore": 443,
+    "uiAfter": 0,
+    "taskCount": 1
+  },
+  "repeated_copy": {
+    "multi_source": {
+      "copy_count": 125,
+      "error": "file_preview: {'error': 'recursion limit exceeded at line 415 column 265'}",
+      "bytes": 101191
+    },
+    "backup": "ok",
+    "get": "ok",
+    "restore": "ok",
+    "restored_get": "ok",
+    "reopen": "ok"
+  }
+}

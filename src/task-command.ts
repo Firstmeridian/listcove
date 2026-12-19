@@ -1,0 +1,240 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  Category,
+  CivilTime,
+  EditorTimes,
+  Query,
+  StoredCategory,
+  Task,
+} from "./model";
+
+// Only a read can attest the current list, visible tags and local times.
+// A newly created list can still be unknown while its metadata is in flight.
+export type ActiveList = Pick<StoredCategory, "id" | "name" | "version">;
+export type Detail = Task & {
+  kind: "detail";
+  editor_times: EditorTimes;
+  active_list: ActiveList | null | undefined;
+};
+type RawTask = Omit<
+  Task,
+  "unassigned" | "editor_times" | "due_day" | "due_minute"
+>;
+type ReadInput = { id: string; timezone: string; expected_query?: Query };
+export type Fields = Partial<
+  Pick<
+    Task,
+    | "title"
+    | "notes"
+    | "priority"
+    | "planned_date"
+    | "due"
+    | "reminder"
+    | "list_id"
+  >
+> & { add_tags?: string[]; remove_tags?: string[] };
+export type SaveBody = {
+  new_list?: Pick<Category, "name">;
+  new_tags: Pick<Category, "name">[];
+} & (
+  | { id: string; expected_version: string; task: Fields }
+  | { id?: never; expected_version?: never; task: Fields & { title: string } }
+);
+export type SaveInput = SaveBody & {
+  idempotency_key: string;
+  expected_workspace_id?: string;
+};
+export type SaveReceipt = { kind: "saved"; input: SaveInput; task: RawTask };
+export type Basis = {
+  id: string;
+  expected_version: string;
+  expected_list_version: string | null;
+};
+export type Edits = {
+  add_step: { title: string };
+  set_step: { step_id: string; completed: boolean };
+  remove_step: { step_id: string };
+  resolve_step: { step_id: string; candidate: unknown };
+  add_attachment: { path: string };
+  remove_attachment: { attachment_id: string };
+  set_recurrence: NonNullable<Task["recurrence"]>;
+};
+export type ExtensionReceipt = {
+  kind: "extension";
+  basis: Basis;
+  patch: Pick<
+    Task,
+    | "version"
+    | "steps"
+    | "attachments"
+    | "recurrence"
+    | "conflicts"
+    | "updated_at"
+  >;
+};
+
+const object = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const text = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+const instant = (v: unknown) => object(v) && text(v.at) && text(v.timezone);
+const clock = (v: unknown): v is CivilTime =>
+  object(v) &&
+  text(v.local) &&
+  text(v.offset) &&
+  typeof v.ambiguous === "boolean";
+
+// Validate the wire shape used by the editor. Rust owns domain validation.
+function extensions(v: Record<string, unknown>) {
+  const rule = v.recurrence;
+  return (
+    text(v.version) &&
+    text(v.updated_at) &&
+    object(v.conflicts) &&
+    Object.values(v.conflicts).every(Array.isArray) &&
+    Array.isArray(v.steps) &&
+    v.steps.every(
+      (s) =>
+        object(s) &&
+        text(s.id) &&
+        text(s.title) &&
+        typeof s.completed === "boolean",
+    ) &&
+    Array.isArray(v.attachments) &&
+    v.attachments.every(
+      (a) =>
+        object(a) &&
+        text(a.id) &&
+        text(a.name) &&
+        text(a.sha256) &&
+        Number.isSafeInteger(a.size),
+    ) &&
+    (rule == null ||
+      (object(rule) &&
+        text(rule.frequency) &&
+        text(rule.start) &&
+        text(rule.timezone) &&
+        Number.isInteger(rule.interval) &&
+        (rule.until == null || text(rule.until))))
+  );
+}
+function taskRow(v: unknown): v is RawTask & Record<string, unknown> {
+  return (
+    object(v) &&
+    text(v.id) &&
+    text(v.list_id) &&
+    text(v.title) &&
+    typeof v.notes === "string" &&
+    typeof v.deleted === "boolean" &&
+    text(v.created_at) &&
+    (v.priority === "normal" || v.priority === "important") &&
+    ((v.state === "open" && v.completed_at === null) ||
+      (v.state === "completed" && text(v.completed_at))) &&
+    (v.planned_date === null || text(v.planned_date)) &&
+    (v.reminder === null || instant(v.reminder)) &&
+    (v.due === null || instant(v.due) || (object(v.due) && text(v.due.date))) &&
+    Array.isArray(v.tag_ids) &&
+    v.tag_ids.every(text) &&
+    extensions(v)
+  );
+}
+export function readResult(input: ReadInput, value: unknown): Detail {
+  if (object(value) && taskRow(value) && value.id === input.id) {
+    const { active_list: list, unassigned, editor_times: times } = value;
+    if (
+      object(times) &&
+      text(times.timezone) &&
+      times.timezone === input.timezone &&
+      (times.due === undefined || clock(times.due)) &&
+      (times.reminder === undefined || clock(times.reminder)) &&
+      !!(value.due && "at" in value.due) === (times.due !== undefined) &&
+      !!value.reminder === (times.reminder !== undefined) &&
+      (list === null
+        ? unassigned === true
+        : object(list) &&
+          list.id === value.list_id &&
+          text(list.name) &&
+          text(list.version) &&
+          unassigned === undefined)
+    )
+      return {
+        ...value,
+        kind: "detail",
+        active_list: list as ActiveList | null,
+        editor_times: {
+          timezone: input.timezone,
+          due: times.due && { ...times.due, zone: input.timezone },
+          reminder: times.reminder && {
+            ...times.reminder,
+            zone: input.timezone,
+          },
+        },
+      };
+  }
+  throw Error("invalid_task_detail");
+}
+export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
+  if (
+    !taskRow(value) ||
+    (input.id && value.id !== input.id) ||
+    (input.task.list_id && input.task.list_id !== value.list_id) ||
+    (input.task.title && input.task.title !== value.title)
+  )
+    throw Error("invalid_save_receipt");
+  return { kind: "saved", input, task: value };
+}
+export function extensionResult(
+  basis: Basis,
+  value: unknown,
+): ExtensionReceipt {
+  if (!object(value) || value.id !== basis.id || !extensions(value))
+    throw Error("invalid_extension_receipt");
+  const { version, steps, attachments, recurrence, conflicts, updated_at } =
+    value as ExtensionReceipt["patch"];
+  return {
+    kind: "extension",
+    basis,
+    patch: { version, steps, attachments, recurrence, conflicts, updated_at },
+  };
+}
+
+export async function getTask(input: ReadInput) {
+  if (!text(input.id) || !text(input.timezone))
+    throw Error("invalid_task_query");
+  return readResult(
+    input,
+    await invoke("dispatch", {
+      op: "get_task",
+      input: { ...input, include_list: true },
+    }),
+  );
+}
+export async function saveTask(input: SaveInput) {
+  if (
+    !text(input.idempotency_key) ||
+    !object(input.task) ||
+    (input.id === undefined
+      ? !text(input.task.title) || input.expected_version !== undefined
+      : !text(input.id) || !text(input.expected_version))
+  )
+    throw Error("invalid_task_request");
+  return saveResult(
+    input,
+    await invoke("dispatch", { op: "save_task", input }),
+  );
+}
+export async function editTask<K extends keyof Edits>(
+  op: K,
+  basis: Basis,
+  change: Edits[K],
+) {
+  if (
+    !text(basis.id) ||
+    !text(basis.expected_version) ||
+    !(basis.expected_list_version === null || text(basis.expected_list_version))
+  )
+    throw Error("invalid_task_basis");
+  return extensionResult(
+    basis,
+    await invoke("dispatch", { op, input: { ...change, ...basis } }),
+  );
+}

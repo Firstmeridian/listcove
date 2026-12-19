@@ -1,0 +1,673 @@
+{
+  "date": "2026-12-11",
+  "product": "f13056b8718f1ace89ed45045cab78255a7164f8",
+  "review_base": "43efc012c11fe2d343e74b9e9a705925aa6eaf86",
+  "environment": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "node": "v24.23.0",
+    "npm": "11.21.3",
+    "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "chromium_playwright_build": "1223",
+    "app_sqlite_version": "3.54.1",
+    "production_js_sha256": "27694d0cccba86856e592129e34c1a52caec3d110871c136caa3f5c9b21642bd"
+  },
+  "scope": "Isolated synthetic workspaces. The production UI suite uses the real Rust host with the WebView bridge and file picker substituted. Native desktop and WKWebView probes are separate. No new two-device field test or operating system clock change.",
+  "checks": {
+    "rust_including_ignored": 57,
+    "production_ui": {
+      "exchange.spec.mjs": 4,
+      "forms.spec.mjs": 26,
+      "layout.spec.mjs": 6,
+      "revisions.spec.mjs": 10,
+      "steps.spec.mjs": 3,
+      "time-zones.spec.mjs": 4
+    },
+    "clippy_all_targets": true,
+    "cargo_fmt": true,
+    "prettier": true,
+    "typescript_and_vite_build": true,
+    "ui_regressions_failing_on_old_build": {
+      "revisions_initial_cases": 7,
+      "exchange": 4
+    },
+    "timing_samples_debug": [
+      "tasks=50 launch_empty=1.860916ms reopen_populated=1.951666ms batches_of_50=26.1175ms json_import=68.81875ms save_one=4.360125ms search=1.080625ms crdt_serialize=3.3625ms envelope=339µs fresh_peer_apply=13.975208ms local_offline_catchup=30.820291ms bytes=9108",
+      "tasks=200 launch_empty=1.372208ms reopen_populated=7.428459ms batches_of_50=132.481792ms json_import=296.543917ms save_one=14.269833ms search=4.685292ms crdt_serialize=12.819541ms envelope=1.087083ms fresh_peer_apply=52.246541ms local_offline_catchup=116.101291ms bytes=34240",
+      "tasks=500 launch_empty=1.960333ms reopen_populated=13.422417ms batches_of_50=437.744958ms json_import=797.338375ms save_one=35.650333ms search=10.802959ms crdt_serialize=33.955292ms envelope=2.711708ms fresh_peer_apply=138.412375ms local_offline_catchup=288.339125ms bytes=95164"
+    ]
+  },
+  "BUG-0025": {
+    "stale_writes_rejected": [
+      "restore_task after second deletion",
+      "delete_task",
+      "restore_field after background read"
+    ],
+    "latest_version_retained_on_restart": true,
+    "fresh_confirmation_succeeded": true
+  },
+  "BUG-0026": {
+    "no_injected_delay": {
+      "old_wrong_target": 3,
+      "new_wrong_target": 0,
+      "new_samples": [
+        {
+          "a": "a88db6ed-83b2-459c-9dfd-48b8ad8dbdc7",
+          "b": "6fd29df8-1fca-46b4-a191-be64989d14c2",
+          "target": "6fd29df8-1fca-46b4-a191-be64989d14c2",
+          "opened": "6fd29df8-1fca-46b4-a191-be64989d14c2",
+          "actual": "6fd29df8-1fca-46b4-a191-be64989d14c2"
+        },
+        {
+          "a": "3648c7cd-211a-4edb-bc40-8504e7398dc2",
+          "b": "5e7602e8-27be-4cb0-bf08-064d2f005911",
+          "target": "5e7602e8-27be-4cb0-bf08-064d2f005911",
+          "opened": "5e7602e8-27be-4cb0-bf08-064d2f005911",
+          "actual": "5e7602e8-27be-4cb0-bf08-064d2f005911"
+        },
+        {
+          "a": "d77c6449-2eef-4097-ba93-856ca7dec62f",
+          "b": "3cc228e4-f213-44e3-b137-a68060b9fd30",
+          "target": "3cc228e4-f213-44e3-b137-a68060b9fd30",
+          "opened": "3cc228e4-f213-44e3-b137-a68060b9fd30",
+          "actual": "3cc228e4-f213-44e3-b137-a68060b9fd30"
+        }
+      ]
+    },
+    "other_production_checks": [
+      "old selection refused before refresh",
+      "selection pending across pages",
+      "cross-list selection exported",
+      "deleted list and explicit unassigned entry",
+      "same-day query with delayed result"
+    ]
+  },
+  "exchange_probe_scope": "The independent before/after file and bilingual viewport samples use the indicated development driver. The production UI and Rust counts above cover the integrated commit.",
+  "BUG-0027": {
+    "6f938c9": {
+      "driver": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+      "former": "8bedf740-07c4-4904-9beb-31bb9fe17051",
+      "current": "bf6526a6-800a-4bdc-b4aa-52e1cd8b6c29",
+      "current_deleted": "de10142b-8a56-40d4-8c89-6f77c5c2915f",
+      "default": {
+        "count": 2,
+        "exported": [
+          "8bedf740-07c4-4904-9beb-31bb9fe17051",
+          "bf6526a6-800a-4bdc-b4aa-52e1cd8b6c29"
+        ],
+        "copied_from": [
+          "8bedf740-07c4-4904-9beb-31bb9fe17051",
+          "bf6526a6-800a-4bdc-b4aa-52e1cd8b6c29"
+        ],
+        "json_sha256": "55e0a17831b45d8c0283f3997ffff1610442cb5df83990891989aaf6736b002e"
+      },
+      "with_trash": {
+        "count": 3,
+        "exported": [
+          "8bedf740-07c4-4904-9beb-31bb9fe17051",
+          "bf6526a6-800a-4bdc-b4aa-52e1cd8b6c29",
+          "de10142b-8a56-40d4-8c89-6f77c5c2915f"
+        ],
+        "copied_from": [
+          "8bedf740-07c4-4904-9beb-31bb9fe17051",
+          "bf6526a6-800a-4bdc-b4aa-52e1cd8b6c29",
+          "de10142b-8a56-40d4-8c89-6f77c5c2915f"
+        ],
+        "json_sha256": "863207fff7453d329aba8774714c1ef2bdf2e4c17ca24c11dcca2b7eaac66f4c"
+      },
+      "deleted_group": 2,
+      "deleted_list": 1,
+      "stale_filter": 2,
+      "mismatched": 6
+    },
+    "fixed": {
+      "driver": "3fca5deb59d23e04f6d7b9bffc79e365fc838a4503d3ca26bb5fa638e9551b14",
+      "former": "3f56b782-b55a-457c-a978-98200abf79a3",
+      "current": "47d6e02e-ef42-4de3-912a-2317603e74bd",
+      "current_deleted": "164068de-fbe0-4162-9e26-aa76bc7be3ca",
+      "default": {
+        "count": 1,
+        "exported": [
+          "47d6e02e-ef42-4de3-912a-2317603e74bd"
+        ],
+        "copied_from": [
+          "47d6e02e-ef42-4de3-912a-2317603e74bd"
+        ],
+        "json_sha256": "019c8165b26b018fce184875a7dbfdb40083e7513db48600ad05b769ee16fcba"
+      },
+      "with_trash": {
+        "count": 2,
+        "exported": [
+          "164068de-fbe0-4162-9e26-aa76bc7be3ca",
+          "47d6e02e-ef42-4de3-912a-2317603e74bd"
+        ],
+        "copied_from": [
+          "164068de-fbe0-4162-9e26-aa76bc7be3ca",
+          "47d6e02e-ef42-4de3-912a-2317603e74bd"
+        ],
+        "json_sha256": "b88ef606145a15a77e88ac65b14975ff7ca5e373d1f817e7540344ea844c23e5"
+      },
+      "deleted_group": "group_not_found",
+      "deleted_list": "list_not_found",
+      "stale_filter": "list_not_found",
+      "mismatched": "invalid export scope"
+    }
+  },
+  "BUG-0028": {
+    "switch": {
+      "before-change-edit": {
+        "notes": "retain edits",
+        "reminder": {
+          "at": "2026-12-10T20:30:00.000Z",
+          "timezone": "America/New_York"
+        },
+        "due": {
+          "at": "2026-12-10T20:00:00Z",
+          "timezone": "UTC"
+        }
+      },
+      "only-notes": {
+        "notes": "retain edits",
+        "reminder": {
+          "at": "2026-12-10T20:00:00Z",
+          "timezone": "UTC"
+        },
+        "due": {
+          "at": "2026-12-10T20:00:00Z",
+          "timezone": "UTC"
+        }
+      },
+      "after-change-edit": {
+        "notes": "retain edits",
+        "reminder": {
+          "at": "2026-12-10T20:30:00.000Z",
+          "timezone": "America/New_York"
+        },
+        "due": {
+          "at": "2026-12-10T20:00:00Z",
+          "timezone": "UTC"
+        }
+      }
+    },
+    "fold": {
+      "probe": "fold",
+      "original": {
+        "at": "2026-11-01T06:30:00Z",
+        "timezone": "America/New_York"
+      },
+      "dueInputBefore": "2026-11-01T01:30",
+      "dueInputAfter": "2026-11-01T01:45",
+      "stored": {
+        "at": "2026-11-01T06:45:00.000Z",
+        "timezone": "America/New_York"
+      },
+      "changedMinutes": 15,
+      "unchangedReminder": {
+        "at": "2026-11-01T06:30:00Z",
+        "timezone": "America/New_York"
+      }
+    },
+    "gaps": [
+      {
+        "probe": "gap",
+        "zone": "America/New_York",
+        "invalid": "2026-03-08T02:30",
+        "unchanged": true,
+        "valid": "2026-03-08T03:30",
+        "value": {
+          "at": "2026-03-08T07:30:00.000Z",
+          "timezone": "America/New_York"
+        }
+      },
+      {
+        "probe": "gap",
+        "zone": "Australia/Lord_Howe",
+        "invalid": "2026-10-04T02:15",
+        "unchanged": true,
+        "valid": "2026-10-04T02:30",
+        "value": {
+          "at": "2026-10-03T15:30:00.000Z",
+          "timezone": "Australia/Lord_Howe"
+        }
+      }
+    ]
+  },
+  "zone_matrix": {
+    "method": "Chromium per-page emulation, chrono-tz 0.10.4 (2025b) and macOS 2026f as comparison",
+    "leap_local_by_zone": {
+      "UTC": "2016-12-31T23:59",
+      "Asia/Hong_Kong": "2017-01-01T07:59",
+      "Europe/London": "2016-12-31T23:59",
+      "Europe/Berlin": "2017-01-01T00:59",
+      "America/New_York": "2016-12-31T18:59",
+      "America/Los_Angeles": "2016-12-31T15:59",
+      "America/St_Johns": "2016-12-31T20:29",
+      "Pacific/Marquesas": "2016-12-31T14:29",
+      "Asia/Kathmandu": "2017-01-01T05:44",
+      "Asia/Kolkata": "2017-01-01T05:29",
+      "Australia/Eucla": "2017-01-01T08:44",
+      "Australia/Lord_Howe": "2017-01-01T10:59",
+      "Pacific/Chatham": "2017-01-01T13:44",
+      "Pacific/Kiritimati": "2017-01-01T13:59",
+      "Pacific/Pago_Pago": "2016-12-31T12:59",
+      "Pacific/Apia": "2017-01-01T13:59",
+      "America/Santiago": "2016-12-31T20:59",
+      "Africa/Casablanca": "2016-12-31T23:59"
+    },
+    "timestamp_samples": 108,
+    "unchanged_on_restart": 126,
+    "minute_differences": [
+      {
+        "at": "2026-11-01T05:30:31Z",
+        "system": "2026-11-01T05:30",
+        "chromium": "2026-11-01T06:30",
+        "zone": "Africa/Casablanca"
+      },
+      {
+        "at": "2026-11-01T06:30:45Z",
+        "system": "2026-11-01T06:30",
+        "chromium": "2026-11-01T07:30",
+        "zone": "Africa/Casablanca"
+      }
+    ]
+  },
+  "BUG-0029": {
+    "method": "WKWebView with the system zone name set for this page only. Production bundle, explicit Intl conversions and real Rust filters, confirmation read from the host.",
+    "queries": [
+      {
+        "q": {
+          "view": "all",
+          "sort": "created",
+          "today": "2026-12-11",
+          "timezone": "Africa/Casablanca"
+        },
+        "titles": [
+          "month-end",
+          "November-control",
+          "December-control"
+        ]
+      },
+      {
+        "q": {
+          "view": "all",
+          "sort": "created",
+          "today": "2026-12-11",
+          "timezone": "Africa/Casablanca",
+          "dimension": "due",
+          "from": "2026-11-01",
+          "to": "2026-11-30"
+        },
+        "titles": [
+          "November-control"
+        ]
+      },
+      {
+        "q": {
+          "view": "all",
+          "sort": "created",
+          "today": "2026-12-11",
+          "timezone": "Africa/Casablanca",
+          "dimension": "due",
+          "from": "2026-12-01",
+          "to": "2026-12-31"
+        },
+        "titles": [
+          "month-end",
+          "December-control"
+        ]
+      },
+      {
+        "q": {
+          "view": "all",
+          "sort": "created",
+          "today": "2026-12-11",
+          "timezone": "Africa/Casablanca",
+          "dimension": "due",
+          "from": "2026-12-01",
+          "to": "2026-12-31"
+        },
+        "titles": [
+          "month-end",
+          "December-control"
+        ]
+      }
+    ],
+    "errors": [],
+    "realZone": "Asia/Hong_Kong",
+    "requestedZone": "Africa/Casablanca",
+    "list": [
+      "month-end\n收集箱\n截止 2026年12月1日\n",
+      "November-control\n收集箱\n截止 2026年11月30日\n",
+      "December-control\n收集箱\n截止 2026年12月1日\n"
+    ],
+    "november": {
+      "day": "2026-11-30",
+      "selected": "true",
+      "aria": "2026年11月30日 · 1",
+      "rows": [
+        "November-control"
+      ],
+      "visibleCounts": [
+        [
+          "day-2026-11-30",
+          "1"
+        ]
+      ],
+      "header": "2026年11月30日"
+    },
+    "december": {
+      "day": "2026-12-01",
+      "selected": "true",
+      "aria": "2026年12月1日 · 2",
+      "rows": [
+        "month-end",
+        "December-control"
+      ],
+      "visibleCounts": [
+        [
+          "day-2026-12-01",
+          "2"
+        ]
+      ],
+      "header": "2026年12月1日"
+    },
+    "deadline": "2026-12-01T00:30",
+    "deadlineHint": "按 UTC+01:00 保存，系统换算为 2026-11-30 23:30",
+    "alarmHint": "按 UTC+01:00 保存，系统换算为 2026-11-30 23:45",
+    "alarm": "2026-12-01T00:45",
+    "stored": {
+      "due": {
+        "at": "2026-11-30T23:30:00Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2026-11-30T23:45:00.000Z",
+        "timezone": "Africa/Casablanca"
+      }
+    }
+  },
+  "BUG-0030": {
+    "probe": "apia-same-name",
+    "listings": [
+      "同名提醒\n收集箱\n计划 2011年12月30日\n截止 2011年12月30日",
+      "同名提醒\n收集箱\n计划 2011年12月31日\n截止 2011年12月31日"
+    ],
+    "labels": [
+      {
+        "date": "2011-12-30",
+        "cell": "30\n1",
+        "aria": "2011年12月30日 · 1",
+        "header": "截止日期\n2011年12月30日\n添加任务",
+        "dueControl": "2011-12-30"
+      },
+      {
+        "date": "2011-12-31",
+        "cell": "31\n1",
+        "aria": "2011年12月31日 · 1",
+        "header": "截止日期\n2011年12月31日\n添加任务",
+        "dueControl": "2011-12-31"
+      }
+    ],
+    "saved": [
+      {
+        "sameId": true,
+        "due": "2011-12-30",
+        "notes": "ID check 30"
+      },
+      {
+        "sameId": true,
+        "due": "2011-12-31",
+        "notes": "ID check 31"
+      }
+    ]
+  },
+  "BUG-0031": {
+    "native_outcomes": [
+      "removed",
+      "completed"
+    ],
+    "choices": [
+      "keep",
+      "remove"
+    ],
+    "verified_combinations": 4,
+    "replay_and_restart": true,
+    "non_candidate_missing_and_stale_rejected": true
+  },
+  "BUG-0032": {
+    "dimensions": [
+      "due",
+      "planned"
+    ],
+    "empty_selection": [
+      "before lower bound",
+      "after upper bound",
+      "undated plus bounded days",
+      "reopened legacy inverted bounds"
+    ],
+    "in_range_export_exact_id": true
+  },
+  "BUG-0033": {
+    "6f938c9": {
+      "driver": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+      "task": {
+        "deleted": true,
+        "completed": true,
+        "attachments": 1
+      },
+      "original_preview": {
+        "digest": "e8374919dc533f4af93e943a7372cefc367a2a56e23d7717049e044c6d741c3b",
+        "files": 1,
+        "groups": 0,
+        "lists": 1,
+        "tags": 1,
+        "tasks": 1,
+        "warnings": [
+          "snapshot_without_history_conflicts_or_views"
+        ]
+      },
+      "duplicate_tag_preview": {
+        "ok": {
+          "digest": "5cc4d2b59e8bde4841d7c5a664805db1fe8ed4b8f1bf00c6644200423428a7bd",
+          "files": 1,
+          "groups": 0,
+          "lists": 1,
+          "tags": 1,
+          "tasks": 1,
+          "warnings": [
+            "snapshot_without_history_conflicts_or_views"
+          ]
+        }
+      },
+      "validity_error": "duplicate_tag",
+      "revision_unchanged": true,
+      "after_repair": 1
+    },
+    "fixed": {
+      "driver": "3fca5deb59d23e04f6d7b9bffc79e365fc838a4503d3ca26bb5fa638e9551b14",
+      "task": {
+        "deleted": true,
+        "completed": true,
+        "attachments": 1
+      },
+      "original_preview": {
+        "attachments": 1,
+        "completed": 1,
+        "deleted": 1,
+        "digest": "bc074d7c6105497f46a640692fcd2f860dc2b15390399a87e8f7c8a2eed020e9",
+        "files": 1,
+        "groups": 0,
+        "lists": 1,
+        "series_rules": 0,
+        "tags": 1,
+        "tasks": 1,
+        "warnings": [
+          "snapshot_without_history_conflicts_or_views"
+        ]
+      },
+      "duplicate_tag_preview": {
+        "error": "duplicate_tag"
+      },
+      "validity_error": "duplicate_tag",
+      "revision_unchanged": true,
+      "after_repair": 1
+    }
+  },
+  "BUG-0034": [
+    {
+      "locale": "zh-CN",
+      "report": {
+        "attachments": 1,
+        "completed": 1,
+        "deleted": 1,
+        "digest": "6092358264a29040173b464ebbe7942bcfa75e7cd8fbe958b5bc301987ad7ae0",
+        "files": 1,
+        "groups": 0,
+        "lists": 1,
+        "series_rules": 0,
+        "tags": 0,
+        "tasks": 1,
+        "warnings": [
+          "snapshot_without_history_conflicts_or_views"
+        ]
+      },
+      "preview": "[file]\n\n1 项任务 · 0 个分组 · 1 个清单 · 0 个标签\n\n已完成 1 项 · 回收站 1 项 · 附件 1 个（1 个独立文件）\n\n导入当前值的副本，不包含冲突候选、历史记录和共享视图。\n\n导入为副本",
+      "widths": {
+        "viewport": 360,
+        "document": 360,
+        "main": 360,
+        "content": 360
+      }
+    },
+    {
+      "locale": "en",
+      "report": {
+        "attachments": 1,
+        "completed": 1,
+        "deleted": 1,
+        "digest": "59cfc4125c0381fe28612b4ef1fe6b87a44daecba1260e9698c1b67d54d11286",
+        "files": 1,
+        "groups": 0,
+        "lists": 1,
+        "series_rules": 0,
+        "tags": 0,
+        "tasks": 1,
+        "warnings": [
+          "snapshot_without_history_conflicts_or_views"
+        ]
+      },
+      "preview": "[file]\n\n1 task · 0 groups · 1 list · 0 tags\n\nCompleted 1 · In trash 1 · Attachments 1 (1 distinct file)\n\nCopies keep current values and omit conflict candidates, history and shared views.\n\nImport as copies",
+      "widths": {
+        "viewport": 360,
+        "document": 360,
+        "main": 360,
+        "content": 360
+      }
+    }
+  ],
+  "BUG-0035": {
+    "reproduced_in_intermediate_patch": true,
+    "attachment_then_steps_with_held_read": {
+      "attachments": [
+        "proof.txt"
+      ],
+      "steps_checked_after_restart": [
+        "打包",
+        "签收"
+      ]
+    }
+  },
+  "regression_controls": {
+    "native_window": {
+      "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+      "architecture": "arm64",
+      "cargo_lock_sha256": "0d3031241d737fcdc5dc28099a8b0cdb8b2d9f66a2786dacffe1c698eb1d114e",
+      "native_forms_sha256": "cc6a04d2cfafe1023210ebcb1115c4c3e79704f05c0b399f0397316eca7570eb",
+      "listcove_sha256": "13bf1ad298f2db4ebfcdf8dd92ad9e3686e941fe9bcff18d0099484456bf38ad",
+      "form_driver_sha256": "fde9c96e5e3dd0a6e6a00ddd119619db875f448f7c6bcac9d1df24d56099fef1",
+      "pid": 37163,
+      "window_server": "WindowServer pid 37163 window 1138 x 772",
+      "time_to_observed_window_seconds": 1.72,
+      "roundtrip": {
+        "mcp": {
+          "created_id": "af97afeb-9bd0-48c1-858b-a840443b3f1f",
+          "read_id": "cae4f38a-2d2a-4f76-92bd-8cf651ae4035",
+          "read_title": "ListCove from native window"
+        },
+        "passed": true,
+        "webview": {
+          "detail_notes": "MCP read native task cae4f38a-2d2a-4f76-92bd-8cf651ae4035",
+          "displayed_times": [
+            "2017-01-01T07:59",
+            "2017-01-01T07:59"
+          ],
+          "form_task_id": "cae4f38a-2d2a-4f76-92bd-8cf651ae4035",
+          "mcp_task_id": "af97afeb-9bd0-48c1-858b-a840443b3f1f",
+          "mcp_task_opened": "ListCove MCP to window",
+          "page_url": "tauri://localhost/",
+          "passed": true,
+          "viewport": [
+            1150,
+            748
+          ],
+          "window_title": "ListCove"
+        }
+      },
+      "reopened": {
+        "af97afeb-9bd0-48c1-858b-a840443b3f1f": "ListCove MCP to window",
+        "cae4f38a-2d2a-4f76-92bd-8cf651ae4035": "ListCove from native window"
+      },
+      "reopened_edit": {
+        "notes": "Only the notes changed",
+        "due": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        },
+        "reminder": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        }
+      },
+      "result": "passed"
+    },
+    "mcp_stdio": {
+      "driver": "fde9c96e5e3dd0a6e6a00ddd119619db875f448f7c6bcac9d1df24d56099fef1",
+      "rejected_last_item": {
+        "bytes": 13130387,
+        "code": "command_rejected",
+        "new_rows": 0,
+        "heads_changed": false
+      },
+      "accepted_bytes": 13130359,
+      "alternate_encoding_bytes": 7353651,
+      "same_session_after_parse_error": true,
+      "distinct_unicode_keys": 2,
+      "verified_task_bodies": 50,
+      "rows": 52,
+      "receipts": {
+        "create_tasks": 3,
+        "update_task": 1
+      },
+      "original_ids_replayed": true,
+      "subsequent_edit_preserved": true,
+      "unchanged_heads_on_replay": true
+    },
+    "replica_replay_and_backup": {
+      "attachments": 3,
+      "branches": 3,
+      "distinct_blobs": 2,
+      "duplicate_deliveries_per_order": 3,
+      "instance_edits": [
+        "title",
+        "notes",
+        "planned_date"
+      ],
+      "old_source_records": 126,
+      "orders": 6,
+      "reimport_extended_series_total_tasks": 7,
+      "reopen_heads_and_rows_equal": true,
+      "restored_exact": true,
+      "restored_reimport_source_records": 127,
+      "steps": 3
+    }
+  }
+}

@@ -1,0 +1,1041 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type SyntheticEvent,
+} from "react";
+import { ChevronDown, Plus, Star } from "lucide-react";
+import { choiceLabels, useCategoryLabels } from "./category-labels";
+import { zoneLabel } from "./zone-picker";
+import {
+  outsideControl,
+  Picker,
+  useModalDismiss,
+  useDraftInput,
+  useDraftCheckbox,
+  useDraftSelect,
+} from "./controls";
+import {
+  available,
+  errorMessage,
+  trimName,
+  useClock,
+  useLanguage,
+  useDate,
+  useText,
+  type Category,
+  type Due,
+  type EditorTimes,
+  type Task,
+} from "./model";
+import { enterTime, timeField, useEditorTime } from "./editor-clock";
+import { TaskExtras, useExtraDrafts, type PendingExtra } from "./extras";
+import {
+  saveTask,
+  type SaveInput,
+  type SaveBody,
+  type Detail,
+  type Fields,
+} from "./task-command";
+import {
+  changedInputs,
+  confirm,
+  effectiveTags,
+  finishSave,
+  initialReview,
+  observe,
+  ordinaryVersion,
+  propose,
+  retryOverlaps,
+  type EditorSnapshot,
+  type Intent,
+  type Refresh,
+} from "./detail-session";
+
+type Attempt = { input: SaveInput; times: EditorTimes; intent: Intent };
+
+function partialDates(form: HTMLFormElement | null) {
+  // A clock change disables time inputs. They stop matching :invalid,
+  // but their native editors still hold unfinished date segments.
+  return Array.from(
+    form?.querySelectorAll<HTMLInputElement>("input[data-time-field]") ?? [],
+  ).filter((input) => input.validity.badInput);
+}
+
+type Props = {
+  snapshot: EditorSnapshot;
+  task?: Detail;
+  readFailed?: boolean;
+  quick?: boolean;
+  detached?: boolean;
+  onDraft?: (active: boolean) => void;
+  defaultList?: string;
+  planned?: string;
+  due?: string;
+  close: (recheck?: boolean) => void;
+  saved: (version: string) => void;
+  refresh: Refresh;
+};
+export function Editor({
+  snapshot,
+  task,
+  readFailed = false,
+  quick,
+  detached = false,
+  onDraft,
+  defaultList,
+  planned,
+  due,
+  close: dismiss,
+  saved,
+  refresh,
+}: Props) {
+  const t = useText(),
+    lang = useLanguage(),
+    formatDate = useDate();
+  const [original, setOriginal] = useState(task);
+  const drafts = useExtraDrafts();
+  const [savedInPlace, setSavedInPlace] = useState(false),
+    [confirmClose, setConfirmClose] = useState(false);
+  const unsaved = drafts.draft
+    ? trimName(drafts.step)
+      ? t("重复规则和步骤尚未保存", "The recurrence rule and step are unsaved")
+      : t("重复规则尚未保存", "The recurrence rule is unsaved")
+    : trimName(drafts.step)
+      ? t("步骤尚未保存", "The step is unsaved")
+      : "";
+  const [title, setTitle] = useState(original?.title ?? ""),
+    [notes, setNotes] = useState(original?.notes ?? "");
+  const pageList = defaultList ?? "inbox";
+  const [chosenList, setChosenList] = useState(original?.list_id),
+    [draftOrigin, setDraftOrigin] = useState(pageList),
+    [chosenTags, setTags] = useState(original?.tag_ids ?? []);
+  const [newLists, setNewLists] = useState<Category[]>([]),
+    [newTags, setNewTags] = useState<Category[]>([]);
+  // Candidate names live with this editor, even when quick add unmounts
+  // its pickers. Only confirmed choices can pin the list or enter a save.
+  const listName = useState(""),
+    tagName = useState("");
+  const pendingNames = !!(listName[0] || tagName[0]);
+  // A task opened from an old row can already know about a rename or
+  // deletion that hasn't reached the sidebar. Show the same evidence we use.
+  const labels = useCategoryLabels();
+  const { lists, listChoices, listLabels } = useMemo(() => {
+    const options = available(snapshot.lists);
+    const current = task?.active_list;
+    let changed = false;
+    if (current !== undefined) {
+      const index = options.findIndex((l) => l.id === task?.list_id);
+      if (current === null) {
+        if (index >= 0) {
+          options.splice(index, 1);
+          changed = true;
+        }
+      } else if (options[index]?.version !== current.version) {
+        const item = { ...current, deleted: false };
+        if (index < 0) options.push(item);
+        else options[index] = item;
+        changed = true;
+      }
+    }
+    const choices = newLists.length ? [...options, ...newLists] : options;
+    return {
+      lists: options,
+      listChoices: choices,
+      // The detail read can prove a new name before it proves the group.
+      // Use the ID for ambiguity until the matching directory arrives.
+      listLabels:
+        changed || newLists.length
+          ? choiceLabels(choices, lang, changed ? undefined : labels.groups)
+          : labels.lists,
+    };
+  }, [
+    snapshot.lists,
+    task?.list_id,
+    task?.active_list,
+    labels,
+    lang,
+    newLists,
+  ]);
+  const { catalog } = snapshot;
+  const tagChoices = useMemo(
+    () =>
+      newTags.length ? [...catalog.available, ...newTags] : catalog.available,
+    [catalog, newTags],
+  );
+  const tagLabels = useMemo(
+    () => (newTags.length ? choiceLabels(tagChoices, lang) : labels.tags),
+    [newTags, tagChoices, lang, labels.tags],
+  );
+  const savedTags = useMemo(
+    () => effectiveTags(original?.tag_ids ?? [], catalog.deleted),
+    [original?.tag_ids, catalog],
+  );
+  const tags = useMemo(
+    () => effectiveTags(chosenTags, catalog.deleted),
+    [chosenTags, catalog],
+  );
+  const deletedCount = chosenTags.length - tags.length;
+  const [important, setImportant] = useState(
+    original?.priority === "important",
+  );
+  const [plan, setPlan] = useState(original?.planned_date ?? planned ?? "");
+  const originalDue = original?.due ?? null,
+    timedDue = originalDue && "at" in originalDue ? originalDue : null;
+  const [dueMode, setDueMode] = useState(timedDue ? "time" : "date");
+  const [dueDate, setDueDate] = useState(
+    originalDue && "date" in originalDue ? originalDue.date : (due ?? ""),
+  );
+  const initialTimes = original?.editor_times;
+  const [dueField, setDueField] = useState(() => timeField(original, "due")),
+    [alarmField, setAlarmField] = useState(() =>
+      timeField(original, "reminder"),
+    );
+  const dueTime = dueField.local,
+    reminder = alarmField.local;
+  const { zone, system, switching } = useClock();
+  // Empty fields follow the other displayed time, or the selected zone.
+  const dueZone = dueField.zone ?? alarmField.zone ?? zone;
+  const alarmZone = alarmField.zone ?? dueField.zone ?? zone;
+  const deadline = useEditorTime(dueField, dueZone, dueMode === "time");
+  const alarm = useEditorTime(alarmField, alarmZone);
+  const resolving = switching || deadline.pending || alarm.pending;
+  const timeError = (time: ReturnType<typeof useEditorTime>, id: string) =>
+    time.error && (
+      <div id={id} className="error line" role="alert">
+        <span>{time.error}</span>
+        {time.retry && (
+          <button
+            type="button"
+            onClick={time.retry}
+            disabled={detached || switching}
+          >
+            {t("重试", "Retry")}
+          </button>
+        )}
+      </div>
+    );
+  const dueId = quick ? "quick-due" : "detail-due";
+  const alarmId = quick ? "quick-reminder" : "detail-reminder";
+  function editClock(field: "due" | "reminder", value: string) {
+    if (field === "due") {
+      editField(setDueField, enterTime(dueField, value, dueZone));
+      if (!value) setDueDate("");
+    } else editField(setAlarmField, enterTime(alarmField, value, alarmZone));
+  }
+  function clockEvents(field: "due" | "reminder") {
+    const dateOnly = field === "due" && dueMode === "date";
+    const [clock, setClock, timezone] =
+      field === "due"
+        ? [dueField, setDueField, dueZone]
+        : [alarmField, setAlarmField, alarmZone];
+    function read({ currentTarget: input }: SyntheticEvent<HTMLInputElement>) {
+      // A partial segment and a deliberate clear both serialize to "".
+      // Keep the draft zone and any time hidden behind a date until clear.
+      if (input.validity.badInput) {
+        if (dateOnly) {
+          if (dueDate) editField(setDueDate, "");
+        } else if (clock.local || !clock.zone) {
+          editField(setClock, { ...clock, local: "", zone: timezone });
+        }
+        return;
+      }
+      const value = input.value;
+      const releaseZone = !value && !!clock.zone;
+      if (value === (dateOnly ? dueDate : clock.local) && !releaseZone) return;
+      if (dateOnly && value) editField(setDueDate, value);
+      else editClock(field, value);
+    }
+    // Editing the first or last segment need not fire a change event.
+    return { onChange: read, onKeyUp: read, onBlur: read };
+  }
+  const [expanded, setExpanded] = useState(!quick),
+    [busy, setBusy] = useState(false),
+    [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
+    [error, setError] = useState("");
+  const inputLocked = busy || pendingExtra === "close";
+  // A dismissal can race a write that changes list membership. Until the
+  // receipt arrives, only a fresh read can vouch for the old entry.
+  function close() {
+    dismiss(busy || pendingExtra === "close" || !!retry || savedInPlace);
+  }
+  function requestClose() {
+    if (!unsaved) return close();
+    if (!busy && !pendingExtra) setConfirmClose(true);
+  }
+  useModalDismiss(requestClose);
+  const lock = useRef(false),
+    composing = useRef<EventTarget | null>(null),
+    form = useRef<HTMLFormElement>(null);
+  // Removing a composing field (e.g. a picker) can skip compositionend
+  // and even blur. A detached input must never block the next field.
+  const isComposing = () =>
+    composing.current !== null && composing.current === document.activeElement;
+  const [retry, setRetry] = useState<Attempt>();
+  const [retryConflict, setRetryConflict] = useState(false);
+  const [review, setReview] = useState(initialReview);
+  const expectedVersion = useMemo(
+    () =>
+      original && task
+        ? ordinaryVersion(original, task, catalog.deleted)
+        : original?.version,
+    [original, task, catalog],
+  );
+  const [incomplete, setIncomplete] = useState(false);
+  // A blank quick form follows navigation. Once it has task data, keep the
+  // list where editing began unless the user explicitly chooses another.
+  const hasDraftFields = Boolean(
+    incomplete ||
+    trimName(title) ||
+    notes ||
+    tags.length ||
+    important ||
+    plan ||
+    dueDate ||
+    dueTime ||
+    reminder,
+  );
+  const readIncomplete = useCallback(() => {
+    if (detached) return;
+    const partial = partialDates(form.current).length > 0;
+    if (quick && partial && !hasDraftFields && !chosenList)
+      setDraftOrigin(pageList);
+    setIncomplete(partial);
+  }, [quick, detached, hasDraftFields, chosenList, pageList]);
+  function readDateInput(e: SyntheticEvent) {
+    if (e.target instanceof HTMLInputElement && e.target.dataset.timeField)
+      readIncomplete();
+  }
+  const collapse = useCallback(() => {
+    // Native date editors keep unfinished segments only in the live element.
+    readIncomplete();
+    setExpanded(false);
+  }, [readIncomplete]);
+  useEffect(() => {
+    if (!quick) return;
+    const out = (e: PointerEvent) => {
+      if (outsideControl(form.current, e)) collapse();
+    };
+    document.addEventListener("pointerdown", out);
+    return () => document.removeEventListener("pointerdown", out);
+  }, [quick, collapse]);
+  const dirty =
+    hasDraftFields ||
+    !!chosenList ||
+    !!newTags.length ||
+    pendingNames ||
+    !!retry;
+  useLayoutEffect(() => {
+    onDraft?.(dirty);
+  }, [dirty, onDraft]);
+  const effectiveList =
+    chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
+  // Keep the review within this keyed editor. Reconcile before children
+  // render so a refreshed row never exposes a stale enabled control.
+  const seen = task
+    ? observe(review, task, effectiveList !== task.list_id || !!unsaved)
+    : review;
+  if (seen !== review) setReview(seen);
+  const hasUnsavedChanges =
+    !!original &&
+    (incomplete ||
+      pendingNames ||
+      title !== original.title ||
+      notes !== original.notes ||
+      effectiveList !== original.list_id ||
+      important !== (original.priority === "important") ||
+      plan !== (original.planned_date ?? "") ||
+      dueMode !== (timedDue ? "time" : "date") ||
+      (dueMode === "time"
+        ? dueTime !== (initialTimes?.due?.local ?? "") ||
+          (!!dueTime && dueZone !== initialTimes?.due?.zone)
+        : dueDate !==
+          (originalDue && "date" in originalDue ? originalDue.date : "")) ||
+      reminder !== (initialTimes?.reminder?.local ?? "") ||
+      (!!reminder && alarmZone !== initialTimes?.reminder?.zone) ||
+      tags.length !== savedTags.length ||
+      tags.some((id, i) => id !== savedTags[i]));
+  function editField<T>(setValue: (value: T) => void, value: T) {
+    if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
+    setValue(value);
+  }
+  // An unchanged intent must replay the original request, even if a later
+  // observation changed the version we'd use for a new submission.
+  const intent = (): Intent => ({
+    title,
+    notes,
+    priority: important,
+    list_id: effectiveList,
+    // An external deletion is not a user edit to the original request.
+    tag_ids: chosenTags,
+    planned_date: plan,
+    due: [dueMode, dueDate, dueTime, dueTime && dueZone],
+    reminder: [reminder, reminder && alarmZone],
+  });
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (
+      detached ||
+      isComposing() ||
+      lock.current ||
+      resolving ||
+      pendingExtra ||
+      retryConflict
+    )
+      return;
+    if (retry) {
+      if (!changedInputs(retry.intent, intent()).size) void send(retry);
+      else
+        setError(
+          t(
+            "输入已改变。请先重试上次保存，再单独保存新修改。",
+            "Your draft changed. Retry the previous save before saving new changes.",
+          ),
+        );
+      return;
+    }
+    if (deadline.error || alarm.error) {
+      setExpanded(true);
+      return;
+    }
+    if (dueMode === "time" && !dueTime && dueDate) {
+      setExpanded(true);
+      setError(
+        t(
+          "请填写具体截止时刻，或切回日期。",
+          "Enter a due time or switch back to Date.",
+        ),
+      );
+      return;
+    }
+    // An imported title may have boundaries the WebView would trim.
+    // Editing another field must not generate an implicit title change.
+    const submittedTitle = title === original?.title ? title : trimName(title);
+    if (!submittedTitle) {
+      setError(t("请填写任务标题", "Enter a task title"));
+      setExpanded(true);
+      return;
+    }
+    const newList = newLists.find((x) => x.id === effectiveList);
+    const selected = new Set(tags);
+    const existing = new Set(savedTags);
+    const freshTags = newTags.filter((x) => selected.has(x.id));
+    const fresh = new Set(freshTags.map((x) => x.id));
+    const nextDue: Due | null =
+      dueMode === "time"
+        ? (deadline.intent ?? null)
+        : dueDate
+          ? { date: dueDate }
+          : null;
+    const changes: Fields = {
+      title: submittedTitle,
+      notes,
+      priority: important ? "important" : "normal",
+      planned_date: plan || null,
+      due: nextDue,
+      reminder: alarm.intent ?? null,
+      list_id: newList ? undefined : effectiveList,
+    };
+    const fields: Fields = Object.fromEntries(
+      Object.entries(changes).filter(
+        ([key, value]) =>
+          value !== undefined &&
+          (!original ||
+            JSON.stringify(value) !==
+              JSON.stringify(original[key as keyof Task])),
+      ),
+    );
+    fields.add_tags = tags.filter((id) => !fresh.has(id) && !existing.has(id));
+    fields.remove_tags = savedTags.filter((id) => !selected.has(id));
+    const body: SaveBody = {
+      ...(original
+        ? {
+            id: original.id,
+            expected_version: expectedVersion ?? original.version,
+            task: fields,
+          }
+        : { task: { ...fields, title: submittedTitle } }),
+      ...(newList ? { new_list: { name: newList.name } } : {}),
+      new_tags: freshTags.map((x) => ({ name: x.name })),
+    };
+    const input = {
+      ...body,
+      idempotency_key: crypto.randomUUID(),
+      expected_workspace_id: snapshot.workspace_id,
+    };
+    if (task) setReview(propose(seen, task, input, lists));
+    void send({
+      input,
+      intent: intent(),
+      times: {
+        timezone: zone,
+        due: nextDue && "at" in nextDue ? deadline.clock : undefined,
+        reminder: alarm.intent ? alarm.clock : undefined,
+      },
+    });
+  }
+  function replay() {
+    if (!retry) return;
+    const keep = changedInputs(retry.intent, intent());
+    // A partially entered native date and a genuinely empty input both
+    // serialize to "". Keep the control mounted while replaying the receipt.
+    for (const field of partialDates(form.current))
+      keep.add(field.dataset.timeField as keyof Intent);
+    void send(retry, keep);
+  }
+  async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
+    if (detached || lock.current || pendingExtra) return;
+    lock.current = true;
+    setBusy(true);
+    setSavedInPlace(false);
+    setError("");
+    setConfirmClose(false);
+    try {
+      const receipt = await saveTask(attempt.input);
+      setRetry(undefined);
+      if (!original || (!unsaved && !keep.size)) {
+        saved(receipt.task.version);
+        return;
+      }
+      const observation = refresh({ ...receipt, times: attempt.times });
+      if (!observation) return; // This editor was replaced or closed.
+      const { task: next, deletedTags } = observation;
+      setReview((previous) => finishSave(previous, receipt, next));
+      const newer = next.version !== receipt.task.version;
+      // The post-retry form starts with the latest observation. Only carry
+      // inputs actually changed after the first attempt, never the stale
+      // values the user had already submitted.
+      setOriginal(next);
+      if (!keep.has("title")) setTitle(next.title);
+      if (!keep.has("notes")) setNotes(next.notes);
+      if (!keep.has("priority")) setImportant(next.priority === "important");
+      if (!keep.has("planned_date")) setPlan(next.planned_date ?? "");
+      if (!keep.has("list_id")) {
+        setChosenList(next.list_id);
+        setNewLists([]);
+      }
+      if (!keep.has("tag_ids")) {
+        setTags(next.tag_ids);
+        setNewTags([]);
+      }
+      if (!keep.has("due")) {
+        setDueMode(next.editor_times.due ? "time" : "date");
+        setDueDate(next.due && "date" in next.due ? next.due.date : "");
+        setDueField(timeField(next, "due"));
+      }
+      if (!keep.has("reminder")) setAlarmField(timeField(next, "reminder"));
+      if (keep.size) {
+        if (retryOverlaps(keep, receipt.task, next, deletedTags)) {
+          setRetryConflict(true);
+          setError(
+            t(
+              "上次保存已确认，但任务目标或同一字段也有更新。请复制要保留的输入，再重新打开任务核对。",
+              "Previous save confirmed. The target or an edited field also changed. Copy any edits you need, then reopen the task to review it.",
+            ),
+          );
+        } else {
+          setError(
+            t(
+              "上次保存已确认。当前输入尚未保存。",
+              "The previous save succeeded. Your new edits are still unsaved.",
+            ),
+          );
+        }
+        return;
+      }
+      if (newer)
+        setError(
+          t(
+            "保存已确认。任务随后又有修改，已显示最新内容。",
+            "Save confirmed. Showing newer changes to this task.",
+          ),
+        );
+      else setSavedInPlace(true);
+    } catch (err) {
+      setExpanded(true);
+      const message = errorMessage(err);
+      refresh();
+      if (message.startsWith("workspace_changed")) {
+        setRetry(undefined);
+        setError(
+          t(
+            "工作区已变更，未提交旧草稿。请刷新工作区。",
+            "Workspace changed. The previous draft was not saved. Refresh the workspace.",
+          ),
+        );
+      } else if (
+        /^(stale_version|not_found|invalid_field|invalid_date|invalid_local_time|deleted_task|duplicate_tag|idempotency_key_reused)\b/.test(
+          message,
+        )
+      ) {
+        setRetry(undefined);
+        setReview((r) => ({ ...r, proposal: undefined }));
+        setError(
+          message.includes("stale_version")
+            ? t(
+                "任务已更新，本次保存未执行。请核对最新内容。",
+                "The task changed. Review its latest contents before saving.",
+              )
+            : message.includes("invalid_local_time")
+              ? t(
+                  "此本地时间不存在，请另选时刻",
+                  "This local time does not exist. Choose a different time.",
+                )
+              : message,
+        );
+      } else {
+        setRetry(attempt);
+        setError(
+          t(
+            "保存结果未确认。重试将使用上次的输入，不会重复写入。",
+            "Save result unknown. Retrying uses the previous request without duplicating it.",
+          ),
+        );
+      }
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  const addCategory = (kind: "list" | "tag", name: string) => {
+    const item = { id: "draft-" + crypto.randomUUID(), name, deleted: false };
+    if (kind === "list") {
+      setNewLists([...newLists, item]);
+      setChosenList(item.id);
+    } else {
+      setNewTags([...newTags, item]);
+      editField(setTags, [...tags, item.id]);
+    }
+  };
+  const titleInput = useDraftInput(title);
+  const notesInput = useDraftInput<HTMLTextAreaElement>(notes);
+  const planInput = useDraftInput(plan);
+  const dueTypeInput = useDraftSelect(dueMode);
+  const dueInput = useDraftInput(dueMode === "date" ? dueDate : dueTime);
+  const reminderInput = useDraftInput(reminder);
+  const priorityInput = useDraftCheckbox(important);
+  const taskForm = (
+    <form
+      ref={form}
+      onSubmit={submit}
+      // A workspace can change before the first date segment loses focus.
+      onInput={readDateInput}
+      onKeyUp={readDateInput}
+      onBlurCapture={(e) => {
+        if (composing.current === e.target) composing.current = null;
+        readDateInput(e);
+      }}
+      className={quick ? "composer" : "page-stack"}
+      onCompositionStart={(e) => {
+        composing.current = e.target;
+      }}
+      onCompositionEnd={(e) => {
+        if (composing.current === e.target) composing.current = null;
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.nativeEvent.isComposing ||
+          isComposing() ||
+          e.nativeEvent.keyCode === 229
+        ) {
+          if (e.key === "Enter") e.stopPropagation();
+          return;
+        }
+        if (
+          e.key === "Enter" &&
+          !e.defaultPrevented &&
+          (e.metaKey || e.ctrlKey)
+        ) {
+          e.preventDefault();
+          form.current?.requestSubmit();
+        } else if (
+          e.key === "Enter" &&
+          e.target instanceof HTMLInputElement &&
+          (e.target.type === "checkbox" || e.target.type === "radio")
+        ) {
+          // A native form may activate its submit button from these controls.
+          e.preventDefault();
+        }
+        if (e.key === "Escape" && quick) {
+          collapse();
+          e.preventDefault();
+        }
+      }}
+    >
+      {detached && (
+        <div className="section-body">
+          <p role="status">
+            {t(
+              "这是上一工作区的草稿，仅供核对和复制。关闭窗口后不保留。",
+              "This draft belongs to the previous workspace. Copy what you need before closing the window.",
+            )}
+          </p>
+          {listName[0] && (
+            <p>
+              {t("未确认的清单名", "Unconfirmed list name")} · {listName[0]}
+            </p>
+          )}
+          {tagName[0] && (
+            <p>
+              {t("未确认的标签名", "Unconfirmed tag name")} · {tagName[0]}
+            </p>
+          )}
+          <button type="button" onClick={close}>
+            {quick
+              ? t("放弃旧草稿并新建", "Discard old draft and start a new task")
+              : t("放弃旧草稿并关闭", "Discard old draft and close")}
+          </button>
+        </div>
+      )}
+      <div className={quick ? "composer-title" : "title-field"}>
+        {quick ? (
+          <Plus size={20} />
+        ) : (
+          <label htmlFor="detail-title">{t("标题", "Title")}</label>
+        )}
+        <input
+          aria-label={
+            quick ? t("添加待办", "Add a task") : t("任务标题", "Task title")
+          }
+          id={quick ? "quick-title" : "detail-title"}
+          readOnly={detached}
+          disabled={!detached && (inputLocked || (!!retry && !original))}
+          {...titleInput}
+          onChange={(e) => editField(setTitle, e.target.value)}
+          placeholder={t("添加待办…", "Add a task…")}
+          onFocus={() => setExpanded(true)}
+          data-initial-focus={!quick || undefined}
+          autoFocus={!quick}
+          required
+          maxLength={4096}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (
+                !isComposing() &&
+                !e.nativeEvent.isComposing &&
+                e.nativeEvent.keyCode !== 229
+              )
+                form.current?.requestSubmit();
+            }
+          }}
+        />
+        {quick && !detached && (
+          <button
+            type="button"
+            className="icon"
+            aria-expanded={expanded}
+            disabled={busy}
+            aria-label={t("展开或收起草稿", "Expand or collapse draft")}
+            onClick={() => (expanded ? collapse() : setExpanded(true))}
+          >
+            <ChevronDown size={16} />
+          </button>
+        )}
+      </div>
+      {(expanded || incomplete || detached) && (
+        <fieldset
+          style={expanded || detached ? undefined : { display: "none" }}
+          onInvalid={() => setExpanded(true)}
+          className="form-body"
+          disabled={!detached && (inputLocked || (!!retry && !original))}
+        >
+          <label>
+            {t("备注", "Notes")}
+            <textarea
+              readOnly={detached}
+              rows={quick ? 2 : 3}
+              {...notesInput}
+              onChange={(e) => editField(setNotes, e.target.value)}
+              placeholder={t("添加备注…", "Add notes…")}
+            />
+          </label>
+          <fieldset
+            className="bare columns"
+            disabled={
+              detached ||
+              (!!retry &&
+                (!!retry.input.new_list || retry.input.new_tags.length > 0))
+            }
+          >
+            <div className="field">
+              <span>{t("所属清单", "List")}</span>
+              <Picker
+                label={t("所属清单", "List")}
+                empty={
+                  task &&
+                  task.list_id === effectiveList &&
+                  task.active_list === undefined
+                    ? t("正在更新清单信息…", "Updating list details…")
+                    : t("请重新选择清单", "Choose a new list")
+                }
+                items={listChoices}
+                labels={listLabels}
+                selected={[effectiveList]}
+                change={(ids) => setChosenList(ids[0])}
+                createLabel={t("新建清单", "New list")}
+                createDraft={listName}
+                create={(v) => addCategory("list", v)}
+              />
+            </div>
+            <div className="field">
+              <span>{t("标签", "Tags")}</span>
+              <Picker
+                label={t("标签", "Tags")}
+                empty={t("选择标签", "Select tags")}
+                items={tagChoices}
+                labels={tagLabels}
+                selected={tags}
+                change={(ids) => editField(setTags, ids)}
+                multiple
+                createLabel={t("新增标签", "New tag")}
+                createDraft={tagName}
+                create={(v) => addCategory("tag", v)}
+              />
+              {deletedCount > 0 && (
+                <span className="meta" role="status">
+                  {t(
+                    `${deletedCount} 个所选标签已删除，保存时会跳过。`,
+                    deletedCount === 1
+                      ? "One selected tag was deleted and will be skipped."
+                      : `${deletedCount} selected tags were deleted and will be skipped.`,
+                  )}
+                </span>
+              )}
+            </div>
+          </fieldset>
+          {dueZone !== alarmZone ? (
+            <p className="meta" role="status">
+              {t(
+                `截止仍按${zoneLabel(dueZone, lang)}时间保存，提醒仍按${zoneLabel(alarmZone, lang)}时间保存。`,
+                `Due uses ${zoneLabel(dueZone, lang)} time. Reminders use ${zoneLabel(alarmZone, lang)} time.`,
+              )}
+            </p>
+          ) : (
+            zone !== dueZone && (
+              <p className="meta" role="status">
+                {t(
+                  `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(dueZone, lang)}时间保存。`,
+                  `The time zone changed. This draft still uses ${zoneLabel(dueZone, lang)} time for due times and reminders.`,
+                )}
+              </p>
+            )
+          )}
+          <div className="columns date-fields">
+            <label>
+              <span>{t("计划日期", "Planned date")}</span>
+              <input
+                type="date"
+                disabled={detached}
+                data-time-field="planned_date"
+                {...planInput}
+                onChange={(e) => editField(setPlan, e.target.value)}
+              />
+            </label>
+            <div className="field">
+              <div className="due-heading">
+                <label htmlFor={dueId}>{t("截止要求", "Due")}</label>
+                <select
+                  aria-label={t("截止类型", "Due type")}
+                  disabled={detached || switching}
+                  {...dueTypeInput}
+                  onChange={(e) => {
+                    // Changing the native input type discards unfinished
+                    // date segments and makes a partial date look cleared.
+                    if (dueInput.ref.current?.reportValidity() === false) {
+                      e.currentTarget.value = dueMode;
+                      return;
+                    }
+                    const mode = e.target.value;
+                    if (mode === "date" && dueTime)
+                      setDueDate(dueTime.slice(0, 10));
+                    if (mode === "time" && dueTime) {
+                      editClock(
+                        "due",
+                        dueDate ? dueDate + dueTime.slice(10) : "",
+                      );
+                    }
+                    setDueMode(mode);
+                  }}
+                >
+                  <option value="date">{t("日期", "Date")}</option>
+                  <option value="time">{t("具体时刻", "Date and time")}</option>
+                </select>
+              </div>
+              <input
+                data-time-field="due"
+                id={dueId}
+                aria-describedby={deadline.error ? dueId + "-error" : undefined}
+                disabled={detached || (switching && dueMode === "time")}
+                type={dueMode === "date" ? "date" : "datetime-local"}
+                {...dueInput}
+                {...clockEvents("due")}
+              />
+              {dueMode === "time" && !dueTime && dueDate && (
+                <span className="meta" role="status">
+                  {t(
+                    `原截止日期为 ${formatDate(dueDate)}。请选择日期和时间。`,
+                    `Previously due ${formatDate(dueDate)}. Choose a date and time.`,
+                  )}
+                </span>
+              )}
+              {deadline.hint && (
+                <span className="meta" role="status">
+                  {deadline.hint}
+                </span>
+              )}
+              {timeError(deadline, dueId + "-error")}
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor={alarmId}>{t("提醒时间", "Remind me")}</label>
+            <input
+              data-time-field="reminder"
+              id={alarmId}
+              disabled={detached || switching}
+              type="datetime-local"
+              aria-describedby={
+                alarm.error
+                  ? alarmId + "-error"
+                  : alarm.hint
+                    ? alarmId + "-hint"
+                    : undefined
+              }
+              {...reminderInput}
+              {...clockEvents("reminder")}
+            />
+            {alarm.hint && (
+              <span className="meta" role="status" id={alarmId + "-hint"}>
+                {alarm.hint}
+              </span>
+            )}
+            {timeError(alarm, alarmId + "-error")}
+          </div>
+          <div className="line editor-meta">
+            <label className="check">
+              <input
+                type="checkbox"
+                disabled={detached}
+                {...priorityInput}
+                onChange={(e) => editField(setImportant, e.target.checked)}
+              />
+              <Star size={15} />
+              {t("标记重要", "Mark important")}
+            </label>
+            {original && (
+              <p className="meta">
+                {t("创建时间", "Created")} · {formatDate(original.created_at)}
+              </p>
+            )}
+          </div>
+          {error && (
+            <div role="alert" className="error">
+              {error}
+            </div>
+          )}
+          {unsaved && (
+            <p className="meta" role="status">
+              {savedInPlace &&
+                !hasUnsavedChanges &&
+                t("任务已保存。", "Task saved. ")}
+              {unsaved}
+              {busy || pendingExtra
+                ? t("，正在处理，请稍候。", ". Waiting for changes to save.")
+                : t("，请在下方单独保存。", ". Save separately below.")}
+            </p>
+          )}
+          {!detached && (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={!!unsaved && !!pendingExtra}
+              >
+                {t("取消", "Cancel")}
+              </button>
+              <button
+                className="primary"
+                type="submit"
+                disabled={
+                  retryConflict ||
+                  resolving ||
+                  !!deadline.retry ||
+                  !!alarm.retry ||
+                  !!pendingExtra
+                }
+              >
+                {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
+              </button>
+            </div>
+          )}
+          {confirmClose && unsaved && (
+            <div className="actions">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmClose(false)}
+              >
+                {t("继续编辑", "Keep editing")}
+              </button>
+              <button type="button" className="danger" onClick={close}>
+                {t("放弃草稿并关闭", "Discard drafts and close")}
+              </button>
+            </div>
+          )}
+        </fieldset>
+      )}
+      {retry && !detached && (
+        <div className="actions">
+          {!original && (
+            <button type="button" disabled={busy} onClick={close}>
+              {t("放弃本地草稿", "Discard local draft")}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || !!pendingExtra}
+            onClick={replay}
+          >
+            {t("重试上次保存", "Retry previous save")}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+  if (quick) return taskForm;
+  // The independent controls in TaskExtras must not affect form validity.
+  return (
+    // Closing the discard prompt during capture can render the old field
+    // value before React delivers the change to the controlled input.
+    <div
+      className="editor"
+      onInput={confirmClose ? () => setConfirmClose(false) : undefined}
+    >
+      {taskForm}
+      {original && (
+        <TaskExtras
+          review={seen}
+          onConfirm={() => setReview(confirm(seen, task ?? original))}
+          readFailed={readFailed}
+          lists={listChoices}
+          snapshot={snapshot}
+          drafts={drafts}
+          hasDraft={hasUnsavedChanges}
+          busy={busy || !!pendingExtra}
+          setPending={(action) => {
+            if (action) setConfirmClose(false);
+            setPendingExtra(action);
+          }}
+          task={task ?? original}
+          editorVersion={expectedVersion ?? original.version}
+          refresh={refresh}
+          saved={saved}
+        />
+      )}
+    </div>
+  );
+}

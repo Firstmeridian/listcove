@@ -1,0 +1,506 @@
+{
+  "date": "2026-12-13",
+  "baseline": "589d5f701e8717bf549f0902599cfbe8ff59a73b",
+  "product_revision": "8615cff5a04beb50a2153deef0e88efe63c5dcbe",
+  "environment": {
+    "os": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "rust": "1.100.1",
+    "chromium": "Playwright chromium-headless-shell 1223",
+    "system_zone": "Asia/Hong_Kong"
+  },
+  "builds": {
+    "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+    "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+    "dist/assets/index-CJv2CePJ.js": "10bab68f0b49ddb76d2556c28e3087eb16819e6023ee2b2ee7e467c409dc47e2",
+    "dist/assets/index-CUZLHWm2.css": "fe88bfe88a936805e2cc77fa4fa042a058c2587101b7eb16ee389d68ff29412d"
+  },
+  "commands": [
+    "npm run build",
+    "npm run format:check",
+    "cargo fmt --all -- --check",
+    "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings",
+    "cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture",
+    "cargo build --locked -p listcove-host --example form_driver",
+    "cargo build --locked -p listcove --features custom-protocol --bin listcove --example native_forms",
+    "python3 src-tauri/examples/native_forms.py --receipt .verify/final-dec13/native.json"
+  ],
+  "regression": {
+    "rust_passed": 59,
+    "rust_ignored": 0,
+    "sqlite_version": "3.54.1",
+    "ui_passed": 72,
+    "ui_by_suite": {
+      "exchange": 4,
+      "forms": 28,
+      "layout": 6,
+      "navigation": 4,
+      "revisions": 19,
+      "steps": 3,
+      "time-zones": 8
+    },
+    "ui_scope": "Vite preview of dist, Chromium, 1 worker, 1040x760 by default. Layout uses test doubles. Other suites run the Rust form driver with the WebView bridge substituted.",
+    "ui_rerun": "Use workflow.md with npm run test:ui to run the same suites via the development server.",
+    "native_roundtrip": {
+      "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+      "architecture": "arm64",
+      "cargo_lock_sha256": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+      "native_forms_sha256": "2cc7009a5c30a4c8395a1da5fac15fd9de5696aa1f74a7704ca1e5bc21f6595a",
+      "listcove_sha256": "c722263468a72e5381b4567c705cb70a2b0e2a1263e02870e647b4e311244b53",
+      "form_driver_sha256": "f82f93a85365b1cff475a2c4b89aaba182e05fe71f5ee2a8785e11a2e94ba3cd",
+      "pid": 30797,
+      "window_server": "WindowServer pid 30797 window 1150 x 780",
+      "time_to_observed_window_seconds": 3.889,
+      "roundtrip": {
+        "mcp": {
+          "created_id": "6cd21532-3b9b-4e52-a05c-d2e0f68f2c03",
+          "read_id": "4cb7b433-4d36-469a-a49f-ae2740946ba5",
+          "read_title": "ListCove from native window"
+        },
+        "passed": true,
+        "webview": {
+          "detail_notes": "MCP read native task 4cb7b433-4d36-469a-a49f-ae2740946ba5",
+          "displayed_times": [
+            "2017-01-01T07:59",
+            "2017-01-01T07:59"
+          ],
+          "form_task_id": "4cb7b433-4d36-469a-a49f-ae2740946ba5",
+          "mcp_task_id": "6cd21532-3b9b-4e52-a05c-d2e0f68f2c03",
+          "mcp_task_opened": "ListCove MCP to window",
+          "page_url": "tauri://localhost/",
+          "passed": true,
+          "viewport": [
+            1150,
+            748
+          ],
+          "window_title": "ListCove"
+        }
+      },
+      "reopened": {
+        "4cb7b433-4d36-469a-a49f-ae2740946ba5": "ListCove from native window",
+        "6cd21532-3b9b-4e52-a05c-d2e0f68f2c03": "ListCove MCP to window"
+      },
+      "reopened_edit": {
+        "notes": "Only the notes changed",
+        "due": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        },
+        "reminder": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        }
+      },
+      "result": "passed"
+    }
+  },
+  "temporary_macos_workspace": {
+    "command": "docs/workflow.md#macos-ui",
+    "windows": [
+      "WindowServer pid 28719 window 1152 x 782",
+      "WindowServer pid 29323 window 1150 x 780"
+    ],
+    "same_workspace": true,
+    "tasks": [
+      0,
+      1
+    ],
+    "probe": "The test harness terminated its own app after WindowServer observation, created a task via the host between launches and verified its ID on reopen."
+  },
+  "mcp": {
+    "older_scoped_search_after_list_deletion": {
+      "lists": 0,
+      "tags": 1,
+      "total": 1,
+      "unassigned": 1,
+      "notes": "entered after deletion"
+    },
+    "upgrade": {
+      "before_sha256": "fde9c96e5e3dd0a6e6a00ddd119619db875f448f7c6bcac9d1df24d56099fef1",
+      "after_sha256": "86418b3edc7a6d0fb45598c1053b87bd57e0cbb0fb488af02d6a2d28601ef90f",
+      "before": {
+        "lists": 1,
+        "tags": 1,
+        "total": 1,
+        "unassigned": 0,
+        "notes": "before"
+      },
+      "deleted_before_upgrade": {
+        "lists": 0,
+        "tags": 1,
+        "total": 0,
+        "unassigned": 0,
+        "notes": "entered after deletion"
+      },
+      "after_upgrade": {
+        "lists": 0,
+        "tags": 0,
+        "total": 0,
+        "unassigned": 0,
+        "notes": null,
+        "create_retry": "object_unavailable",
+        "edit_retry": "object_unavailable",
+        "read": "object_unavailable",
+        "write": "object_unavailable",
+        "complete": "object_unavailable"
+      },
+      "full_scope": {
+        "lists": 1,
+        "tags": 1,
+        "total": 1,
+        "unassigned": 1,
+        "notes": "entered after deletion"
+      },
+      "unchanged_heads": true,
+      "after_restart": {
+        "lists": 0,
+        "tags": 0,
+        "total": 0,
+        "unassigned": 0,
+        "notes": null,
+        "create_retry": "object_unavailable",
+        "edit_retry": "object_unavailable",
+        "read": "object_unavailable",
+        "write": "object_unavailable",
+        "complete": "object_unavailable"
+      }
+    },
+    "two_windows_before": {
+      "restricted": {
+        "list_ids": [
+          "inbox"
+        ],
+        "tools": []
+      },
+      "after": {
+        "list_ids": null,
+        "tools": [
+          "update_task"
+        ]
+      },
+      "error": []
+    },
+    "two_windows_after": {
+      "restricted": {
+        "list_ids": [
+          "inbox"
+        ],
+        "tools": []
+      },
+      "after": {
+        "list_ids": [
+          "inbox"
+        ],
+        "tools": []
+      },
+      "error": [
+        "授权已变更，未保存本次修改。请刷新状态后重新核对。"
+      ]
+    }
+  },
+  "ui": {
+    "category_baseline": {
+      "overwrote": "改名",
+      "group": null,
+      "deleted": true,
+      "tag": "远端标签",
+      "clobbered": true
+    },
+    "case_files": [
+      "tests/ui/navigation.spec.mjs",
+      "tests/ui/revisions.spec.mjs",
+      "tests/ui/time-zones.spec.mjs",
+      "tests/ui/forms.spec.mjs"
+    ],
+    "rapid_navigation": "25 immediate choices per path, native View Transition API and Web Animations fallback in Chromium. No unhandled cancellation after fix.",
+    "draft_regression": "During implementation, after switching a precise deadline to Date, clearing it and navigating to a new list, the editor still showed Inbox. Fixed run persisted the new list and a null due value."
+  },
+  "zones": {
+    "reference": "macOS /usr/share/zoneinfo 2026f via Python zoneinfo",
+    "before": "chrono-tz 0.10.4 (2025b)",
+    "after": "jiff-tzdb 1.0.0 (2026f), tz-rs 0.7.3",
+    "method": "Compared offsets for the intersection of supported names, including aliases, via a Rust host clock probe on both rule sets. The prior host used the same clock probe with chrono-tz. This is a sample, not a guarantee for all years or systems.",
+    "utc_samples": [
+      "2026-01-15T12:00:00Z",
+      "2026-02-15T12:00:00Z",
+      "2026-03-15T12:00:00Z",
+      "2026-04-15T12:00:00Z",
+      "2026-05-15T12:00:00Z",
+      "2026-06-15T12:00:00Z",
+      "2026-07-15T12:00:00Z",
+      "2026-08-15T12:00:00Z",
+      "2026-09-15T12:00:00Z",
+      "2026-10-15T12:00:00Z",
+      "2026-11-15T12:00:00Z",
+      "2026-12-15T12:00:00Z",
+      "2026-09-20T00:59:59Z",
+      "2026-09-20T01:00:00Z",
+      "2026-11-30T23:30:00Z",
+      "2026-12-13T12:00:00Z"
+    ],
+    "comparison_count": 9552,
+    "zone_names": 597,
+    "old_difference_count": 56,
+    "old_differences_by_name": {
+      "Africa/Casablanca": 6,
+      "Africa/El_Aaiun": 6,
+      "America/Edmonton": 4,
+      "America/Havana": 4,
+      "America/Inuvik": 4,
+      "America/Rainy_River": 4,
+      "America/Vancouver": 4,
+      "America/Winnipeg": 4,
+      "America/Yellowknife": 4,
+      "Canada/Central": 4,
+      "Canada/Mountain": 4,
+      "Canada/Pacific": 4,
+      "Cuba": 4
+    },
+    "new_difference_count": 0,
+    "wkwebview": "Production dist, WKWebView using real system zone, local preferences set to Africa/Casablanca, test bridge to Rust form_driver.",
+    "calendar": {
+      "queries": [
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-12",
+            "timezone": "Africa/Casablanca"
+          },
+          "titles": [
+            "month-end",
+            "November-control",
+            "December-control"
+          ]
+        },
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-12",
+            "timezone": "Africa/Casablanca",
+            "dimension": "due",
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "titles": [
+            "month-end",
+            "November-control"
+          ]
+        },
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-12",
+            "timezone": "Africa/Casablanca",
+            "dimension": "due",
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "titles": [
+            "month-end",
+            "November-control"
+          ]
+        },
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-12",
+            "timezone": "Africa/Casablanca",
+            "dimension": "due",
+            "from": "2026-12-01",
+            "to": "2026-12-31"
+          },
+          "titles": [
+            "December-control"
+          ]
+        }
+      ],
+      "errors": [],
+      "realZone": "Asia/Hong_Kong",
+      "requestedZone": "Africa/Casablanca",
+      "list": [
+        "month-end\n收集箱\n截止 2026年11月30日 23:30\n",
+        "November-control\n收集箱\n截止 2026年11月30日\n",
+        "December-control\n收集箱\n截止 2026年12月1日\n"
+      ],
+      "november": {
+        "day": "2026-11-30",
+        "selected": "true",
+        "aria": "2026年11月30日 · 2",
+        "rows": [
+          "month-end · 23:30",
+          "November-control"
+        ],
+        "visibleCounts": [
+          [
+            "day-2026-11-30",
+            "2"
+          ]
+        ],
+        "header": "2026年11月30日"
+      },
+      "deadline": "2026-11-30T23:30",
+      "alarm": "2026-11-30T23:45",
+      "december": {
+        "day": "2026-12-01",
+        "selected": "true",
+        "aria": "2026年12月1日 · 1",
+        "rows": [
+          "December-control"
+        ],
+        "visibleCounts": [
+          [
+            "day-2026-12-01",
+            "1"
+          ]
+        ],
+        "header": "2026年12月1日"
+      },
+      "stored": {
+        "due": {
+          "at": "2026-11-30T23:30:00Z",
+          "timezone": "UTC"
+        },
+        "reminder": {
+          "at": "2026-11-30T23:45:00.000Z",
+          "timezone": "Africa/Casablanca"
+        }
+      }
+    },
+    "old_workspace": {
+      "before": "fde9c96e5e3dd0a6e6a00ddd119619db875f448f7c6bcac9d1df24d56099fef1",
+      "after": "86418b3edc7a6d0fb45598c1053b87bd57e0cbb0fb488af02d6a2d28601ef90f",
+      "version": "589d5f7",
+      "old_names": 597,
+      "name_set_sha256": "42c658d057c77948aa8d0208379b558cfa05a71d90708640bb48a9388a8f6bcc",
+      "old_accepted": 597,
+      "old_backup_bytes": 213404,
+      "old_export_bytes": 601168,
+      "old_seconds": 1.399,
+      "in_place": 597,
+      "editor_roundtrips": 597,
+      "display_changes": [
+        [
+          "Africa/Casablanca",
+          "2026-12-01T00:30",
+          "2026-11-30T23:30"
+        ],
+        [
+          "Africa/El_Aaiun",
+          "2026-12-01T00:30",
+          "2026-11-30T23:30"
+        ],
+        [
+          "America/Edmonton",
+          "2026-11-30T16:30",
+          "2026-11-30T17:30"
+        ],
+        [
+          "America/Havana",
+          "2026-11-30T18:30",
+          "2026-11-30T19:30"
+        ],
+        [
+          "America/Inuvik",
+          "2026-11-30T16:30",
+          "2026-11-30T17:30"
+        ],
+        [
+          "America/Rainy_River",
+          "2026-11-30T17:30",
+          "2026-11-30T18:30"
+        ],
+        [
+          "America/Vancouver",
+          "2026-11-30T15:30",
+          "2026-11-30T16:30"
+        ],
+        [
+          "America/Winnipeg",
+          "2026-11-30T17:30",
+          "2026-11-30T18:30"
+        ],
+        [
+          "America/Yellowknife",
+          "2026-11-30T16:30",
+          "2026-11-30T17:30"
+        ],
+        [
+          "Canada/Central",
+          "2026-11-30T17:30",
+          "2026-11-30T18:30"
+        ],
+        [
+          "Canada/Mountain",
+          "2026-11-30T16:30",
+          "2026-11-30T17:30"
+        ],
+        [
+          "Canada/Pacific",
+          "2026-11-30T15:30",
+          "2026-11-30T16:30"
+        ],
+        [
+          "Cuba",
+          "2026-11-30T18:30",
+          "2026-11-30T19:30"
+        ]
+      ],
+      "unchanged_heads_after_open_and_reads": true,
+      "new_backup_bytes": 214180,
+      "new_seconds": 0.642,
+      "old_native_to_fresh": 597,
+      "new_native_to_fresh": 597,
+      "json_reimport": 597,
+      "json_replay_after_restart": 597,
+      "fresh_restores_and_imports_seconds": 2.384,
+      "host_peak_rss_bytes": 43188224,
+      "host_cpu_seconds": 4.254,
+      "notes": "Old host imported one 597-row file with weekly rules, due instants and leap-second reminders. Old host generated the native backup and exported JSON. New host opened the same data directory, queried every active task, loaded each editor in its own zone and round-tripped its minute, then edited notes on four named zones. Independent native restore of each backup in fresh directories, plus JSON idempotent replay after restart, verified every active task."
+    }
+  },
+  "sync_restore": {
+    "two_way_step_choices": [
+      {
+        "picked_candidate": "local",
+        "chosen_title": "local",
+        "backup_equal": true,
+        "restored_notes": true,
+        "file_sha256": "be81d7dcf8756fa7055e71d31eb34ac91396bc3fa6afc1ca8823fb97694f4366",
+        "references": 2,
+        "files": 1,
+        "stale_replay_stable": true,
+        "file_import_copies_after_retries": 1
+      },
+      {
+        "picked_candidate": "peer",
+        "chosen_title": "peer",
+        "backup_equal": true,
+        "restored_notes": true,
+        "file_sha256": "be81d7dcf8756fa7055e71d31eb34ac91396bc3fa6afc1ca8823fb97694f4366",
+        "references": 2,
+        "files": 1,
+        "stale_replay_stable": true,
+        "file_import_copies_after_retries": 1
+      }
+    ],
+    "protocol": "Local isolated workspaces and loopback TLS. No fresh physical Mac/Windows run.",
+    "performance_debug": [
+      "test performance_baseline ... tasks=50 launch_empty=1.092208ms reopen_populated=1.778292ms batches_of_50=24.393ms json_import=66.757292ms save_one=3.946084ms search=1.059917ms crdt_serialize=3.287417ms envelope=298.291µs fresh_peer_apply=12.845584ms local_offline_catchup=29.150208ms bytes=9128",
+      "tasks=200 launch_empty=1.132041ms reopen_populated=5.582958ms batches_of_50=123.472209ms json_import=327.218084ms save_one=13.454667ms search=4.291834ms crdt_serialize=12.706959ms envelope=1.018875ms fresh_peer_apply=50.468417ms local_offline_catchup=107.275875ms bytes=34288",
+      "tasks=500 launch_empty=1.282875ms reopen_populated=12.95375ms batches_of_50=421.748333ms json_import=713.04ms save_one=33.553125ms search=10.622459ms crdt_serialize=32.858125ms envelope=2.640542ms fresh_peer_apply=131.049792ms local_offline_catchup=276.426625ms bytes=95316",
+      "test transfer_workload_baseline ... tasks=25 snapshot_bytes=3788 one_way_ms=32 unchanged_ms=4 snapshots=1/0/0",
+      "tasks=100 snapshot_bytes=12831 one_way_ms=61 unchanged_ms=4 snapshots=1/0/0",
+      "tasks=250 snapshot_bytes=33256 one_way_ms=119 unchanged_ms=4 snapshots=1/0/0"
+    ]
+  },
+  "boundaries": [
+    "No user workspace inspected or changed.",
+    "macOS WebKit and Chromium sampled locally. Platform installers and WSLg are separate CI checks.",
+    "Existing absolute instants were preserved. Prior wall-time intent cannot be inferred."
+  ]
+}

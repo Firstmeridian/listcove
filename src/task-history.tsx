@@ -1,0 +1,349 @@
+import { useDraftSelect } from "./controls";
+import {
+  useEffect,
+  useState,
+  useEffectEvent,
+  useMemo,
+  type ReactNode,
+} from "react";
+import { RotateCcw } from "lucide-react";
+import {
+  call,
+  errorMessage,
+  useDate,
+  useText,
+  type Category,
+  type Task,
+  type WorkspaceMeta,
+} from "./model";
+
+type EventRecord = {
+  id: string;
+  at: string;
+  op: string;
+  author: string;
+  fields: Record<string, unknown>;
+  initial_fields_unavailable?: boolean;
+};
+
+type Categories = {
+  lists: Map<string, Category>;
+  tags: Map<string, Category>;
+};
+
+export function displayValue(
+  field: string,
+  value: unknown,
+  t: ReturnType<typeof useText>,
+  categories?: Categories,
+): string {
+  if (field.startsWith("step.")) {
+    if (value === null) return t("已移除", "Removed");
+    if (
+      typeof value === "object" &&
+      "title" in value &&
+      typeof value.title === "string" &&
+      "completed" in value &&
+      typeof value.completed === "boolean"
+    )
+      return (
+        value.title +
+        " · " +
+        (value.completed ? t("已完成", "Completed") : t("待完成", "Open"))
+      );
+  }
+  if (value === null) return t("未设置", "Unset");
+  if (field === "list_id" && typeof value === "string" && categories) {
+    const list = categories.lists.get(value);
+    if (list)
+      return (
+        (list.id === "inbox" ? t("收集箱", "Inbox") : list.name) + " · " + value
+      );
+  }
+  if (field === "tag_ids" && Array.isArray(value) && categories) {
+    return (
+      value
+        .map((id) => {
+          const tag = categories.tags.get(id);
+          return tag ? tag.name + " · " + id : id;
+        })
+        .join("\n") || t("无标签", "No tags")
+    );
+  }
+  if (field === "priority")
+    return value === "important" ? t("重要", "Important") : t("普通", "Normal");
+  if (
+    field === "decision" &&
+    typeof value === "object" &&
+    value &&
+    "state" in value
+  ) {
+    if (value.state === "open") return t("待完成", "Open");
+    // Activity time is not necessarily the time being restored. Preserve
+    // the stored offset and all fractional digits (including leap seconds).
+    if (
+      value.state === "completed" &&
+      "completed_at" in value &&
+      typeof value.completed_at === "string"
+    ) {
+      const when = value.completed_at
+        .replace(/[Tt]/, " ")
+        .replace(/([Zz]|[+−-]\d\d:\d\d)$/, (_, offset: string) =>
+          /^[Zz]$/.test(offset) ? " UTC" : " UTC" + offset,
+        );
+      return t("已完成", "Completed") + " · " + when;
+    }
+  }
+  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+// Mounted only for the expanded panel, keyed by the task version. Changing
+// that version invalidates both the request and the reviewed field selection.
+export function TaskHistory({
+  task,
+  snapshot,
+  stale,
+  discardWarning,
+  refresh,
+  restore,
+}: {
+  task: Task;
+  snapshot: WorkspaceMeta;
+  stale: boolean;
+  discardWarning: ReactNode;
+  refresh: () => void;
+  restore: (eventId: string, field: string) => void;
+}) {
+  const t = useText(),
+    formatDate = useDate();
+  const [events, setEvents] = useState<EventRecord[]>();
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  const [eventId, setEventId] = useState(""),
+    [field, setField] = useState("");
+  const eventSelect = useDraftSelect(eventId);
+  const fieldSelect = useDraftSelect(field);
+  const updateTask = useEffectEvent(refresh);
+  const categories = useMemo(
+    () => ({
+      lists: new Map(snapshot.lists.map((item) => [item.id, item])),
+      tags: new Map(snapshot.tags.map((item) => [item.id, item])),
+    }),
+    [snapshot.lists, snapshot.tags],
+  );
+  // Keystrokes in the surrounding editor should not reformat every event.
+  const activity = useMemo(
+    () =>
+      events?.map((ev) => ({
+        id: ev.id,
+        op: ev.op,
+        author: ev.author,
+        at: formatDate(ev.at),
+      })),
+    [events, formatDate],
+  );
+  const { id, version } = task;
+  useEffect(() => {
+    let active = true;
+    void call<{ events: EventRecord[]; task_version: string }>("history", {
+      id,
+    }).then(
+      (result) => {
+        if (!active) return;
+        if (result.task_version !== version) {
+          setError(
+            t(
+              "任务已更新，正在重新核对详情。",
+              "This task changed. Checking its details again.",
+            ),
+          );
+          updateTask();
+          return;
+        }
+        setEvents(result.events);
+      },
+      (e) => {
+        if (active) setError(errorMessage(e));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, version, attempt]);
+  if (error)
+    return (
+      <div role="alert" className="error line">
+        {error}
+        <button
+          type="button"
+          onClick={() => {
+            setError("");
+            retry((x) => x + 1);
+          }}
+        >
+          {t("重试", "Retry")}
+        </button>
+      </div>
+    );
+  if (!events || !activity)
+    return (
+      <p className="meta" role="status">
+        {t("正在读取历史…", "Loading history…")}
+      </p>
+    );
+  const labels: Record<string, string> = {
+    create_task: t("创建任务", "Created task"),
+    update_task: t("编辑任务", "Edited task"),
+    import_copy: t("导入副本", "Imported copy"),
+    delete_task: t("删除任务", "Deleted task"),
+    restore_task: t("恢复任务", "Restored task"),
+    set_task_completed: t("更新完成状态", "Changed completion state"),
+    restore_field: t("恢复字段", "Restored field"),
+    add_step: t("新增步骤", "Added step"),
+    set_step: t("更新步骤", "Updated step"),
+    remove_step: t("移除步骤", "Removed step"),
+    resolve_step: t("解决步骤冲突", "Resolved step conflict"),
+    add_attachment: t("新增附件", "Added attachment"),
+    remove_attachment: t("移除附件", "Removed attachment"),
+    set_recurrence: t("设置重复规则", "Set recurrence rule"),
+    generate_occurrence: t("生成重复实例", "Generated occurrence"),
+    title: t("标题", "Title"),
+    notes: t("备注", "Notes"),
+    priority: t("重要程度", "Priority"),
+    list_id: t("所属清单", "List"),
+    planned_date: t("计划日期", "Planned date"),
+    due: t("截止要求", "Due"),
+    reminder: t("提醒", "Reminder"),
+    decision: t("完成状态", "Completion"),
+    recurrence: t("重复规则", "Recurrence"),
+    tag_ids: t("标签", "Tags"),
+    deleted: t("删除状态", "Deletion"),
+  };
+
+  const selected = events.find((e) => e.id === eventId);
+  const value = selected?.fields[field];
+  const unavailable =
+    field === "list_id" &&
+    typeof value === "string" &&
+    categories.lists.get(value)?.deleted !== false
+      ? t(
+          "原清单已不可用。请在详情中重新选择清单。",
+          "The original list is unavailable. Choose a list in task details.",
+        )
+      : field === "tag_ids" &&
+          Array.isArray(value) &&
+          value.some((id) => categories.tags.get(id)?.deleted !== false)
+        ? t(
+            "原标签已不可用。请在详情中重新选择标签。",
+            "An original tag is unavailable. Choose tags in task details.",
+          )
+        : "";
+  return (
+    <div className="section-body">
+      {stale && (
+        <p role="status" className="meta">
+          {t(
+            "任务已更新。请重新打开任务后再恢复字段。",
+            "The task changed. Reopen it before restoring a field.",
+          )}
+        </p>
+      )}
+      {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
+        <div key={k} className="conflict">
+          {t("冲突版本", "Conflicting versions")} ·{" "}
+          {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
+          <ul>
+            {v.map((val, i) => (
+              <li key={i}>{displayValue(k, val, t, categories)}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <label>
+        {t("变更记录", "Activity")}
+        <select
+          {...eventSelect}
+          onChange={(e) => {
+            setEventId(e.target.value);
+            setField("");
+          }}
+        >
+          <option value="">{t("选择变更", "Choose a change")}</option>
+          {activity.map((ev) => (
+            <option key={ev.id} value={ev.id} data-op={ev.op}>
+              {ev.at} · {labels[ev.op] || ev.op} · {ev.author}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected && (
+        <>
+          {selected.initial_fields_unavailable && (
+            <p className="meta" role="status">
+              {t(
+                "无法确认此旧记录的部分初始值，仅可恢复下方列出的字段。",
+                "Some initial values in this earlier record could not be verified. Only the fields listed below can be restored.",
+              )}
+            </p>
+          )}
+          <label>
+            {t("字段", "Field")}
+            <select {...fieldSelect} onChange={(e) => setField(e.target.value)}>
+              <option value="">{t("选择字段", "Choose a field")}</option>
+              {Object.keys(selected.fields ?? {})
+                .filter((k) =>
+                  [
+                    "title",
+                    "notes",
+                    "priority",
+                    "list_id",
+                    "planned_date",
+                    "due",
+                    "reminder",
+                    "decision",
+                    "tag_ids",
+                    "recurrence",
+                  ].includes(k),
+                )
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {labels[k] || k}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {field && (
+            <>
+              <pre>
+                {displayValue(field, selected.fields[field], t, categories)}
+              </pre>
+              {unavailable ? (
+                <p role="status" className="meta">
+                  {unavailable}
+                </p>
+              ) : (
+                !stale && (
+                  <>
+                    {discardWarning}
+                    <button
+                      type="button"
+                      onClick={() => restore(eventId, field)}
+                    >
+                      <RotateCcw size={15} />
+                      {discardWarning
+                        ? t(
+                            "放弃草稿并恢复此字段",
+                            "Discard drafts and restore this field",
+                          )
+                        : t("恢复此字段", "Restore this field")}
+                    </button>
+                  </>
+                )
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

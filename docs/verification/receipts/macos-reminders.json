@@ -1,0 +1,97 @@
+{
+  "source_sha256": "6a400c84c54b7a15a2aa1ffc75cd4adac3108bc99b4cf63648a92e6436e74824",
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "version": "0.1.0",
+  "executable_sha256": "be1b9c32b4e99d6ae0103a51ad402d68de9740ad27c5f85ba1a2444df258b379",
+  "started_utc": "2026-12-07T16:44:21.120214+00:00",
+  "finished_utc": "2026-12-07T16:46:24.268644+00:00",
+  "initial_permission": "not-determined",
+  "effective_permission": "authorized",
+  "result": "passed-submission-checks",
+  "visible_banners": "not observed by the external runner",
+  "stages": [
+    {
+      "phase": "open-window",
+      "window": {
+        "pid": 59583,
+        "hidden": false,
+        "frontmost_pid": 46342,
+        "height": 780,
+        "active": false,
+        "width": 1150
+      },
+      "window_after_delivery": {
+        "height": 780,
+        "pid": 59583,
+        "frontmost_pid": 46342,
+        "active": false,
+        "hidden": false,
+        "width": 1150
+      },
+      "due_utc": "2026-12-07T16:45:47.049530+00:00",
+      "first_observed_utc": "2026-12-07T16:45:47.099163+00:00",
+      "accepted_intents": {
+        "041c453a-c914-4cd1-a38d-0706efadd630": 1
+      }
+    },
+    {
+      "phase": "background-window",
+      "window": {
+        "active": false,
+        "pid": 59583,
+        "frontmost_pid": 59592,
+        "hidden": false
+      },
+      "due_utc": "2026-12-07T16:45:49.437442+00:00",
+      "first_observed_utc": "2026-12-07T16:45:49.484262+00:00",
+      "accepted_intents": {
+        "7855a681-9851-4b22-9ed7-0138c91697e6": 1
+      }
+    },
+    {
+      "phase": "quit-before-deadline-and-relaunch",
+      "window": {
+        "height": 780,
+        "width": 1150,
+        "pid": 59616,
+        "active": true,
+        "hidden": false,
+        "frontmost_pid": 59616
+      },
+      "due_utc": "2026-12-07T16:46:01.504867+00:00",
+      "first_observed_utc": "2026-12-07T16:46:02.860382+00:00",
+      "process_exited_utc": "2026-12-07T16:45:49.571500+00:00",
+      "while_quit": {
+        "cb921e78-1137-44dd-a000-c894b85fe790": 0,
+        "d8db0cb4-60ec-4210-b67b-7fbb4b2b95ec": 0
+      },
+      "accepted_intents": {
+        "cb921e78-1137-44dd-a000-c894b85fe790": 1,
+        "d8db0cb4-60ec-4210-b67b-7fbb4b2b95ec": 1
+      }
+    },
+    {
+      "phase": "local-reminders-off",
+      "window": {
+        "hidden": false,
+        "height": 780,
+        "pid": 59905,
+        "active": false,
+        "frontmost_pid": 59629,
+        "width": 1150
+      },
+      "due_utc": "2026-12-07T16:46:18.222926+00:00",
+      "accepted_intents": {
+        "c406f821-3884-4206-8d3e-a8a7f2c35f3a": 0,
+        "c2b9af0d-de08-4be7-bb31-150d7043e36d": 0
+      },
+      "observed_until_utc": "2026-12-07T16:46:24.247957+00:00",
+      "scheduled_before_quit": {
+        "due_utc": "2026-12-07T16:46:14.860390+00:00",
+        "task_ids": [
+          "c2b9af0d-de08-4be7-bb31-150d7043e36d"
+        ]
+      }
+    }
+  ]
+}

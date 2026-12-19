@@ -1,0 +1,83 @@
+name: Pull request verification
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Linux tests and production UI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      CHECK_DIR: ${{ github.workspace }}/artifacts/pr-checks
+      CARGO_TERM_COLOR: never
+      FORCE_COLOR: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the test revision and install build dependencies
+        run: |
+          echo "PR head $PR_HEAD, merge $GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file fonts-noto-cjk
+      - name: Verify pinned tools and install locked dependencies
+        run: |
+          npm install -g npm@11.21.3
+          test "$(node -v)" = v24.23.0
+          test "$(npm -v)" = 11.21.3
+          rustc --version --verbose
+          cargo --version
+          test "$(rustc --version | cut -d' ' -f2)" = 1.100.1
+          npm ci
+          cargo fetch --locked
+          npx playwright install --with-deps chromium
+          npx playwright --version
+          git diff --exit-code -- Cargo.lock package-lock.json
+          sha256sum Cargo.lock package-lock.json
+      - name: Check formatting
+        run: |
+          npm run format:check
+          cargo fmt --all -- --check
+      - name: Check installer, runtime and reporting tools
+        run: python3 scripts/verification/pr_check.py python python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime scripts.verification.test_pr_check -v
+      - name: Exercise Rust core, host and LAN
+        run: python3 scripts/verification/pr_check.py rust cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
+      - name: Build the test driver for this checkout
+        run: |
+          cargo build --locked -p listcove-host --example form_driver
+          sha256sum target/debug/examples/form_driver
+      - name: Run the production UI against the Rust host
+        env:
+          LISTCOVE_FORM_DRIVER: ${{ github.workspace }}/target/debug/examples/form_driver
+          LISTCOVE_TEST_PRODUCTION: "1"
+        run: |
+          python3 scripts/verification/pr_check.py ui npm run test:ui -- --forbid-only --fail-on-flaky-tests --reporter=list,json
+          sha256sum dist/assets/*.js dist/assets/*.css
+      - name: Check Rust targets with the bundled resources
+        run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
+      - name: Verify the two isolated decision mutations
+        run: npm run test:mutations
+      - name: Check detail commands, state sequences and transport
+        run: python3 scripts/verification/pr_check.py detail npm run test:detail
+      - name: Retain results for the tested head
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-${{ github.event.number }}-${{ env.PR_HEAD }}-${{ github.run_attempt }}
+          path: artifacts/pr-checks
+          if-no-files-found: warn
+          retention-days: 14

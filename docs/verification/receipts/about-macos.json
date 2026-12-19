@@ -1,0 +1,63 @@
+{
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "architecture": "arm64",
+  "cargo_lock_sha256": "94d395487624b9d97609ec28f51e2faeb36d3f6221c92f091091dcdce1954a08",
+  "native_forms_sha256": "238893723880ca1735f5f8f8a486031c287170e7eee8f6b6dbab4ca20cb704d2",
+  "listcove_sha256": "fd6125e103138f514a85bf3430455f76b057bf7210d0dbfabfb73966a8acdcbc",
+  "form_driver_sha256": "be5596bc59fea64fd5bcde13f9dde6f650563732942796434e8c6d1ae58227fe",
+  "pid": 76996,
+  "window_server": "WindowServer pid 76996 window 1150 x 780",
+  "time_to_observed_window_seconds": 1.58,
+  "roundtrip": {
+    "mcp": {
+      "created_id": "51d9f537-1f49-4aab-a57a-0c5178e225d3",
+      "read_id": "2b78faa8-5aa7-410a-b3bf-0fcb5ec429f3",
+      "read_title": "ListCove from native window"
+    },
+    "passed": true,
+    "webview": {
+      "aboutMenu": [
+        "0.1.0",
+        "76f65c126849",
+        "macOS arm64"
+      ],
+      "aboutSettings": [
+        "0.1.0",
+        "76f65c126849",
+        "macOS arm64"
+      ],
+      "detail_notes": "MCP read native task 2b78faa8-5aa7-410a-b3bf-0fcb5ec429f3",
+      "displayed_times": [
+        "2017-01-01T07:59",
+        "2017-01-01T07:59"
+      ],
+      "form_task_id": "2b78faa8-5aa7-410a-b3bf-0fcb5ec429f3",
+      "mcp_task_id": "51d9f537-1f49-4aab-a57a-0c5178e225d3",
+      "mcp_task_opened": "ListCove MCP to window",
+      "page_url": "tauri://localhost/",
+      "passed": true,
+      "viewport": [
+        1150,
+        748
+      ],
+      "window_title": "ListCove"
+    }
+  },
+  "version_line": "ListCove 0.1.0 (76f65c126849)",
+  "reopened": {
+    "2b78faa8-5aa7-410a-b3bf-0fcb5ec429f3": "ListCove from native window",
+    "51d9f537-1f49-4aab-a57a-0c5178e225d3": "ListCove MCP to window"
+  },
+  "reopened_edit": {
+    "notes": "Only the notes changed",
+    "due": {
+      "at": "2016-12-31T23:59:60Z",
+      "timezone": "UTC"
+    },
+    "reminder": {
+      "at": "2016-12-31T23:59:60Z",
+      "timezone": "UTC"
+    }
+  },
+  "result": "passed"
+}

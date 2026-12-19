@@ -1,0 +1,219 @@
+{
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "driver_sha256": "37af5bbba59960a4d72c00c535a8164bab49f886eae9c3fd390f1bdb6df3d7a5",
+  "assets": {
+    "index-CGFBjHjI.js": "0d5a159588c8b661148bc8280cad03b38aff17dade870beb552c5cd831ac7aa8",
+    "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+  },
+  "cases": {
+    "title": {
+      "errors": [],
+      "keys": [
+        [
+          "Enter",
+          true,
+          "text",
+          true
+        ]
+      ],
+      "submits": 1,
+      "webkit": "21622.2.11.11.9",
+      "save_requests": 1,
+      "saved_titles": [
+        "WK-Enter-title"
+      ]
+    },
+    "search": {
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "keys": [
+        [
+          "Enter",
+          true,
+          "text",
+          true
+        ]
+      ],
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "checkbox": {
+      "errors": [],
+      "keys": [
+        [
+          "Enter",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "radio": {
+      "keys": [
+        [
+          "Enter",
+          true,
+          "radio",
+          true
+        ]
+      ],
+      "webkit": "21622.2.11.11.9",
+      "errors": [],
+      "submits": 0,
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "important": {
+      "submits": 0,
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "keys": [
+        [
+          "Enter",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "step-control": {
+      "submits": 0,
+      "beforeRelease": false,
+      "webkit": "21622.2.11.11.9",
+      "initial": false,
+      "errors": [],
+      "keys": [
+        [
+          " ",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "click",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "writes": [
+        "set_step"
+      ],
+      "steps": [
+        true
+      ],
+      "dates": []
+    },
+    "step-merge": {
+      "errors": [],
+      "initial": false,
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "beforeRelease": true,
+      "keys": [
+        [
+          " ",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "click",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "writes": [],
+      "steps": [
+        true
+      ],
+      "dates": []
+    },
+    "generate-control": {
+      "keys": [
+        [
+          " ",
+          true,
+          "button",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "button",
+          true
+        ],
+        [
+          "click",
+          true,
+          "button",
+          true
+        ]
+      ],
+      "webkit": "21622.2.11.11.9",
+      "initial": "weekly",
+      "errors": [],
+      "beforeRelease": "weekly",
+      "submits": 0,
+      "writes": [
+        "generate_occurrences"
+      ],
+      "steps": [],
+      "dates": [
+        "2026-12-01",
+        "2026-12-08",
+        "2026-12-15"
+      ]
+    },
+    "generate-merge": {
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "beforeRelease": "daily",
+      "keys": [
+        [
+          " ",
+          true,
+          "button",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "button",
+          true
+        ],
+        [
+          "click",
+          true,
+          "button",
+          true
+        ]
+      ],
+      "errors": [],
+      "initial": "weekly",
+      "writes": [],
+      "steps": [],
+      "dates": []
+    }
+  }
+}

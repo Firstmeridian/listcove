@@ -1,0 +1,354 @@
+import type { EditorTimes, StoredCategory, Task, WorkspaceMeta } from "./model";
+import type {
+  Basis,
+  Detail,
+  ExtensionReceipt,
+  SaveInput,
+  SaveReceipt,
+} from "./task-command";
+
+export type Commit = ExtensionReceipt | (SaveReceipt & { times: EditorTimes });
+export type EditorSnapshot = WorkspaceMeta & {
+  catalog: ReturnType<typeof tagCatalog>;
+};
+export type Refresh = (
+  commit?: Commit | "verify",
+) => { task: Detail; deletedTags: ReadonlySet<string> } | undefined;
+
+// Index each directory snapshot once for selection, version checks and
+// submission. An unknown ID can be a local draft or a pending read.
+export function tagCatalog(tags: StoredCategory[]) {
+  const available: StoredCategory[] = [],
+    deleted = new Set<string>();
+  for (const tag of tags) {
+    if (tag.deleted) deleted.add(tag.id);
+    else available.push(tag);
+  }
+  return { available, deleted };
+}
+
+export function effectiveTags(ids: string[], deleted: ReadonlySet<string>) {
+  return deleted.size ? ids.filter((id) => !deleted.has(id)) : ids;
+}
+
+function sameTags(
+  before: string[],
+  now: string[],
+  deleted: ReadonlySet<string>,
+) {
+  if (before.length === now.length && before.every((id, i) => id === now[i]))
+    return true;
+  if (!deleted.size) return false;
+  const a = effectiveTags(before, deleted),
+    b = effectiveTags(now, deleted);
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+const editorConflicts = (row: Task) =>
+  Object.entries(row.conflicts).filter(
+    ([key]) => key !== "recurrence" && !key.startsWith("step."),
+  );
+
+// Keep what the user has edited since dispatch, including an invalid or
+// unfinished time. These UI values cannot be reconstructed from the wire.
+export type Intent = {
+  title: string;
+  notes: string;
+  list_id: string;
+  tag_ids: string[];
+  priority: boolean;
+  planned_date: string;
+  due: [string, string, string, string];
+  reminder: [string, string];
+};
+export function changedInputs(submitted: Intent, draft: Intent) {
+  return new Set(
+    (Object.keys(submitted) as (keyof Intent)[]).filter(
+      (key) =>
+        submitted[key] !== draft[key] &&
+        JSON.stringify(submitted[key]) !== JSON.stringify(draft[key]),
+    ),
+  );
+}
+export function retryOverlaps(
+  keep: Set<keyof Intent>,
+  saved: SaveReceipt["task"],
+  current: Detail,
+  deletedTags: ReadonlySet<string>,
+) {
+  if (saved.version === current.version) return false;
+  if (
+    saved.title !== current.title ||
+    saved.list_id !== current.list_id ||
+    current.deleted ||
+    JSON.stringify(editorConflicts(saved)) !==
+      JSON.stringify(editorConflicts(current))
+  )
+    return true;
+  for (const key of keep) {
+    if (
+      key === "tag_ids"
+        ? !sameTags(saved.tag_ids, current.tag_ids, deletedTags)
+        : JSON.stringify(saved[key]) !== JSON.stringify(current[key])
+    )
+      return true;
+  }
+  return false;
+}
+
+export function ordinaryVersion(
+  original: Detail,
+  current: Detail,
+  deletedTags: ReadonlySet<string>,
+) {
+  if (original.version === current.version) return original.version;
+  const unchanged =
+    (
+      [
+        "id",
+        "title",
+        "notes",
+        "list_id",
+        "priority",
+        "planned_date",
+        "deleted",
+      ] as const
+    ).every((key) => original[key] === current[key]) &&
+    JSON.stringify(original.due) === JSON.stringify(current.due) &&
+    JSON.stringify(original.reminder) === JSON.stringify(current.reminder) &&
+    JSON.stringify(editorConflicts(original)) ===
+      JSON.stringify(editorConflicts(current)) &&
+    sameTags(original.tag_ids, current.tag_ids, deletedTags);
+  return unchanged ? current.version : original.version;
+}
+
+function listById(id: string, lists: StoredCategory[]) {
+  const list = lists.find((item) => item.id === id);
+  return list?.deleted ? null : list;
+}
+
+// Metadata can arrive ahead of the task read. In particular, a list created
+// with the task is unknown until either read supplies its actual identity.
+export function withList(task: Detail, lists: StoredCategory[]): Detail {
+  const list = listById(task.list_id, lists);
+  if (
+    list === undefined ||
+    (list === null
+      ? task.active_list === null
+      : list.version === task.active_list?.version &&
+        list.name === task.active_list.name)
+  )
+    return task;
+  return { ...task, active_list: list, unassigned: list === null || undefined };
+}
+
+export function sameProjection(a: Detail, b: Detail) {
+  return (
+    a.id === b.id &&
+    a.version === b.version &&
+    a.editor_times.timezone === b.editor_times.timezone &&
+    (["due", "reminder"] as const).every((key) => {
+      const first = a.editor_times[key],
+        second = b.editor_times[key];
+      return (
+        first?.local === second?.local &&
+        first?.zone === second?.zone &&
+        first?.ambiguous === second?.ambiguous &&
+        first?.offset === second?.offset
+      );
+    }) &&
+    a.active_list?.version === b.active_list?.version &&
+    a.active_list?.name === b.active_list?.name &&
+    a.unassigned === b.unassigned &&
+    a.tag_ids.length === b.tag_ids.length &&
+    a.tag_ids.every((id, index) => b.tag_ids[index] === id)
+  );
+}
+
+// Versions are equality tokens. Only the exact caller's precondition can
+// advance. A full read of the result already has better projection evidence.
+export function applyCommit(
+  current: Detail,
+  commit: Commit,
+  meta: EditorSnapshot,
+): Detail {
+  const basis = commit.kind === "extension" ? commit.basis : commit.input;
+  if (basis.id !== current.id || basis.expected_version !== current.version)
+    return current;
+  if (commit.kind === "extension") return { ...current, ...commit.patch };
+  const { task, times } = commit;
+  const active =
+    task.list_id === current.list_id
+      ? current.active_list
+      : listById(task.list_id, meta.lists);
+  return {
+    ...task,
+    kind: "detail",
+    editor_times: times,
+    active_list: active,
+    unassigned: active === null || undefined,
+    tag_ids: effectiveTags(task.tag_ids, meta.catalog.deleted),
+  };
+}
+
+type Target = { id: string; title: string; list: string; name: string | null };
+function target(task: Detail): Target | undefined {
+  if (task.active_list === undefined) return;
+  return {
+    id: task.id,
+    title: task.title,
+    list: task.list_id,
+    name: task.active_list?.name ?? null,
+  };
+}
+function matches(a: Target, b: Target) {
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.list === b.list &&
+    a.name === b.name
+  );
+}
+
+type Proposal = {
+  key: string;
+  // Once the submitted target has been observed, a move back to the
+  // pre-save target is another change, even before the receipt arrives.
+  from?: Target;
+  to: Target;
+  creating: boolean;
+};
+export type Review = {
+  accepted?: Target;
+  pending: boolean;
+  confirmed: boolean;
+  proposal?: Proposal;
+};
+export const initialReview: Review = { pending: false, confirmed: false };
+
+// Only a deliberate change of title or list can establish a new basis.
+// Remember what was actually chosen while a read and its receipt race.
+export function propose(
+  review: Review,
+  task: Detail,
+  input: SaveInput,
+  lists: StoredCategory[],
+): Review {
+  // A second save can start before the newly created list is read back.
+  // Its confirmed ID and submitted name are usable as an editing intent,
+  // never as the list version required by writeBasis.
+  const before = target(task) ?? review.accepted;
+  if (
+    !before ||
+    before.id !== task.id ||
+    before.title !== task.title ||
+    before.list !== task.list_id ||
+    input.id !== task.id ||
+    input.expected_version !== task.version
+  )
+    return review;
+  const list = input.task.list_id;
+  if (!list && !input.new_list && (!input.task.title || review.pending))
+    return review;
+  const name =
+    input.new_list?.name ?? (list ? listById(list, lists)?.name : before.name);
+  if (name === undefined || (list && !name)) return review;
+  return {
+    ...review,
+    proposal: {
+      key: input.idempotency_key,
+      from: before,
+      to: {
+        ...before,
+        title: input.task.title ?? before.title,
+        list: list ?? before.list,
+        name,
+      },
+      creating: !!input.new_list,
+    },
+  };
+}
+
+export function observe(
+  review: Review,
+  task: Detail,
+  obscured: boolean,
+): Review {
+  const seen = target(task);
+  if (!seen) return review;
+  const { accepted, proposal } = review;
+  if (!accepted) return { ...initialReview, accepted: seen };
+  if (proposal && (!proposal.from || !matches(seen, proposal.from))) {
+    const intended = proposal.creating
+      ? { ...proposal.to, list: seen.list }
+      : proposal.to;
+    if (!matches(seen, intended)) review = { ...review, proposal: undefined };
+    else if (proposal.from)
+      review = {
+        ...review,
+        proposal: { key: proposal.key, to: seen, creating: false },
+      };
+  }
+  if (review.pending || matches(seen, accepted)) return review;
+  const visibleRename =
+    !obscured &&
+    accepted.name !== null &&
+    seen.name !== null &&
+    seen.id === accepted.id &&
+    seen.title === accepted.title &&
+    seen.list === accepted.list;
+  return visibleRename
+    ? { ...review, accepted: seen }
+    : { ...review, pending: true };
+}
+
+export function finishSave(
+  review: Review,
+  receipt: SaveReceipt,
+  current: Detail,
+): Review {
+  const { proposal } = review;
+  if (!proposal || proposal.key !== receipt.input.idempotency_key)
+    return review;
+  const ended = { ...review, proposal: undefined };
+  const to = { ...proposal.to, list: receipt.task.list_id };
+  // The receipt proves the submitted identity, not the current projection.
+  // Later notes can change the task version without changing that identity.
+  // Unknown metadata still blocks writes until the real list is observed.
+  if (
+    (!proposal.creating && to.list !== proposal.to.list) ||
+    receipt.task.id !== to.id ||
+    receipt.task.title !== to.title ||
+    current.deleted ||
+    current.id !== to.id ||
+    current.title !== to.title ||
+    current.list_id !== to.list
+  )
+    return ended;
+  const seen = target(current);
+  return !seen || matches(seen, to)
+    ? { ...initialReview, accepted: to }
+    : ended;
+}
+export function confirm(review: Review, task: Detail): Review {
+  const accepted = target(task);
+  return accepted && !task.deleted
+    ? { ...initialReview, accepted, confirmed: true }
+    : review;
+}
+export function writeBasis(review: Review, task: Detail): Basis | undefined {
+  const seen = target(task);
+  if (
+    task.deleted ||
+    review.pending ||
+    !seen ||
+    !review.accepted ||
+    !matches(seen, review.accepted)
+  )
+    return;
+  return {
+    id: task.id,
+    expected_version: task.version,
+    expected_list_version: task.active_list?.version ?? null,
+  };
+}

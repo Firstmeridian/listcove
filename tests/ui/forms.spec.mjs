@@ -847,6 +847,8 @@ test("旧授权草稿不能恢复另一窗口已收窄的访问范围", async ({
   await expect(client).not.toHaveAttribute("open");
   await client.locator("summary").click();
   await expect(client.getByLabel("允许访问所有清单")).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await client.getByRole("button", { name: "放弃旧选择" }).click();
   await expect(client.getByLabel("create_list")).toBeDisabled();
   await client.getByLabel("update_task").check();
   await save.click();

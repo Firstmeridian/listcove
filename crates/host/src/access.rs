@@ -9,9 +9,22 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 pub fn init(db: &Connection) -> Result<()> {
+    // Replacements can be retried after restart. Keep one local revision
+    // per edited client, without changing the existing client row format.
     db.execute_batch("CREATE TABLE IF NOT EXISTS mcp_client(
         id TEXT PRIMARY KEY,workspace TEXT NOT NULL,name TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
         tools TEXT NOT NULL,lists TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mcp_grant_revision(
+        client TEXT PRIMARY KEY, revision INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS advance_grant_revision AFTER UPDATE OF tools,lists ON mcp_client
+        BEGIN
+            INSERT INTO mcp_grant_revision(client,revision) VALUES(NEW.id,1)
+            ON CONFLICT(client) DO UPDATE SET revision=revision+1;
+        END;
+        CREATE TRIGGER IF NOT EXISTS forget_grant_revision AFTER DELETE ON mcp_client
+        BEGIN
+            DELETE FROM mcp_grant_revision WHERE client=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS mcp_issuance(
         workspace TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,client TEXT NOT NULL,
         PRIMARY KEY(workspace,request)) WITHOUT ROWID;
@@ -25,6 +38,20 @@ struct Client {
     name: String,
     tools: Vec<String>,
     list_ids: Option<Vec<String>>,
+}
+#[derive(Serialize)]
+struct Grant {
+    #[serde(flatten)]
+    client: Client,
+    revision: i64,
+}
+fn expected_revision(input: &Value) -> Result<i64> {
+    // A pending pre-upgrade request can only target an unedited grant.
+    input.get("revision").map_or(Ok(0), |v| {
+        v.as_i64()
+            .filter(|n| *n >= 0)
+            .context("invalid grant revision")
+    })
 }
 impl Client {
     fn grants(&self, tool: &str) -> bool {
@@ -91,13 +118,16 @@ fn issue(ws: &Workspace, wid: &str, args: &Value, executable: &std::path::Path) 
             // grant. A narrowed grant must never silently grow to all lists.
             let removed = tx.execute(
                 "DELETE FROM mcp_client WHERE workspace=?1 AND name=?2 AND id=?3
-                 AND tools='[]' AND lists='null' AND EXISTS
+                 AND tools='[]' AND lists='null'
+                 AND COALESCE((SELECT revision FROM mcp_grant_revision WHERE client=?3),0)=?5
+                 AND EXISTS
                  (SELECT 1 FROM mcp_issuance WHERE workspace=?1 AND client=?3 AND request=?4)",
                 params![
                     wid,
                     name,
                     target["id"].as_str(),
-                    target["request_id"].as_str()
+                    target["request_id"].as_str(),
+                    expected_revision(target)?
                 ],
             )?;
             ensure!(removed == 1, "stale_issuance");
@@ -129,9 +159,15 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
         "ai_state" => {
             let clients = db
                 .prepare(
-                    "SELECT id,name,tools,lists FROM mcp_client WHERE workspace=? ORDER BY name,id",
+                    "SELECT id,name,tools,lists,COALESCE(revision,0) FROM mcp_client
+                     LEFT JOIN mcp_grant_revision ON client=id WHERE workspace=? ORDER BY name,id",
                 )?
-                .query_map([&wid], decode)?
+                .query_map([&wid], |r| {
+                    Ok(Grant {
+                        client: decode(r)?,
+                        revision: r.get(4)?,
+                    })
+                })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             let calls=db.prepare("SELECT at,client,tool,result,objects FROM mcp_log WHERE workspace=? ORDER BY seq DESC LIMIT 100")?.query_map([wid],|r| {
                 let raw:String=r.get(4)?;
@@ -190,7 +226,7 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
                 }
             }
             // A stale editor must not expand a grant a different view has
-            // already narrowed. Compare both fields in the update itself.
+            // already narrowed, even when its values were changed back.
             let expected = args.get("expected");
             let previous = |key: &str| {
                 expected
@@ -199,14 +235,16 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
             };
             let updated = db.execute(
                 "UPDATE mcp_client SET tools=?1,lists=?2 WHERE workspace=?3 AND id=?4
-                 AND (?5 IS NULL OR (tools=?5 AND lists=?6))",
+                 AND (?5 IS NULL OR (tools=?5 AND lists=?6 AND
+                      COALESCE((SELECT revision FROM mcp_grant_revision WHERE client=?4),0)=?7))",
                 params![
                     json!(tools).to_string(),
                     json!(lists).to_string(),
                     wid,
                     id,
                     previous("tools")?,
-                    previous("list_ids")?
+                    previous("list_ids")?,
+                    expected.map(expected_revision).transpose()?
                 ],
             )?;
             if expected.is_some() && updated == 0 {

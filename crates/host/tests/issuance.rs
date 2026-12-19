@@ -125,9 +125,9 @@ fn replacement_never_expands_a_grant_or_crosses_workspaces() -> Result<()> {
         "name":"Reader","expected_workspace_id":ws.workspace_id()?,"request_id":Uuid::new_v4().to_string(),
         "replace":{"id":first["id"],"request_id":req["request_id"]}
     });
-    for (tools, lists) in [
-        (json!([]), json!(["inbox"])),
-        (json!(["create_tasks"]), json!(null)),
+    for (revision, tools, lists) in [
+        (1, json!([]), json!(["inbox"])),
+        (2, json!(["create_tasks"]), json!(null)),
     ] {
         access::settings(
             &mut ws,
@@ -142,7 +142,7 @@ fn replacement_never_expands_a_grant_or_crosses_workspaces() -> Result<()> {
         let state = access::settings(&mut ws, "ai_state", json!({}))?;
         assert_eq!(
             state["clients"],
-            json!([{"id":first["id"],"name":"Reader","tools":tools,"list_ids":lists}])
+            json!([{"id":first["id"],"name":"Reader","tools":tools,"list_ids":lists,"revision":revision}])
         );
     }
     let peer_dir = tempfile::tempdir()?;
@@ -164,5 +164,70 @@ fn replacement_never_expands_a_grant_or_crosses_workspaces() -> Result<()> {
     let new = create(&mut ws, &own)?;
     assert_ne!(new["id"], first["id"]);
     assert!(can_read(&mut ws, &new));
+    Ok(())
+}
+
+#[test]
+fn restored_permissions_do_not_revive_old_edits_or_replacements() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    access::init(ws.connection())?;
+    let heads = ws.sync_heads()?;
+    let req = json!({"name":"Reader","expected_workspace_id":ws.workspace_id()?,"request_id":Uuid::new_v4().to_string()});
+    let issued = create(&mut ws, &req)?;
+    let id = &issued["id"];
+    let mut replacement = json!({
+        "name":"Reader","expected_workspace_id":ws.workspace_id()?,"request_id":Uuid::new_v4().to_string(),
+        "replace":{"id":id,"request_id":req["request_id"],"revision":0}
+    });
+    let mut edit = json!({
+        "id":id,"list_ids":null,"tools":["update_task"],
+        "expected":{"list_ids":null,"tools":[],"revision":0}
+    });
+    // Save a restricted grant and explicitly return to the initial scope.
+    for lists in [json!([]), json!(null)] {
+        access::settings(
+            &mut ws,
+            "ai_grant",
+            json!({"id":id,"tools":[],"list_ids":lists}),
+        )?;
+    }
+    drop(ws);
+    let mut ws = Workspace::open(dir.path())?;
+    access::init(ws.connection())?;
+    let state = access::settings(&mut ws, "ai_state", json!({}))?;
+    assert_eq!(state["clients"][0]["revision"], 2);
+    let stale = |ws: &mut Workspace, input: Value| {
+        assert_eq!(
+            access::settings(ws, "ai_grant", input)
+                .unwrap_err()
+                .to_string(),
+            "stale_permissions"
+        );
+    };
+    stale(&mut ws, edit.clone());
+    assert_eq!(
+        create(&mut ws, &replacement).err().unwrap().to_string(),
+        "stale_issuance"
+    );
+    assert!(can_read(&mut ws, &issued));
+    // Even a second explicit save of the same choice supersedes the old request.
+    edit["expected"]["revision"] = json!(2);
+    access::settings(
+        &mut ws,
+        "ai_grant",
+        json!({"id":id,"tools":[],"list_ids":null,"expected":edit["expected"]}),
+    )?;
+    stale(&mut ws, edit);
+    replacement["replace"]["revision"] = json!(3);
+    let new = create(&mut ws, &replacement)?;
+    assert!(!can_read(&mut ws, &issued));
+    assert!(can_read(&mut ws, &new));
+    only_receipt(&mut ws, &replacement, &new["id"])?;
+    let revisions: i64 =
+        ws.connection()
+            .query_row("SELECT count(*) FROM mcp_grant_revision", [], |r| r.get(0))?;
+    assert_eq!(revisions, 0);
+    assert_eq!(ws.sync_heads()?, heads);
     Ok(())
 }

@@ -1,4 +1,5 @@
 import { useActivation } from "./activation";
+import { listen } from "@tauri-apps/api/event";
 import {
   checked,
   pendingKey,
@@ -38,6 +39,7 @@ const workspaceTools = ["create_list", "create_tag"];
 type Client = {
   id: string;
   name: string;
+  revision: number;
   tools: string[];
   list_ids: string[] | null;
 };
@@ -53,16 +55,67 @@ type Access = {
   }[];
   executable: string;
 };
+function sameSelection(a: string[] | null, b: string[] | null) {
+  if (a === null || b === null || a === b) return a === b;
+  if (a.length !== b.length) return false;
+  const ids = new Set(a);
+  return ids.size === new Set(b).size && b.every((id) => ids.has(id));
+}
+function matchesGrant(client: Client, tools: string[], lists: string[] | null) {
+  return (
+    sameSelection(tools, client.tools) && sameSelection(lists, client.list_ids)
+  );
+}
+// Show the last verified grant separately from the editable selection.
+// A missing directory entry can also mean metadata has not arrived yet.
+function EffectiveGrant({
+  client,
+  deleted,
+}: {
+  client: Client;
+  deleted: Set<string>;
+}) {
+  const t = useText();
+  const labels = useCategoryLabels();
+  const lists = client.list_ids?.filter((id) => !deleted.has(id));
+  const writes = client.tools.filter((tool) => !readTools.includes(tool));
+  return (
+    <div className="effective-grant" style={{ overflowWrap: "anywhere" }}>
+      <p>
+        {t("生效范围", "Current access")} ·{" "}
+        {!lists
+          ? t("所有清单", "All lists")
+          : !lists.length
+            ? t("无可访问清单", "No accessible lists")
+            : t(
+                `指定清单（${lists.length}）`,
+                `Selected lists (${lists.length}) `,
+              ) +
+              lists.map((id) => labels.lists.get(id) ?? id).join(t("、", ", "))}
+      </p>
+      <p className="meta">
+        {t("写入权限", "Write permissions")} ·{" "}
+        {writes.join(", ") || t("无（只读）", "None (read-only)")}
+      </p>
+    </div>
+  );
+}
 function Grant({
   client,
   tools,
   active,
+  verifying,
   save,
   remove,
 }: {
   client: Client;
   tools: string[];
-  active: { lists: WorkspaceMeta["lists"]; ids: Set<string> };
+  active: {
+    lists: WorkspaceMeta["lists"];
+    ids: Set<string>;
+    deleted: Set<string>;
+  };
+  verifying: boolean;
   save: (
     client: Client,
     tools: string[],
@@ -75,86 +128,167 @@ function Grant({
     [all, setAll] = useState(client.list_ids === null),
     [lists, setLists] = useState(client.list_ids || []);
   const [confirm, setConfirm] = useState(false);
+  const [prior, setPrior] = useState(client);
+  const [held, setHeld] = useState<{
+    chosen: string[];
+    all: boolean;
+    lists: string[];
+  }>();
   const labels = useCategoryLabels();
   const { guard, interruption } = useActivation();
   const selected = lists.filter((id) => active.ids.has(id));
   const grantedTools = all
     ? chosen
     : chosen.filter((tool) => !workspaceTools.includes(tool));
+  const draft = all ? null : selected;
+  const changed = !matchesGrant(prior, grantedTools, all ? null : lists);
+  const missing =
+    !all && lists.some((id) => !active.ids.has(id) && !active.deleted.has(id));
+  if (client.revision !== prior.revision) {
+    setPrior(client);
+    // Another editor changed this grant. Keep the old choices available
+    // for review without silently rebasing them on the new permissions.
+    if (changed && !matchesGrant(client, grantedTools, draft))
+      setHeld({ chosen, all, lists });
+    setChosen(client.tools);
+    setAll(client.list_ids === null);
+    setLists(client.list_ids || []);
+    setConfirm(false);
+  }
   return (
-    <details className="client">
+    <details
+      key={client.revision}
+      className="client"
+      onToggle={(e) => {
+        if (!e.currentTarget.open) setConfirm(false);
+      }}
+    >
       <summary>
         {client.name} <small>{client.id}</small>
+        {!verifying && held && <small>{t("草稿待核对", "Review draft")}</small>}
+        {!verifying && changed && <small>{t("待保存", "Unsaved")}</small>}
       </summary>
       <div className="section-body">
-        <p>
-          {t("基础读取工具", "Read tools")} · {readTools.join(", ")}
-        </p>
-        <div className="columns">
-          {tools
-            .filter((id) => !readTools.includes(id))
-            .map((id) => (
-              <label key={id} className="check">
-                <input
-                  type="checkbox"
-                  checked={grantedTools.includes(id)}
-                  disabled={!all && workspaceTools.includes(id)}
-                  onChange={(e) =>
-                    setChosen(
-                      e.target.checked
-                        ? [...chosen, id]
-                        : chosen.filter((x) => x !== id),
-                    )
-                  }
-                />
-                <code>{id}</code>
-              </label>
-            ))}
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={all}
-            onChange={(e) => setAll(e.target.checked)}
-          />
-          {t("允许访问所有清单", "Access all lists")}
-        </label>
-        {!all && (
-          <>
-            <Picker
-              label={t("可访问清单", "Accessible lists")}
-              empty={t("未选择清单", "No lists selected")}
-              items={active.lists}
-              labels={labels.lists}
-              selected={selected}
-              change={setLists}
-              multiple
-            />
-            {selected.length > 0 && (
-              <p className="meta">
-                {t("授权范围", "Access scope")} ·{" "}
-                {selected.map((id) => labels.lists.get(id)).join("、")}
-              </p>
-            )}
-            {selected.length !== lists.length && (
-              <p className="meta" role="status">
-                {t(
-                  "部分清单已删除，客户端已失去对它们的访问权限。保存时将移除这些选择。",
-                  "Access to deleted lists has ended. Saving removes them from this selection.",
-                )}
-              </p>
-            )}
-            <p className="meta">
+        {verifying ? (
+          <p>{t("授权待核对", "Access not verified")}</p>
+        ) : (
+          <EffectiveGrant client={client} deleted={active.deleted} />
+        )}
+        {held && (
+          <div className="section-body">
+            <p>
               {t(
-                "未选择清单时，客户端无法访问任务。创建清单和标签需要允许访问所有清单。",
-                "Without a selected list, the client cannot access tasks. Creating lists or tags requires access to all lists.",
+                "授权已变更。可载入先前的选择重新核对，保存后才会生效。",
+                "Permissions changed. Load your earlier choices to review them. Only saving will apply them.",
               )}
             </p>
-          </>
+            <div className="inline wrap">
+              <button
+                onClick={() => {
+                  setChosen(held.chosen);
+                  setAll(held.all);
+                  setLists(held.lists);
+                  setHeld(undefined);
+                }}
+              >
+                {t("载入旧选择", "Load previous choices")}
+              </button>
+              <button onClick={() => setHeld(undefined)}>
+                {t("放弃旧选择", "Discard previous choices")}
+              </button>
+            </div>
+          </div>
         )}
-        {interruption}
+        <fieldset className="bare section-body" disabled={!!held || missing}>
+          <p className="meta">
+            {t("基础读取工具", "Read tools")} · {readTools.join(", ")}
+          </p>
+          <div className="columns">
+            {tools
+              .filter((id) => !readTools.includes(id))
+              .map((id) => (
+                <label key={id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={grantedTools.includes(id)}
+                    disabled={!all && workspaceTools.includes(id)}
+                    onChange={(e) =>
+                      setChosen(
+                        e.target.checked
+                          ? [...chosen, id]
+                          : chosen.filter((x) => x !== id),
+                      )
+                    }
+                  />
+                  <code>{id}</code>
+                </label>
+              ))}
+          </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+            />
+            {t("允许访问所有清单", "Access all lists")}
+          </label>
+          {!all && (
+            <>
+              <Picker
+                label={t("可访问清单", "Accessible lists")}
+                empty={t("未选择清单", "No lists selected")}
+                items={active.lists}
+                labels={labels.lists}
+                selected={selected}
+                change={setLists}
+                multiple
+              />
+              {selected.length > 0 && (
+                <p className="meta">
+                  {t("所选清单", "Selected lists")} ·{" "}
+                  {selected
+                    .map((id) => labels.lists.get(id))
+                    .join(t("、", ", "))}
+                </p>
+              )}
+              {missing ? (
+                <p role="status">
+                  {t(
+                    "部分清单尚未加载。请刷新状态后再保存。",
+                    "Some lists are not loaded. Refresh the status before saving.",
+                  )}
+                </p>
+              ) : (
+                selected.length !== lists.length && (
+                  <p className="meta" role="status">
+                    {t(
+                      "部分清单已删除，客户端已失去对它们的访问权限。保存时将移除这些选择。",
+                      "Access to deleted lists has ended. Saving removes them from this selection.",
+                    )}
+                  </p>
+                )
+              )}
+              <p className="meta">
+                {t(
+                  "保存空范围后，客户端将无法访问任务。创建清单和标签需要允许访问所有清单。",
+                  "Saving an empty selection blocks task access. Creating lists or tags requires access to all lists.",
+                )}
+              </p>
+            </>
+          )}
+          {!verifying && changed && (
+            <p className="conflict">
+              {t(
+                "以上选择尚未保存。请核对生效范围和写入权限后再分享配置。",
+                "These changes are unsaved. Check current access and write permissions before sharing the configuration.",
+              )}
+            </p>
+          )}
+          {interruption}
+        </fieldset>
         <div className="inline wrap">
           <button
+            disabled={verifying || !!held || missing}
             {...guard(
               () => [
                 client.id,
@@ -165,16 +299,18 @@ function Grant({
                   ? []
                   : selected.flatMap((id) => [id, labels.lists.get(id)])),
               ],
-              () => void save(client, grantedTools, all ? null : selected),
+              () => void save(client, grantedTools, draft),
             )}
           >
             {t("保存授权", "Save permissions")}
           </button>
           <button
             className="danger"
-            onClick={() =>
-              confirm ? void remove(client.id) : setConfirm(true)
-            }
+            disabled={verifying}
+            {...guard(
+              () => [client.id, confirm],
+              () => (confirm ? void remove(client.id) : setConfirm(true)),
+            )}
           >
             {confirm
               ? t("确认撤销凭据", "Confirm revoke credential")
@@ -198,14 +334,23 @@ export function AiAccess({
     [error, setError] = useState(""),
     [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // This identifier lives only for this mounted page, outside the request
+  // content used by the host to deduplicate an issuance.
+  const [origin] = useState(() => crypto.randomUUID());
+  const [verifying, setVerifying] = useState(false);
+  const [manualRefresh, setManualRefresh] = useState(false);
+  const [readError, setReadError] = useState("");
   const key = pendingKey(data);
   const [issue, setIssue] = useState<Issuance | undefined>(() =>
     resume(key, data.workspace_id),
   );
-  const [revoking, setRevoking] = useState<string>();
-  const unverified = issue && "id" in issue && issue.id === revoking;
-  const config = !unverified && issue?.kind === "config" ? issue : undefined;
-  const review = !unverified && issue?.kind === "review" ? issue : undefined;
+  const [revoking, setRevoking] = useState<string[]>([]);
+  const unverified = issue && "id" in issue && revoking.includes(issue.id);
+  const config =
+    !verifying && !unverified && issue?.kind === "config" ? issue : undefined;
+  const configured = config && state?.clients.find((c) => c.id === config.id);
+  const review =
+    !verifying && !unverified && issue?.kind === "review" ? issue : undefined;
   const target = review && state?.clients.find((c) => c.id === review.id);
   const pending = issue?.kind === "pending" ? issue.input : undefined;
   useEffect(() => {
@@ -223,37 +368,73 @@ export function AiAccess({
         [l.version, l.group_id ? (groups.get(l.group_id) ?? null) : null],
       ]),
     );
-    return { lists, paths, ids: new Set(paths.keys()) };
+    const deleted = new Set(
+      data.lists.filter((l) => l.deleted).map((l) => l.id),
+    );
+    return { lists, paths, ids: new Set(paths.keys()), deleted };
   }, [data.lists, data.groups]);
   const request = useRef(0);
+  const writing = useRef(false);
+  const deferred = useRef(false);
   const load = async () => {
     const id = ++request.current;
-    const next = await call<Access>("ai_state", {
-      expected_workspace_id: data.workspace_id,
-    });
+    deferred.current = false;
+    let next: Access;
+    try {
+      next = await call<Access>("ai_state", {
+        expected_workspace_id: data.workspace_id,
+      });
+    } catch (e) {
+      if (id === request.current) {
+        const message = errorMessage(e);
+        if (message.includes("workspace_changed")) refresh();
+        setReadError(message);
+      }
+      return;
+    }
     if (id !== request.current) return;
+    setReadError("");
+    setVerifying(false);
     setState(next);
     setIssue((previous) => checked(previous, next.clients));
-    setRevoking(undefined);
+    setRevoking([]);
     return next;
   };
   useEffect(() => {
-    const read = load();
     const id = request.current;
-    void read.catch((e) => {
-      if (id === request.current) setError(errorMessage(e));
+    let mounted = true;
+    const subscription = listen<string>("access-changed", ({ payload }) => {
+      if (!mounted || payload === origin) return;
+      setVerifying(true);
+      // A concurrent read cannot verify our own still-pending write. Its
+      // final read can verify both changes, including after a lost reply.
+      if (writing.current) deferred.current = true;
+      else void load();
     });
+    // Subscribe before the initial snapshot, so there is no read/listen gap.
+    void subscription
+      .catch(() => {
+        if (mounted) setManualRefresh(true);
+      })
+      .then(() => {
+        if (mounted && id === request.current) void load();
+      });
     return () => {
+      mounted = false;
+      void subscription.then((off) => off()).catch(() => {});
       ++request.current;
     };
-  }, []);
+  }, [origin]);
   async function run(fn: () => Promise<void | ((state: Access) => void)>) {
     if (busy) return;
     ++request.current;
     setBusy(true);
     setError("");
+    setReadError("");
+    writing.current = true;
     try {
       const verify = await fn();
+      writing.current = false;
       const next = await load();
       if (next) verify?.(next);
     } catch (e) {
@@ -277,6 +458,8 @@ export function AiAccess({
           : message,
       );
     } finally {
+      writing.current = false;
+      if (deferred.current) void load();
       setBusy(false);
     }
   }
@@ -285,7 +468,7 @@ export function AiAccess({
       remember(key, input);
       setIssue({ kind: "pending", input });
       try {
-        const reply = await call<IssueReply>("ai_create", input);
+        const reply = await call<IssueReply>("ai_create", input, origin);
         setName("");
         setIssue({ kind: "check", input, reply });
       } catch (e) {
@@ -335,7 +518,12 @@ export function AiAccess({
           <button
             className="icon"
             aria-label={t("刷新状态", "Refresh status")}
-            onClick={() => void run(async () => {})}
+            onClick={() =>
+              void run(async () => {
+                setVerifying(true);
+                refresh();
+              })
+            }
           >
             <RefreshCw size={16} />
           </button>
@@ -355,7 +543,7 @@ export function AiAccess({
           className="inline wrap"
           onSubmit={(e) => {
             e.preventDefault();
-            if (issue) return;
+            if (issue || verifying) return;
             send({
               name,
               expected_workspace_id: data.workspace_id,
@@ -371,11 +559,27 @@ export function AiAccess({
             readOnly={!!issue && !config}
             onChange={(e) => setName(e.target.value)}
           />
-          <button disabled={!!issue}>
+          <button disabled={!!issue || verifying}>
             {t("添加只读客户端", "Add read-only client")}
           </button>
         </form>
-        {pending && !busy && (
+        {manualRefresh && (
+          <p role="status">
+            {t(
+              "无法自动接收其他窗口的授权变动。分享配置前请刷新状态。",
+              "Automatic permission updates from other windows are unavailable. Refresh before sharing.",
+            )}
+          </p>
+        )}
+        {verifying && !busy && (
+          <p role="status">
+            {t(
+              "授权结果待核对。核对成功后才能使用配置。若读取失败，请刷新状态。",
+              "Verifying permissions before showing the configuration. If the check fails, refresh the status.",
+            )}
+          </p>
+        )}
+        {pending && !busy && !verifying && (
           <div className="section-body">
             <span role="status">
               {pending.replace
@@ -395,7 +599,7 @@ export function AiAccess({
             </button>
           </div>
         )}
-        {unverified && !busy && (
+        {revoking.length > 0 && !busy && (
           <p role="status">
             {t(
               "撤销结果待核对。请刷新状态以确认凭据是否仍有效。",
@@ -426,7 +630,7 @@ export function AiAccess({
           </div>
         )}
         {review && target && (
-          <div key={review.id} className="section-body">
+          <div key={review.id + "/" + target.revision} className="section-body">
             <strong>
               {t("已签发客户端", "Client already issued")} · {target.name}{" "}
               <small>{target.id}</small>
@@ -455,6 +659,7 @@ export function AiAccess({
                       replace: {
                         id: target.id,
                         request_id: review.input.request_id,
+                        revision: target.revision,
                       },
                     })
                   }
@@ -475,16 +680,17 @@ export function AiAccess({
             </button>
           </div>
         )}
-        {config && (
+        {config && configured && (
           <div className="section-body">
             <strong>
               {t("客户端配置", "Client configuration")} · {config.name}{" "}
               <small>{config.id}</small>
             </strong>
+            <EffectiveGrant client={configured} deleted={active.deleted} />
             <p>
               {t(
-                "请将配置复制到客户端并妥善保管。访问凭据仅显示这一次，离开页面或隐藏后无法再次查看。添加下一个客户端前，请先完成并隐藏这份配置。",
-                "Copy the configuration to your client and keep it private. You cannot view this credential again after leaving the page or hiding it. Finish and hide this configuration before adding another client.",
+                "分享前请核对以上生效授权。未保存的选择不会生效。访问凭据仅显示这一次，离开页面或隐藏后无法再次查看。添加下一个客户端前，请先完成并隐藏这份配置。",
+                "Check the access shown above before sharing. Unsaved edits do not apply. Keep the credential private. You cannot view it again after leaving the page or hiding it. Finish and hide this configuration before adding another client.",
               )}
             </p>
             <textarea
@@ -500,32 +706,69 @@ export function AiAccess({
         )}
         {state?.clients.map((c) => (
           <Grant
-            key={c.id + JSON.stringify(c)}
+            key={c.id}
             client={c}
             tools={state.tools}
             active={active}
+            verifying={verifying || revoking.includes(c.id)}
             save={(prior, tools, list_ids) =>
               run(async () => {
-                await call("ai_grant", {
-                  id: prior.id,
-                  tools,
-                  list_ids,
-                  expected_workspace_id: data.workspace_id,
-                  expected_paths: list_ids?.map((id) => active.paths.get(id)),
-                  expected: { tools: prior.tools, list_ids: prior.list_ids },
-                });
+                setVerifying(true);
+                try {
+                  await call(
+                    "ai_grant",
+                    {
+                      id: prior.id,
+                      tools,
+                      list_ids,
+                      expected_workspace_id: data.workspace_id,
+                      expected_paths: list_ids?.map((id) =>
+                        active.paths.get(id),
+                      ),
+                      expected: {
+                        tools: prior.tools,
+                        list_ids: prior.list_ids,
+                        revision: prior.revision,
+                      },
+                    },
+                    origin,
+                  );
+                } catch (e) {
+                  const message = errorMessage(e);
+                  if (message.includes("workspace_changed")) throw e;
+                  if (/stale_scope|stale_permissions/.test(message)) {
+                    deferred.current = true;
+                    throw e;
+                  }
+                  // An unknown transport result can still be a committed
+                  // write. Compare with the host before offering a retry.
+                }
+                return (next: Access) => {
+                  const saved = next.clients.find((c) => c.id === prior.id);
+                  if (!saved || !matchesGrant(saved, tools, list_ids))
+                    throw new Error(
+                      t(
+                        "本次选择与生效授权不一致。请核对后重试。",
+                        "Current permissions differ from your selection. Review them before retrying.",
+                      ),
+                    );
+                };
               })
             }
             remove={(id) =>
               run(async () => {
                 // Keep the only copy in memory but hide it until a matching
                 // read verifies the grant, even if the first read also fails.
-                if (issue && "id" in issue && issue.id === id) setRevoking(id);
+                setRevoking((ids) => [...ids, id]);
                 try {
-                  await call("ai_revoke", {
-                    id,
-                    expected_workspace_id: data.workspace_id,
-                  });
+                  await call(
+                    "ai_revoke",
+                    {
+                      id,
+                      expected_workspace_id: data.workspace_id,
+                    },
+                    origin,
+                  );
                 } catch (e) {
                   if (errorMessage(e).includes("workspace_changed")) throw e;
                   // A lost reply must not leave a revoked credential visible.
@@ -569,9 +812,9 @@ export function AiAccess({
           </div>
         ))}
       </section>
-      {error && (
+      {(readError || error) && (
         <p role="alert" className="error">
-          {error}
+          {readError || error}
         </p>
       )}
     </fieldset>

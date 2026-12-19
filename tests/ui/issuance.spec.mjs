@@ -86,7 +86,7 @@ test(
     await button(page, "保留现有客户端").click();
     await app.restart();
     expect(await clients(app)).toEqual([
-      { id, name: "测试", list_ids: null, tools: [] },
+      { id, name: "测试", list_ids: null, tools: [], revision: 0 },
     ]);
   },
 );
@@ -184,7 +184,7 @@ test("另一窗口在替换请求送达前收窄权限，原授权保持不变",
   await expect(config(page)).toHaveCount(0);
   await app.restart();
   expect(await clients(app)).toEqual([
-    { id, name: "测试", list_ids: [], tools: [] },
+    { id, name: "测试", list_ids: [], tools: [], revision: 1 },
   ]);
 });
 
@@ -224,8 +224,8 @@ test("丢回执后离页，权限已收窄时只可核对，保留后可主动�
   await app.restart();
   expect(await clients(app)).toEqual(
     expect.arrayContaining([
-      { id, name: "测试", tools: [], list_ids: ["inbox"] },
-      { id: fresh, name: "测试", tools: [], list_ids: null },
+      { id, name: "测试", tools: [], list_ids: ["inbox"], revision: 1 },
+      { id: fresh, name: "测试", tools: [], list_ids: null, revision: 0 },
     ]),
   );
 });
@@ -351,6 +351,9 @@ for (const scenario of ["已撤销", "未送达", "撤销其他客户端"]) {
         !committed,
       );
       expect(await config(page).isVisible()).toBe(other);
+      await expect(row.getByText("授权待核对")).toBeVisible();
+      await expect(button(row, "保存授权")).toBeDisabled();
+      await expect(row.locator(".effective-grant")).toHaveCount(0);
       if (!other) await expect(page.getByText(/撤销结果待核对/)).toBeVisible();
       await expect(button(page, "添加只读客户端")).toBeDisabled();
       await button(page, "刷新状态").click();

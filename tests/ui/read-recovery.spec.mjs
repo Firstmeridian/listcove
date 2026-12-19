@@ -1,5 +1,5 @@
 import { test, expect, jump } from "./fixture.mjs";
-import { spawnSync } from "node:child_process";
+import { readTool } from "./mcp.mjs";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const view of ["today", "calendar", "catalog", "stats"]) {
@@ -71,29 +71,6 @@ async function revoke(page, name) {
   await button(el, "撤销客户端").click();
   await button(el, "确认撤销凭据").click();
   await expect(el).toHaveCount(0);
-}
-function readTool(profile, app, name) {
-  const commands = [
-    { id: 1, method: "initialize", params: {} },
-    {
-      id: 2,
-      method: "tools/call",
-      params: { name, arguments: {} },
-    },
-  ];
-  const child = spawnSync(profile.command, profile.args, {
-    cwd: app.directory,
-    env: { ...process.env, ...profile.env },
-    encoding: "utf8",
-    timeout: 12000,
-    input: commands
-      .map((c) => JSON.stringify({ jsonrpc: "2.0", ...c }) + "\n")
-      .join(""),
-  });
-  expect(child.status).toBe(0);
-  const result = JSON.parse(child.stdout.trim().split("\n").at(-1));
-  if (result.result?.isError || result.error) return null;
-  return result.result.structuredContent;
 }
 function canRead(profile, app) {
   return (
@@ -281,7 +258,7 @@ test("同名清单授权按分组显示，修改权限后 MCP 仅能读到对应
     await page.keyboard.press("Escape");
     await expect(choose).toHaveText(label);
     await expect(
-      client.getByText("授权范围 · " + label, { exact: true }),
+      client.getByText("所选清单 · " + label, { exact: true }),
     ).toBeVisible();
     const saved = app.observeReply("ai_grant");
     await button(client, "保存授权").click();

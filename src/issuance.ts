@@ -4,7 +4,7 @@ export type IssueRequest = {
   expected_workspace_id: string;
   request_id: string;
   name: string;
-  replace?: { id: string; request_id: string };
+  replace?: { id: string; request_id: string; revision: number };
 };
 export type IssueReply =
   | { id: string; processed: true }
@@ -33,7 +33,9 @@ export function resume(key: string, workspace: string): Issuance | undefined {
       typeof input.name === "string" &&
       (!input.replace ||
         (typeof input.replace.id === "string" &&
-          typeof input.replace.request_id === "string"))
+          typeof input.replace.request_id === "string" &&
+          (input.replace.revision === undefined ||
+            Number.isSafeInteger(input.replace.revision))))
     )
       return { kind: "pending", input };
   } catch {

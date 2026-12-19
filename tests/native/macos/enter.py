@@ -17,6 +17,7 @@ from scripts.platform.install_smoke import driver_input, file_sha256
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
 SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
+EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
@@ -54,6 +55,11 @@ def run_case(tmp, driver, mode):
     if mode in SPACE:
         peer = prepare_peer(driver, workspace, mode)
         commands.update({"set_step", "generate_occurrences", "test_merge_peer"})
+    elif mode in EDIT and mode != "ime-collapse":
+        task = driver_input(driver, workspace, {"op": "save_task", "input": {"task": {"title": "WK"}}})
+        rule = dict(id=task["id"], start="2027-01-01", until="2027-01-02", timezone="UTC", frequency="daily")
+        driver_input(driver, workspace, {"op": "set_recurrence", "input": rule})
+        commands.add("set_recurrence")
     elif mode in REVOKE:
         driver_input(driver, workspace, {"op": "ai_create", "input": {"name": "WK-client"}})
         commands.update({"ai_state", "ai_revoke"})
@@ -84,7 +90,7 @@ def run_case(tmp, driver, mode):
             if request["op"] not in commands:
                 self.send_error(400)
                 return
-            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke"):
+            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke", "set_recurrence"):
                 writes.append(request["op"])
             host.stdin.write(json.dumps(request).encode() + b"\n")
             host.stdin.flush()
@@ -118,7 +124,9 @@ def run_case(tmp, driver, mode):
         return trace
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
-    if mode in SPACE:
+    if mode in EDIT:
+        trace.update(writes=writes, saved=[(t["title"], t["notes"], t.get("recurrence")) for t in tasks])
+    elif mode in SPACE:
         root, = [task for task in tasks if not task.get("series_id")]
         trace.update(writes=writes, steps=[s["completed"] for s in root["steps"]],
                      dates=sorted(t["original_date"] for t in tasks if t.get("series_id") == root["id"]))
@@ -190,6 +198,25 @@ def main():
                   or (mode == "about-click" and not trace.get("trustedClick"))
                   or (mode == "about-escape" and trace["keys"] != [["Escape", True, "button", True]])):
                 raise RuntimeError(f"Unexpected draft or focus at {mode}")
+        for mode in EDIT:
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            if trace["errors"] or any(not same or not trusted for _, same, _, trusted in trace["keys"]):
+                raise RuntimeError(f"Unexpected input events at {mode}")
+            if mode == "ime-collapse":
+                if (not trace.get("marked") or trace["submits"] != 1 or trace["writes"] != ["save_task"]
+                        or trace["saved"] != [("x", "候選", None)]):
+                    raise RuntimeError("Interrupted composition changed the submitted task")
+                continue
+            valid = mode == "interval-1e02"
+            partial = mode == "until-partial"
+            (_, _, saved), = trace["saved"]
+            keys = ["Backspace"] if partial else list(mode.split("-")[1])
+            if (trace["submits"] or [event[0] for event in trace["keys"]] != keys
+                    or trace["partial"] != partial or trace["writes"] != (["set_recurrence"] if valid else [])
+                    or saved["interval"] != (100 if valid else 1) or saved["until"] != "2027-01-02"):
+                raise RuntimeError(f"Unexpected recurrence edit at {mode}")
         if args.receipt:
             args.receipt.parent.mkdir(parents=True, exist_ok=True)
             with args.receipt.open("x", encoding="utf-8") as fp:

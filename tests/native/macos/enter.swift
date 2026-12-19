@@ -25,6 +25,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             }
             return
         }
+        if message.name == "mark" {
+            guard let client = web as? NSTextInputClient else { exit(7) }
+            client.setMarkedText("候選", selectedRange: NSMakeRange(2, 0),
+                                 replacementRange: NSMakeRange(NSNotFound, 0))
+            return
+        }
         let phase = message.body as? String
         let space = message.name == "space"
         let escape = message.name == "escape"
@@ -34,13 +40,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "down", "repeat": events = [.keyDown]
         default: events = [.keyDown, .keyUp]
         }
-        let text = space ? " " : escape ? "\u{1b}" : "\r"
+        let codes: [String: UInt16] = ["1": 18, "2": 19, "3": 20, "0": 29, "e": 14, "x": 7, "\u{7f}": 51]
+        let code = codes[phase ?? ""]
+        let text = code != nil ? phase! : space ? " " : escape ? "\u{1b}" : "\r"
         for type in events {
             let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: text, charactersIgnoringModifiers: text,
-                isARepeat: phase == "repeat", keyCode: space ? 49 : escape ? 53 : 36)!
+                isARepeat: phase == "repeat", keyCode: code ?? (space ? 49 : escape ? 53 : 36))!
             if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
         }
     }
@@ -50,7 +58,7 @@ let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 let bridge = Bridge()
-for name in ["press", "space", "escape", "mouse", "done"] {
+for name in ["press", "space", "escape", "mouse", "mark", "done"] {
     config.userContentController.add(bridge, name: name)
 }
 let script = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)

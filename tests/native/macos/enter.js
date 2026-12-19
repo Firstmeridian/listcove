@@ -74,6 +74,69 @@ window.__TAURI_INTERNALS__ = {
   unregisterCallback: (id) => callbacks.delete(id),
 };
 
+async function exerciseInput(title) {
+  const send = (key) => window.webkit.messageHandlers.press.postMessage(key);
+  if (mode === "ime-collapse") {
+    target = title;
+    title.focus();
+    send("x");
+    const notes = await find(".composer textarea");
+    notes.focus();
+    notes.addEventListener(
+      "compositionstart",
+      (e) => (trace.marked = e.isTrusted),
+    );
+    window.webkit.messageHandlers.mark.postMessage("start");
+    await waitFor(() => notes.value === "候選");
+    const header = (await find("h1")).getBoundingClientRect();
+    window.webkit.messageHandlers.mouse.postMessage([
+      header.x + 5,
+      header.y + 5,
+    ]);
+    await waitFor(() => !notes.isConnected);
+    title.focus();
+    await find(".composer textarea");
+    send("enter");
+    await find(".task-content");
+    return;
+  }
+  (await find(".task-content")).click();
+  const summary = await waitFor(() =>
+    Array.from(document.querySelectorAll("summary")).find((el) =>
+      el.textContent.includes("重复任务"),
+    ),
+  );
+  summary.click();
+  const panel = summary.closest("details");
+  const partial = mode === "until-partial";
+  target = partial
+    ? panel.querySelectorAll("input[type=date]")[1]
+    : panel.querySelector("input[type=number]");
+  target.focus();
+  if (!partial) target.select();
+  for (const key of partial ? ["\x7f"] : mode.split("-")[1]) {
+    const count = trace.keys.length;
+    send(key);
+    await waitFor(() => trace.keys.length > count);
+  }
+  const button = Array.from(panel.querySelectorAll("button")).find(
+    (el) => el.textContent === "保存重复规则",
+  );
+  await waitFor(() => button.disabled === (mode !== "interval-1e02"));
+  trace.value = target.value;
+  trace.partial = target.validity.badInput;
+  button.click();
+  if (!button.disabled || mode === "interval-1e02")
+    await waitFor(
+      () =>
+        panel.textContent.includes("本机已保存") ||
+        document
+          .querySelector("dialog [role=status]")
+          ?.textContent.includes("本机已保存"),
+    );
+  else await sleep(150);
+}
+
 async function exerciseSpace() {
   const generate = mode.startsWith("generate");
   const merge = mode.endsWith("merge");
@@ -204,6 +267,10 @@ async function exerciseAbout(title) {
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (/^(interval|until|ime)-/.test(mode)) {
+      await exerciseInput(title);
+      return;
+    }
     if (mode.startsWith("revoke-")) {
       await exerciseRevoke();
       return;

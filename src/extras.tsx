@@ -1,5 +1,11 @@
-import { useState, useMemo } from "react";
-import { useDraftInput } from "./controls";
+import {
+  useState,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  type SyntheticEvent,
+} from "react";
+import { ActionCheckbox, useDraftInput, useDraftSelect } from "./controls";
 import { useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
@@ -30,6 +36,18 @@ import { TaskHistory, displayValue } from "./task-history";
 
 export type PendingExtra = "edit" | "close" | null;
 type Rule = NonNullable<Task["recurrence"]>;
+// Normalize numbers only for the command. Rewriting "1e0" to "1" while
+// typing "1e02" changes the intended interval from 100 to 12.
+type RuleDraft = Omit<Rule, "interval"> & { interval: string };
+
+// Number("365.0000000000000001") rounds to 365. Check the decimal
+// places of the original input without expanding the exponent.
+function hasFraction(text: string) {
+  const [coefficient, exponent = "0"] = text.split(/[eE]/);
+  const [whole, fraction = ""] = coefficient.split(".");
+  const places = fraction.length - Number(exponent);
+  return places > 0 && /[1-9]/.test((whole + fraction).slice(-places));
+}
 
 // The host reports domain errors as strings. Only recognize rejections
 // before commit. A lost or malformed reply still needs a fresh task read.
@@ -122,7 +140,7 @@ function editRefusal(
 
 export function useExtraDrafts() {
   const [step, setStep] = useState("");
-  const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
+  const [draft, setDraft] = useState<{ basis: string; rule: RuleDraft } | null>(
     null,
   );
   return { step, setStep, draft, setDraft };
@@ -168,38 +186,79 @@ export function TaskExtras({
   const { zone, day, switching } = useClock();
   const [chosenThrough, setThrough] = useState<string>();
   const through = chosenThrough ?? day;
-  const rule = draft?.rule ??
-    task.recurrence ?? {
-      frequency: "weekly",
-      start: task.planned_date || day,
-      timezone: zone,
-      interval: 1,
-      until: null,
-    };
-  const stepInput = useDraftInput(step);
-  const startInput = useDraftInput(rule.start);
-  const untilInput = useDraftInput(rule.until ?? "");
-  const intervalInput = useDraftInput(String(rule.interval || ""));
-  const throughInput = useDraftInput(through);
+  const savedRule = task.recurrence ?? {
+    frequency: "weekly",
+    start: task.planned_date || day,
+    timezone: zone,
+    interval: 1,
+    until: null,
+  };
+  const initial = { ...savedRule, interval: String(savedRule.interval) };
   // A step or attachment can advance the task version without changing the
   // rule being edited. Include concurrent alternatives even if the winner
   // is unchanged, then check the latest observed task version at commit.
   const basis = JSON.stringify([task.recurrence, task.conflicts?.recurrence]);
+  // A new task read can arrive after a native edit but before onChange.
+  // Adopt a changed rule after checking the controls of the previous rule.
+  const [shown, show] = useState({ basis, rule: initial });
+  const rule = draft?.rule ?? shown.rule;
+  const zoneSource = useRef<typeof shown | null>(null);
+  const stepInput = useDraftInput(step);
+  const frequencyInput = useDraftSelect(rule.frequency);
+  const startInput = useDraftInput(rule.start);
+  const untilInput = useDraftInput(rule.until ?? "");
+  const intervalInput = useDraftInput(rule.interval);
+  const throughInput = useDraftInput(through);
+  useLayoutEffect(() => {
+    if (
+      shown.basis === basis &&
+      (task.recurrence ||
+        (shown.rule.start === initial.start &&
+          shown.rule.timezone === initial.timezone))
+    )
+      return;
+    const end = untilInput.ref.current;
+    if (!draft && end) {
+      const native = {
+        ...shown.rule,
+        frequency: frequencyInput.ref.current?.value ?? shown.rule.frequency,
+        interval: intervalInput.ref.current?.value ?? shown.rule.interval,
+        start: startInput.ref.current?.value ?? shown.rule.start,
+        until: end.validity.badInput ? "" : end.value || null,
+      };
+      if (JSON.stringify(native) !== JSON.stringify(shown.rule))
+        setDraft({ basis: shown.basis, rule: native });
+    }
+    show({ basis, rule: initial });
+  });
   const staleRule = !!draft && draft.basis !== basis;
   // Generation copies title, notes, list, priority and tags. The editor may
   // still show the prior values after a background refresh of the rule.
   const staleSource = editorVersion !== task.version;
+  const interval = Number(rule.interval);
   const invalidInterval =
-    !Number.isInteger(rule.interval) ||
-    rule.interval < 1 ||
-    rule.interval > 365;
-  function editRule(fields: Partial<Rule>) {
-    const next = { ...rule, ...fields };
+    !Number.isInteger(interval) ||
+    interval < 1 ||
+    interval > 365 ||
+    hasFraction(rule.interval);
+  const invalidDates = !rule.start || rule.until === "";
+  function editRule(fields: Partial<RuleDraft>, source = draft ?? shown) {
+    const next = { ...source.rule, ...fields };
     setDraft(
-      !staleRule && JSON.stringify(next) === JSON.stringify(task.recurrence)
+      source.basis === basis &&
+        task.recurrence &&
+        JSON.stringify(next) === JSON.stringify(initial)
         ? null
-        : { basis: draft?.basis ?? basis, rule: next },
+        : { basis: source.basis, rule: next },
     );
+  }
+  function readUntil({
+    currentTarget: input,
+  }: SyntheticEvent<HTMLInputElement>) {
+    // A partial date ("") and an intentional clear (null) can alternate
+    // without changing input.value or firing a native change event.
+    const until = input.validity.badInput ? "" : input.value || null;
+    if (until !== rule.until) editRule({ until });
   }
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -268,7 +327,7 @@ export function TaskExtras({
   };
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
     if (op === "set_recurrence") {
-      await changeItem(op, rule);
+      await changeItem(op, { ...rule, interval });
       setDraft(null);
       return;
     }
@@ -489,8 +548,7 @@ export function TaskExtras({
             return (
               <div className="line" key={s.id}>
                 <label className="check" {...press}>
-                  <input
-                    type="checkbox"
+                  <ActionCheckbox
                     disabled={blockChanges}
                     checked={s.completed}
                     onChange={onChange}
@@ -623,7 +681,7 @@ export function TaskExtras({
               <label>
                 {t("频率", "Frequency")}
                 <select
-                  value={rule.frequency}
+                  {...frequencyInput}
                   onChange={(e) => editRule({ frequency: e.target.value })}
                 >
                   {[
@@ -643,6 +701,7 @@ export function TaskExtras({
                 <input
                   type="date"
                   {...startInput}
+                  aria-invalid={!rule.start}
                   onChange={(e) => editRule({ start: e.target.value })}
                 />
               </label>
@@ -656,9 +715,7 @@ export function TaskExtras({
                   max={365}
                   aria-invalid={invalidInterval}
                   {...intervalInput}
-                  onChange={(e) =>
-                    editRule({ interval: Number(e.target.value) })
-                  }
+                  onChange={(e) => editRule({ interval: e.target.value })}
                 />
                 {invalidInterval && (
                   <span className="meta" role="alert">
@@ -673,15 +730,35 @@ export function TaskExtras({
                 {t("结束日期（可选）", "End date (optional)")}
                 <input
                   type="date"
+                  // Discard native date segments even if both rules end in a blank.
+                  key={draft?.basis ?? shown.basis}
                   {...untilInput}
-                  onChange={(e) => editRule({ until: e.target.value || null })}
+                  aria-invalid={rule.until === ""}
+                  onChange={readUntil}
+                  onKeyUp={readUntil}
+                  onBlur={readUntil}
                 />
               </label>
             </div>
+            {invalidDates && (
+              <p role="alert" className="meta">
+                {!rule.start
+                  ? t("请补全起始日期。", "Complete the start date.")
+                  : t(
+                      "请补全或清空结束日期。",
+                      "Complete or clear the end date.",
+                    )}
+              </p>
+            )}
             <ZonePicker
               label={t("规则时区", "Rule time zone")}
               value={rule.timezone}
-              change={(timezone) => editRule({ timezone })}
+              onOpen={() => {
+                zoneSource.current = draft ?? shown;
+              }}
+              change={(timezone) =>
+                editRule({ timezone }, zoneSource.current ?? undefined)
+              }
             />
             <p className="meta">
               {t(
@@ -721,7 +798,9 @@ export function TaskExtras({
             )}
             <button
               type="button"
-              disabled={blockChanges || staleRule || invalidInterval}
+              disabled={
+                blockChanges || staleRule || invalidInterval || invalidDates
+              }
               {...guard(
                 () => [confirmationKey, basis, JSON.stringify(rule)],
                 () => void run(() => applyRule("set_recurrence")),
@@ -742,9 +821,18 @@ export function TaskExtras({
               <input
                 type="date"
                 {...throughInput}
+                aria-invalid={!through}
                 onChange={(e) => setThrough(e.target.value)}
               />
             </label>
+            {!through && (
+              <p role="alert" className="meta">
+                {t(
+                  "请补全生成截止日。",
+                  "Complete the date for generating occurrences.",
+                )}
+              </p>
+            )}
             {pendingList ? null : !currentList ? (
               <p className="meta" role="status">
                 {t(
@@ -774,6 +862,7 @@ export function TaskExtras({
                 readFailed ||
                 task.deleted ||
                 staleSource ||
+                !through ||
                 !!draft ||
                 !task.recurrence ||
                 !!task.conflicts?.recurrence

@@ -80,7 +80,7 @@ function availableZones() {
   return directory;
 }
 
-type ZoneProps =
+type ZoneProps = { onOpen?: () => void } & (
   | {
       label: string;
       value?: string;
@@ -92,7 +92,8 @@ type ZoneProps =
       value: string;
       change: (zone: string) => void;
       followSystem?: false;
-    };
+    }
+);
 
 export function ZonePicker(props: ZoneProps) {
   const { system } = useClock();
@@ -168,7 +169,10 @@ export function ZonePicker(props: ZoneProps) {
         items={options.items}
         selected={[selected]}
         empty={value ? zoneLabel(value, lang) : follow}
-        onOpen={load}
+        onOpen={() => {
+          props.onOpen?.();
+          void load();
+        }}
         preview={{
           limit: options.limit,
           label: t("查看全部城市", "Show all cities"),

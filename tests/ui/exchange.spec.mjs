@@ -489,3 +489,29 @@ for (const [op, label] of [
     },
   );
 }
+
+test("全部范围预览不依赖旧目录，但不能跨工作区执行", async ({ app }) => {
+  const { page, call } = app;
+  const backup = await prepareAdoption(app);
+  await jump(page, "data");
+  const hold = app.holdNextRequest("preview_export");
+  const preview = button(page, "预览范围");
+  try {
+    await preview.click();
+    await hold.received;
+    await call("restore_backup", { path: backup });
+  } finally {
+    hold.release();
+  }
+  await expect(page.getByRole("alert")).toContainText("工作区已切换");
+  await expect(button(page, "保存 JSON…")).toHaveCount(0);
+  await jump(page, "all");
+  await expect(page.locator(".task-content")).toHaveCount(1);
+  await jump(page, "data");
+  await call("save_task", { task: { title: "第二项" } });
+  await preview.click();
+  const doc = await savePreview(app, "all-current.json");
+  expect(doc.tasks.map((t) => t.title).sort()).toEqual(
+    ["原任务", "第二项"].sort(),
+  );
+});

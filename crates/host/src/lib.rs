@@ -30,7 +30,12 @@ pub fn local_command(
         op,
         "save_task" | "create_list" | "create_tag" | "create_group"
     );
-    if ui_receipt || matches!(op, "file_import" | "backup" | "save_view") {
+    if ui_receipt
+        || matches!(
+            op,
+            "file_import" | "backup" | "save_view" | "preview_export"
+        )
+    {
         let fields = input.as_object_mut().context("invalid_object")?;
         if let Some(expected) = fields.remove("expected_workspace_id") {
             ensure!(expected == db.workspace_id()?, "workspace_changed");

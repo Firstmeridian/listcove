@@ -329,10 +329,16 @@ export function DataSettings({
                   tasks: number;
                   files: number;
                   revision: string;
-                }>("preview_export", options);
-                // The displayed category names and the preview must come
-                // from the same revision, even before a sync notification.
-                if (result.revision !== data.revision)
+                }>("preview_export", {
+                  ...options,
+                  expected_workspace_id: data.workspace_id,
+                });
+                // Category labels and selected rows describe an earlier
+                // snapshot. A date-only query uses no names from that snapshot.
+                if (
+                  (scopeNames || scope === "selected") &&
+                  result.revision !== data.revision
+                )
                   throw Error("workspace changed since preview");
                 setPreview({
                   key,

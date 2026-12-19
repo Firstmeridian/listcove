@@ -66,10 +66,26 @@
     form.querySelector('button[type="submit"]').click();
     await wait(() => !detail.isConnected);
     (await wait(() => document.querySelector('[data-nav="settings"]'))).click();
-    (await wait(() => document.querySelector("main:not([inert]) .about-link"))).click();
+    const entry = await wait(() => document.querySelector("main:not([inert]) .about-link"));
+    const entryVersion = entry.querySelector("small")?.textContent;
+    if (!entryVersion || entryVersion !== aboutMenu[0]) throw Error("Settings version differs from About");
+    entry.click();
     const aboutSettings = await aboutRows();
     if (JSON.stringify(aboutMenu) !== JSON.stringify(aboutSettings)) throw Error("About build information differs");
-    await emit("qc-native-result", {passed:true, aboutMenu, aboutSettings, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
+    // Exercise the actual Tauri event path with a distinct caller ID.
+    // The browser suite controls the relative timing of two separate pages.
+    document.querySelector('[data-nav="ai"]').click();
+    const client = (name) => [...document.querySelectorAll("details.client summary")].find(node => node.textContent.includes(name));
+    await wait(() => client("native-window-acceptance"));
+    const origin = crypto.randomUUID();
+    const {workspace_id: expected_workspace_id} = await invoke("dispatch", {op:"workspace_meta", input:{}});
+    const {id} = await invoke("dispatch", {op:"ai_create", origin, input:{
+      name:"native-event-client", expected_workspace_id, request_id:crypto.randomUUID()
+    }});
+    await wait(() => client(id));
+    await invoke("dispatch", {op:"ai_revoke", origin, input:{id, expected_workspace_id}});
+    await wait(() => !client(id) && client("native-window-acceptance"));
+    await emit("qc-native-result", {passed:true, accessEvents:true, entryVersion, aboutMenu, aboutSettings, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {
     await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});

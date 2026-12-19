@@ -1,4 +1,4 @@
-"""Verify native Enter and Space handling in the production ListCove UI under WKWebView."""
+"""Verify native keyboard and pointer handling in the production ListCove UI under WKWebView."""
 import argparse
 import json
 import platform
@@ -16,6 +16,8 @@ from scripts.platform.install_smoke import driver_input, file_sha256
 
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
 SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
+REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
+ABOUT = ("about-click", "about-escape")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -52,6 +54,9 @@ def run_case(tmp, driver, mode):
     if mode in SPACE:
         peer = prepare_peer(driver, workspace, mode)
         commands.update({"set_step", "generate_occurrences", "test_merge_peer"})
+    elif mode in REVOKE:
+        driver_input(driver, workspace, {"op": "ai_create", "input": {"name": "WK-client"}})
+        commands.update({"ai_state", "ai_revoke"})
     else:
         driver_input(driver, workspace, {"op": "create_tag", "input": {"name": "WK-tag"}})
     script = tmp / "case.js"
@@ -79,7 +84,7 @@ def run_case(tmp, driver, mode):
             if request["op"] not in commands:
                 self.send_error(400)
                 return
-            if request["op"] in ("save_task", "generate_occurrences", "set_step"):
+            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke"):
                 writes.append(request["op"])
             host.stdin.write(json.dumps(request).encode() + b"\n")
             host.stdin.flush()
@@ -107,6 +112,10 @@ def run_case(tmp, driver, mode):
                 worker.join()
     if host.returncode:
         raise RuntimeError(f"Rust host exited with code {host.returncode}")
+    if mode in REVOKE:
+        clients = driver_input(driver, workspace, {"op": "ai_state", "input": {}})["clients"]
+        trace.update(remaining=len(clients), writes=writes)
+        return trace
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
     if mode in SPACE:
@@ -163,6 +172,24 @@ def main():
             result["cases"][mode] = trace
             print(mode, trace, flush=True)
             verify_space(mode, trace)
+        for mode in (*REVOKE, *ABOUT):
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            if trace["errors"] or trace["submits"]:
+                raise RuntimeError(f"Unexpected error or submit at {mode}")
+            if mode in REVOKE:
+                twice = mode == "revoke-twice"
+                repeats = [False] if mode == "revoke-once" else [False, mode == "revoke-held"]
+                if (trace["repeats"] != repeats
+                        or any(key != "Enter" or not same or not trusted for key, same, _, trusted in trace["keys"])
+                        or trace["writes"] != (["ai_revoke"] if twice else [])
+                        or trace["remaining"] != int(not twice)):
+                    raise RuntimeError(f"Unexpected revocation at {mode}")
+            elif (trace["draft"] != ["Draft", "Unconfirmed"] or trace["save_requests"] or trace["saved_titles"]
+                  or (mode == "about-click" and not trace.get("trustedClick"))
+                  or (mode == "about-escape" and trace["keys"] != [["Escape", True, "button", True]])):
+                raise RuntimeError(f"Unexpected draft or focus at {mode}")
         if args.receipt:
             args.receipt.parent.mkdir(parents=True, exist_ok=True)
             with args.receipt.open("x", encoding="utf-8") as fp:

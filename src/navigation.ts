@@ -17,7 +17,11 @@ export function usePageTransition() {
       main.removeAttribute("aria-hidden");
       flushSync(change);
     };
-    if (samePage || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (
+      samePage ||
+      document.hidden ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
       commit();
       return;
     }

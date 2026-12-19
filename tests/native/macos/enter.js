@@ -45,6 +45,16 @@ window.__TAURI_INTERNALS__ = {
           payload: null,
         });
     }
+    if (cmd === "plugin:event|listen" && args.event === "show-about")
+      window.openAbout = () =>
+        callbacks.get(args.handler)({ event: args.event, payload: null });
+    if (cmd === "build_info")
+      return {
+        version: "test",
+        build: null,
+        platform: "macos",
+        arch: "aarch64",
+      };
     if (cmd.startsWith("plugin:event")) return 1;
     if (cmd !== "dispatch") throw Error(cmd);
     const response = await fetch("/form", {
@@ -127,9 +137,81 @@ async function exerciseSpace() {
   );
 }
 
+async function exerciseRevoke() {
+  (await find('[data-nav="ai"]')).click();
+  (await find("details.client summary")).click();
+  target = await find("details.client .danger");
+  target.focus();
+  trace.repeats = [];
+  window.addEventListener("keydown", (e) => trace.repeats.push(e.repeat), true);
+  const press = (phase) =>
+    window.webkit.messageHandlers.press.postMessage(phase);
+  press("down");
+  await waitFor(() => target.textContent.includes("确认"));
+  if (mode === "revoke-twice") press("up");
+  if (mode !== "revoke-once") press(mode === "revoke-held" ? "repeat" : "down");
+  press("up");
+  await waitFor(() => trace.keys.length === (mode === "revoke-once" ? 1 : 2));
+  if (mode === "revoke-twice") await waitFor(() => !target.isConnected);
+  // Allow WebKit to finish the default action before closing the host.
+  await sleep(200);
+}
+
+async function exerciseAbout(title) {
+  function fill(input, value) {
+    input.focus();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  await find('.tasks[aria-busy="false"]');
+  fill(title, "Draft");
+  (await find('.composer button[aria-label="标签"]')).click();
+  (
+    await waitFor(() =>
+      Array.from(document.querySelectorAll(".composer button")).find(
+        (b) => b.textContent === "新增标签",
+      ),
+    )
+  ).click();
+  const field = await find('.composer input[aria-label="新增标签"]');
+  fill(field, "Unconfirmed");
+  await waitFor(() => document.activeElement === field);
+  window.openAbout();
+  target = await find("dialog.about .dialog-title button");
+  await waitFor(() => document.activeElement === target);
+  if (mode === "about-escape")
+    window.webkit.messageHandlers.escape.postMessage("press");
+  else {
+    window.addEventListener(
+      "pointerdown",
+      (e) => (trace.trustedClick = e.isTrusted && target.contains(e.target)),
+      { capture: true, once: true },
+    );
+    const rect = target.getBoundingClientRect();
+    window.webkit.messageHandlers.mouse.postMessage([
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+    ]);
+  }
+  await waitFor(() => !target.isConnected);
+  await waitFor(() => document.activeElement === field);
+  trace.draft = [title.value, field.value];
+}
+
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.startsWith("revoke-")) {
+      await exerciseRevoke();
+      return;
+    }
+    if (mode.startsWith("about-")) {
+      await exerciseAbout(title);
+      return;
+    }
     if (mode.includes("-")) {
       await exerciseSpace();
       return;

@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-// Deliver native Return or split Space events to this WKWebView only, without sending
+// Deliver keyboard and mouse events to this WKWebView only, without sending
 // global keystrokes or changing the foreground application.
 final class Bridge: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -13,17 +13,34 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             exit(0)
         }
         guard let web = message.webView, let window = web.window else { exit(4) }
+        if message.name == "mouse" {
+            guard let pos = message.body as? [Double], pos.count == 2 else { exit(6) }
+            let point = NSPoint(x: pos[0], y: web.bounds.height - pos[1])
+            for type in [NSEvent.EventType.leftMouseDown, NSEvent.EventType.leftMouseUp] {
+                let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+            }
+            return
+        }
+        let phase = message.body as? String
         let space = message.name == "space"
-        let events: [NSEvent.EventType] = space
-            ? [message.body as? String == "down" ? .keyDown : .keyUp]
-            : [.keyDown, .keyUp]
-        let text = space ? " " : "\r"
+        let escape = message.name == "escape"
+        let events: [NSEvent.EventType]
+        switch phase {
+        case "up": events = [.keyUp]
+        case "down", "repeat": events = [.keyDown]
+        default: events = [.keyDown, .keyUp]
+        }
+        let text = space ? " " : escape ? "\u{1b}" : "\r"
         for type in events {
             let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: text, charactersIgnoringModifiers: text,
-                isARepeat: false, keyCode: space ? 49 : 36)!
+                isARepeat: phase == "repeat", keyCode: space ? 49 : escape ? 53 : 36)!
             if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
         }
     }
@@ -33,7 +50,7 @@ let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 let bridge = Bridge()
-for name in ["press", "space", "done"] {
+for name in ["press", "space", "escape", "mouse", "done"] {
     config.userContentController.add(bridge, name: name)
 }
 let script = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)

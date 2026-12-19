@@ -37,8 +37,8 @@ export type Intent = {
   tag_ids: string[];
   priority: boolean;
   planned_date: string;
-  due: [string, string, string];
-  reminder: string;
+  due: [string, string, string, string];
+  reminder: [string, string];
 };
 export function changedInputs(submitted: Intent, draft: Intent) {
   return new Set(
@@ -131,6 +131,7 @@ export function sameProjection(a: Detail, b: Detail) {
         second = b.editor_times[key];
       return (
         first?.local === second?.local &&
+        first?.zone === second?.zone &&
         first?.ambiguous === second?.ambiguous &&
         first?.offset === second?.offset
       );

@@ -502,3 +502,140 @@ test("只改备注保留宿主接受的原始标题边界字符", async ({ app }
   expect(receipt.notes).toBe("只改备注");
   expect(app.requests("save_task")[0].task).not.toHaveProperty("title");
 });
+
+test.describe("重试时的录入时区", () => {
+  test.use({ timezoneId: "" });
+
+  async function openTimed(app, task) {
+    const { page } = app;
+    const session = await page.context().newCDPSession(page);
+    async function zone(timezoneId) {
+      await session.send("Emulation.setTimezoneOverride", { timezoneId });
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    }
+    await zone("Asia/Hong_Kong");
+    const row = await app.call("save_task", {
+      task: { title: "时刻草稿", notes: "A", ...task },
+    });
+    await page.reload();
+    const form = await edit(app, page, row);
+    await form.notes.fill("B");
+    return {
+      ...form,
+      task: row,
+      async changeZone() {
+        const read = app.observeReply(
+          "get_task",
+          (i) => form.same(i) && i.timezone === "UTC",
+        );
+        await zone("UTC");
+        expect((await read).editor_times.timezone).toBe("UTC");
+        await expect(form.dialog).toContainText("仍按香港时间保存");
+      },
+    };
+  }
+
+  for (const [field, other] of [
+    ["reminder", null],
+    ["reminder", "due"],
+    ["due", "reminder"],
+  ]) {
+    test(`丢回执后新填 ${field}，保留香港时刻及${other ?? "空白"}的最新读回`, async ({
+      app,
+    }) => {
+      const existing = { at: "2027-03-04T08:01:29Z", timezone: "UTC" };
+      const view = await openTimed(app, other ? { [other]: existing } : {});
+      const { dialog, task, same, save } = view;
+      const committed = await loseReply(app, view);
+      if (field === "due")
+        await dialog.getByLabel("截止类型").selectOption("time");
+      const input = dialog.locator("#detail-" + field);
+      await input.fill("2027-03-04T18:00");
+      await expect(save).toBeEnabled();
+      // Only the other field is edited outside the dialog. Its seconds
+      // and its own projection must survive the later, separate save.
+      const update = { at: "2027-03-04T04:00:31Z", timezone: "UTC" };
+      const latest =
+        other === "reminder"
+          ? await app.call("update_task", { id: task.id, reminder: update })
+          : committed;
+      await view.changeZone();
+      const replay = app.observeReply("save_task", same);
+      await button(dialog, "重试上次保存").click();
+      expect(await replay).toEqual(committed);
+      await expect(dialog.getByRole("alert")).toContainText("当前输入尚未保存");
+      expect.soft(await dialog.innerText()).toContain("仍按香港时间保存");
+      await expect(input).toHaveValue("2027-03-04T18:00");
+      if (other)
+        await expect(dialog.locator("#detail-" + other)).toHaveValue(
+          other === "reminder" ? "2027-03-04T04:00" : "2027-03-04T08:01",
+        );
+      const result = app.observeReply("save_task", same);
+      await save.click();
+      await result;
+      const [first, again, last] = app.requests("save_task");
+      expect(again).toEqual(first);
+      expect(last.expected_version).toBe(latest.version);
+      if (other) expect(last.task).not.toHaveProperty(other);
+      await app.restart();
+      const fresh = await app.call("get_task", { id: task.id });
+      if (other)
+        expect(fresh[other]).toEqual(other === "reminder" ? update : existing);
+      expect(fresh[field]).toEqual({
+        at: "2027-03-04T10:00:00.000Z",
+        timezone: "Asia/Hong_Kong",
+      });
+    });
+  }
+
+  for (const [reenter, prior] of [
+    [false, false],
+    [true, false],
+    [true, true],
+  ]) {
+    test(`${prior ? "原有" : "新增"}提醒换区后${reenter ? "清空再填相同读数是新意图" : "未改输入仍原样重放"}`, async ({
+      app,
+    }) => {
+      const view = await openTimed(
+        app,
+        prior
+          ? {
+              reminder: { at: "2027-03-04T10:00:29Z", timezone: "UTC" },
+            }
+          : {},
+      );
+      const { dialog, task, same, save } = view;
+      const input = dialog.locator("#detail-reminder");
+      await input.fill("2027-03-04T18:00");
+      const committed = await loseReply(app, view);
+      await view.changeZone();
+      if (reenter) {
+        await input.fill("");
+        await expect(dialog).not.toContainText("仍按香港时间保存");
+        await input.fill("2027-03-04T18:00");
+        await save.click();
+        await expect(dialog.getByRole("alert")).toContainText("输入已改变");
+        expect(app.requests("save_task")).toHaveLength(1);
+      }
+      const replay = app.observeReply("save_task", same);
+      await (reenter ? button(dialog, "重试上次保存") : save).click();
+      expect(await replay).toEqual(committed);
+      if (reenter) {
+        await expect(input).toHaveValue("2027-03-04T18:00");
+        const last = app.observeReply("save_task", same);
+        await save.click();
+        await last;
+      }
+      await expect(dialog).toHaveCount(0);
+      const requests = app.requests("save_task");
+      expect(requests[1]).toEqual(requests[0]);
+      expect(requests).toHaveLength(reenter ? 3 : 2);
+      await app.restart();
+      expect((await app.call("get_task", { id: task.id })).reminder).toEqual(
+        reenter
+          ? { at: "2027-03-04T18:00:00.000Z", timezone: "UTC" }
+          : committed.reminder,
+      );
+    });
+  }
+});

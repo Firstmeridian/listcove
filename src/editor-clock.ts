@@ -5,10 +5,39 @@ import {
   errorMessage,
   useText,
   type CivilTime,
+  type Task,
   type TimeIntent,
 } from "./model";
 
 type Resolved = { intent: TimeIntent; clock: CivilTime };
+
+// Keep the wall time, zone, and original instant together. Replaying an
+// earlier save may refresh the other field in a different zone.
+type TimeField = {
+  local: string;
+  zone?: string;
+  initial?: CivilTime & { zone: string };
+  original?: TimeIntent;
+};
+
+export function timeField(
+  task: Task | undefined,
+  field: "due" | "reminder",
+): TimeField {
+  const initial = task?.editor_times?.[field];
+  const original = task?.[field];
+  return initial && original && "at" in original
+    ? { local: initial.local, zone: initial.zone, initial, original }
+    : { local: "" };
+}
+
+export function enterTime(
+  field: TimeField,
+  local: string,
+  zone: string,
+): TimeField {
+  return { ...field, local, zone: local ? zone : undefined };
+}
 
 // The WebView and Rust core can ship different time-zone data. Only compare
 // them for a local hint. Selection, filtering and saving all use Rust.
@@ -29,12 +58,15 @@ function systemMinute(instant: string, zone: string) {
 }
 
 export function useEditorTime(
-  local: string,
+  field: TimeField,
   timezone: string,
-  initial?: CivilTime,
-  original?: TimeIntent | null,
+  enabled = true,
 ) {
   const t = useText();
+  const local = enabled ? field.local : "";
+  // Re-entering an identical minute preserves the exact instant only in
+  // its original zone. Clearing both controls releases the draft's zone.
+  const initial = field.initial?.zone === timezone ? field.initial : undefined;
   // Each field retries its own read. Neither a save nor a change to the
   // other field can restart it or reuse a reply for an older wall time.
   const [attempt, setAttempt] = useState(0);
@@ -73,7 +105,11 @@ export function useEditorTime(
   }, [request, attempt]);
   const result = request && reply?.request === request ? reply : undefined;
   const pending = !!request && !result;
-  const intent = request ? result?.choice?.intent : local ? original : null;
+  const intent = request
+    ? result?.choice?.intent
+    : local
+      ? field.original
+      : null;
   const clock = request ? result?.choice?.clock : initial;
   const system = useMemo(
     () => intent && systemMinute(intent.at, timezone),
@@ -106,5 +142,12 @@ export function useEditorTime(
       : retry
         ? t("暂时无法换算此时间", "Could not resolve this time")
         : undefined;
-  return { intent, clock, pending, error, retry, hint };
+  return {
+    intent,
+    clock: clock && { ...clock, zone: timezone },
+    pending,
+    error,
+    retry,
+    hint,
+  };
 }

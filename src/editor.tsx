@@ -16,7 +16,7 @@ import {
   type WorkspaceMeta,
   type Task,
 } from "./model";
-import { useEditorTime } from "./editor-clock";
+import { enterTime, timeField, useEditorTime } from "./editor-clock";
 import { TaskExtras, useExtraDrafts, type PendingExtra } from "./extras";
 import {
   saveTask,
@@ -110,29 +110,19 @@ export function Editor({
   const [dueDate, setDueDate] = useState(
     originalDue && "date" in originalDue ? originalDue.date : (due ?? ""),
   );
-  // Keep the zone that the displayed wall times came from. Empty drafts
-  // follow the system until the first time is entered.
   const initialTimes = original?.editor_times;
-  const [dueTime, setDueTime] = useState(initialTimes?.due?.local ?? ""),
-    [reminder, setReminder] = useState(initialTimes?.reminder?.local ?? "");
+  const [dueField, setDueField] = useState(() => timeField(original, "due")),
+    [alarmField, setAlarmField] = useState(() =>
+      timeField(original, "reminder"),
+    );
+  const dueTime = dueField.local,
+    reminder = alarmField.local;
   const { zone, system, switching } = useClock();
-  const [enteredZone, setEnteredZone] = useState<string>();
-  const editZone =
-    initialTimes?.due || initialTimes?.reminder
-      ? initialTimes.timezone
-      : (enteredZone ?? zone);
-  const deadline = useEditorTime(
-    dueMode === "time" ? dueTime : "",
-    editZone,
-    initialTimes?.due,
-    timedDue,
-  );
-  const alarm = useEditorTime(
-    reminder,
-    editZone,
-    initialTimes?.reminder,
-    original?.reminder,
-  );
+  // Empty fields follow the other displayed time, or the selected zone.
+  const dueZone = dueField.zone ?? alarmField.zone ?? zone;
+  const alarmZone = alarmField.zone ?? dueField.zone ?? zone;
+  const deadline = useEditorTime(dueField, dueZone, dueMode === "time");
+  const alarm = useEditorTime(alarmField, alarmZone);
   const resolving = switching || deadline.pending || alarm.pending;
   const timeError = (time: ReturnType<typeof useEditorTime>, id: string) =>
     time.error && (
@@ -148,12 +138,10 @@ export function Editor({
   const dueId = quick ? "quick-due" : "detail-due";
   const alarmId = quick ? "quick-reminder" : "detail-reminder";
   function editClock(field: "due" | "reminder", value: string) {
-    const other = field === "due" ? reminder : dueTime;
-    setEnteredZone(value || other ? editZone : undefined);
     if (field === "due") {
-      editField(setDueTime, value);
+      editField(setDueField, enterTime(dueField, value, dueZone));
       if (!value) setDueDate("");
-    } else editField(setReminder, value);
+    } else editField(setAlarmField, enterTime(alarmField, value, alarmZone));
   }
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
@@ -215,10 +203,12 @@ export function Editor({
       plan !== (original.planned_date ?? "") ||
       dueMode !== (timedDue ? "time" : "date") ||
       (dueMode === "time"
-        ? dueTime !== (initialTimes?.due?.local ?? "")
+        ? dueTime !== (initialTimes?.due?.local ?? "") ||
+          (!!dueTime && dueZone !== initialTimes?.due?.zone)
         : dueDate !==
           (originalDue && "date" in originalDue ? originalDue.date : "")) ||
       reminder !== (initialTimes?.reminder?.local ?? "") ||
+      (!!reminder && alarmZone !== initialTimes?.reminder?.zone) ||
       tags.length !== original.tag_ids.length ||
       tags.some((id, i) => id !== original.tag_ids[i]));
   function editField<T>(setValue: (value: T) => void, value: T) {
@@ -234,8 +224,8 @@ export function Editor({
     list_id: effectiveList,
     tag_ids: tags,
     planned_date: plan,
-    due: [dueMode, dueDate, dueTime],
-    reminder,
+    due: [dueMode, dueDate, dueTime, dueTime && dueZone],
+    reminder: [reminder, reminder && alarmZone],
   });
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -330,7 +320,7 @@ export function Editor({
       input,
       intent: intent(),
       times: {
-        timezone: editZone,
+        timezone: zone,
         due: nextDue && "at" in nextDue ? deadline.clock : undefined,
         reminder: alarm.intent ? alarm.clock : undefined,
       },
@@ -373,11 +363,9 @@ export function Editor({
       if (!keep.has("due")) {
         setDueMode(next.editor_times.due ? "time" : "date");
         setDueDate(next.due && "date" in next.due ? next.due.date : "");
-        setDueTime(next.editor_times.due?.local ?? "");
+        setDueField(timeField(next, "due"));
       }
-      if (!keep.has("reminder"))
-        setReminder(next.editor_times.reminder?.local ?? "");
-      if (!keep.has("due") && !keep.has("reminder")) setEnteredZone(undefined);
+      if (!keep.has("reminder")) setAlarmField(timeField(next, "reminder"));
       if (keep.size) {
         if (retryOverlaps(keep, receipt.task, next, snapshot.tags)) {
           setRetryConflict(true);
@@ -592,13 +580,22 @@ export function Editor({
               />
             </div>
           </fieldset>
-          {zone !== editZone && (
+          {dueZone !== alarmZone ? (
             <p className="meta" role="status">
               {t(
-                `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(editZone, lang)}时间保存。`,
-                `The time zone changed. This draft still uses ${zoneLabel(editZone, lang)} time for due times and reminders.`,
+                `截止仍按${zoneLabel(dueZone, lang)}时间保存，提醒仍按${zoneLabel(alarmZone, lang)}时间保存。`,
+                `Due uses ${zoneLabel(dueZone, lang)} time. Reminders use ${zoneLabel(alarmZone, lang)} time.`,
               )}
             </p>
+          ) : (
+            zone !== dueZone && (
+              <p className="meta" role="status">
+                {t(
+                  `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(dueZone, lang)}时间保存。`,
+                  `The time zone changed. This draft still uses ${zoneLabel(dueZone, lang)} time for due times and reminders.`,
+                )}
+              </p>
+            )
           )}
           <div className="columns date-fields">
             <label>

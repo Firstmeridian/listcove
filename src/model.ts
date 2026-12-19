@@ -27,10 +27,12 @@ export type Category = {
 };
 export type TimeIntent = { at: string; timezone: string };
 export type CivilTime = { local: string; offset: string; ambiguous: boolean };
+// A task read projects both fields in one zone. A local save can combine
+// a retained draft in its entry zone with another field from a newer read.
 export type EditorTimes = {
   timezone: string;
-  due?: CivilTime;
-  reminder?: CivilTime;
+  due?: CivilTime & { zone: string };
+  reminder?: CivilTime & { zone: string };
 };
 export type Due = TimeIntent | { date: string };
 export type Step = { id: string; title: string; completed: boolean };

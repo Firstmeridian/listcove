@@ -141,10 +141,10 @@ export function readResult(input: ReadInput, value: unknown): Detail {
       object(times) &&
       text(times.timezone) &&
       times.timezone === input.timezone &&
-      (value.due && "at" in value.due
-        ? clock(times.due)
-        : times.due === undefined) &&
-      (value.reminder ? clock(times.reminder) : times.reminder === undefined) &&
+      (times.due === undefined || clock(times.due)) &&
+      (times.reminder === undefined || clock(times.reminder)) &&
+      !!(value.due && "at" in value.due) === (times.due !== undefined) &&
+      !!value.reminder === (times.reminder !== undefined) &&
       (list === null
         ? unassigned === true
         : object(list) &&
@@ -157,7 +157,14 @@ export function readResult(input: ReadInput, value: unknown): Detail {
         ...value,
         kind: "detail",
         active_list: list as ActiveList | null,
-        editor_times: times as EditorTimes,
+        editor_times: {
+          timezone: input.timezone,
+          due: times.due && { ...times.due, zone: input.timezone },
+          reminder: times.reminder && {
+            ...times.reminder,
+            zone: input.timezone,
+          },
+        },
       };
   }
   throw Error("invalid_task_detail");

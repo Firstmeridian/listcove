@@ -108,6 +108,38 @@ test("a raw or mismatched response cannot open the editor or advance its basis",
   }
 });
 
+test("a clock projection carries the read zone even for equal local minutes", () => {
+  const clock = {
+    local: "2026-12-19T12:00",
+    offset: "+00:00",
+    ambiguous: false,
+  };
+  const timed = {
+    ...row,
+    reminder: { at: "2026-12-19T12:00:11Z", timezone: "UTC" },
+    editor_times: { ...times, reminder: clock },
+  };
+  const current = readResult(read, timed);
+  const other = structuredClone(current);
+  other.editor_times.reminder.zone = "Europe/London";
+  assert.equal(current.editor_times.reminder.zone, "UTC");
+  assert.equal(sameProjection(current, other), false);
+  for (const invalid of [
+    { ...timed, editor_times: times },
+    { ...timed, reminder: null },
+    {
+      ...timed,
+      due: { date: "2026-12-19" },
+      editor_times: { ...timed.editor_times, due: clock },
+    },
+    {
+      ...timed,
+      editor_times: { ...times, reminder: { ...clock, offset: null } },
+    },
+  ])
+    assert.throws(() => readResult(read, invalid), /invalid_task_detail/);
+});
+
 test("only post-dispatch edits survive retry and concurrent edits are never silently overwritten", () => {
   const sent = {
     title: raw.title,
@@ -116,8 +148,8 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
     tag_ids: raw.tag_ids,
     priority: false,
     planned_date: "",
-    due: ["date", "", ""],
-    reminder: "",
+    due: ["date", "", "", ""],
+    reminder: ["", ""],
   };
   const saved = { ...raw, notes: "B", version: "v2" };
   assert.equal(changedInputs(sent, structuredClone(sent)).size, 0);
@@ -128,10 +160,10 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
     ["tag_ids", ["draft-tag"], []],
     ["priority", true, "important"],
     ["planned_date", "2026-12-19", "2026-12-20"],
-    ["due", ["time", "", "2026-12-19T15:00"], { date: "2026-12-20" }],
+    ["due", ["time", "", "2026-12-19T15:00", "UTC"], { date: "2026-12-20" }],
     [
       "reminder",
-      "2026-12-19T14:00",
+      ["2026-12-19T14:00", "UTC"],
       { at: "2026-12-20T10:00:00Z", timezone: "UTC" },
     ],
   ]) {

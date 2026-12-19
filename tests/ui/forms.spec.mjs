@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { saveCalendarNote } from "./calendar-return.mjs";
 import {
   test,
   expect,
@@ -163,6 +164,10 @@ test("分类草稿、提交失败、中文输入与重启", async ({ app }) => {
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   expect((await call("snapshot")).tags).toHaveLength(1);
 });
+test("日历中同日只改备注，刷新结束后焦点回到原任务", async ({ app }) => {
+  await saveCalendarNote(app);
+});
+
 test("日历改期、两种日期预填、关闭焦点、单日及无日期任务", async ({ app }) => {
   const { page } = app;
   await jump(page, "calendar");

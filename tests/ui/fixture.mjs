@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { transport } from "./transport.mjs";
 
 // The test substitutes only the WebView transport and the OS file picker.
 // Every business operation runs the same Rust local_command as the desktop.
@@ -54,39 +55,9 @@ const test = base.extend({
     let workspace = path.join(directory, "工作区 A");
     let host = startHost(workspace);
     const files = { open: null, save: null };
-    const heldReplies = new Map();
-    const failures = new Set();
+    const channel = transport(page, (...args) => host.command(...args));
     async function attachPage(page) {
-      await page.exposeFunction("listcoveTestTransport", async (cmd, args) => {
-        if (cmd === "dispatch") {
-          if (failures.delete(args.op)) throw Error("模拟读取失败 " + args.op);
-          const pending = heldReplies.get(args.op);
-          const hold = pending?.matches(args.input);
-          if (hold) heldReplies.delete(args.op);
-          const result = await host.command(args.op, args.input);
-          if (hold) {
-            pending.received.resolve(result);
-            await pending.resume.promise;
-          }
-          return result;
-        }
-        if (cmd.startsWith("plugin:event|")) return 1;
-        if (cmd === "plugin:dialog|open") return files.open;
-        if (cmd === "plugin:dialog|save") {
-          const before = files.beforeSave;
-          files.beforeSave = null;
-          if (before) await before();
-          return files.save;
-        }
-        throw Error("Unexpected native invocation " + cmd);
-      });
-      await page.addInitScript(() => {
-        window.__TAURI_INTERNALS__ = {
-          invoke: (cmd, args) => window.listcoveTestTransport(cmd, args),
-          transformCallback: () => 1,
-          unregisterCallback: () => {},
-        };
-      });
+      await channel.attach(page, files);
       await page.goto("/");
       await expect(page.locator("#quick-title")).toBeVisible();
     }
@@ -101,18 +72,13 @@ const test = base.extend({
           await attachPage(second);
           return second;
         },
-        failNextRead: (op) => failures.add(op),
-        holdNextReply: (op, matches = () => true) => {
-          const received = Promise.withResolvers();
-          const resume = Promise.withResolvers();
-          heldReplies.set(op, { matches, received, resume });
-          return { received: received.promise, release: resume.resolve };
-        },
+        ...channel.controls,
         get workspace() {
           return workspace;
         },
         call: (...args) => host.command(...args),
         restart: async (fresh = false) => {
+          channel.cancel();
           await host.stop();
           if (fresh) workspace = path.join(directory, "fresh");
           host = startHost(workspace);
@@ -120,6 +86,7 @@ const test = base.extend({
         },
       });
     } finally {
+      channel.cancel();
       await host.stop();
       await rm(directory, { recursive: true, force: true });
     }

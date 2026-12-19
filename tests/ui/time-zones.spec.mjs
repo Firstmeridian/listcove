@@ -1,4 +1,5 @@
 import { test, expect, jump } from "./fixture.mjs";
+import { saveCalendarNote } from "./calendar-return.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -933,6 +934,12 @@ test("日历自动日期在换区途中切走仍约束当前筛选，手选日�
     "aria-pressed",
     "true",
   );
+});
+
+test("日历中跨午夜只改备注，刷新结束后仍选原日并聚焦原任务", async ({
+  app,
+}) => {
+  await saveCalendarNote(app, { midnight: true });
 });
 
 for (const existing of [true, false]) {

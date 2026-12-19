@@ -1,5 +1,5 @@
 import { test, expect } from "./fixture.mjs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 async function openConflict(app, removed) {
@@ -250,4 +250,397 @@ test("文件选择期间删除清单不会写入未核对的任务，核对未�
     list_id: a.id,
     attachments: [{ name: "check.txt" }],
   });
+});
+
+const draftList = "本地草稿 C";
+const stepTitle = "保留这一步";
+
+async function openTarget(app, { chooseC = false, deleted = false } = {}) {
+  const { page, call } = app;
+  const a = await call("create_list", { name: "原清单 A" });
+  if (chooseC) await call("create_list", { name: draftList });
+  const task = await call("save_task", {
+    task: { title: "核对归属", list_id: a.id },
+  });
+  if (deleted) await call("delete_list", { id: a.id });
+  await page.reload();
+  const initial = app.observeReply("get_task", (input) => input.id === task.id);
+  await page.locator(".task-content").filter({ hasText: task.title }).click();
+  const opened = await initial;
+  expect(opened).toMatchObject({
+    id: task.id,
+    list_id: a.id,
+    version: task.version,
+  });
+  expect(!!opened.unassigned).toBe(deleted);
+  const dialog = page.getByRole("dialog");
+  const button = (name) => dialog.getByRole("button", { name, exact: true });
+  const choice = button("所属清单");
+  await expect(choice).toHaveText(deleted ? "请重新选择清单" : a.name);
+  if (chooseC) {
+    await choice.click();
+    await dialog.getByRole("radio", { name: draftList, exact: true }).click();
+    await expect(choice).toHaveText(draftList);
+  }
+  for (const label of ["任务步骤", "附件", "重复任务"])
+    await dialog.locator("summary").filter({ hasText: label }).click();
+  return {
+    id: task.id,
+    task,
+    a,
+    dialog,
+    choice,
+    step: dialog.getByLabel("步骤名称"),
+    target: dialog.getByRole("status").filter({ hasText: "当前任务" }),
+    review: button("确认当前任务"),
+    add: button("添加"),
+    attach: button("选择文件…"),
+    rule: button("保存重复规则"),
+    save: button("保存"),
+  };
+}
+
+async function storedTarget(app, id) {
+  const { revision, lists } = await app.call("workspace_meta");
+  const task = await app.call("get_task", { id });
+  const list = lists.find((item) => item.id === task.list_id);
+  const history = await app.call("history", { id });
+  return { revision, task, list, history };
+}
+
+// A list edit may leave the task version unchanged. Check both replies the
+// page received against the host before making any assertion about the gate.
+async function refreshTarget(app, id, trigger = () => app.notify()) {
+  const [meta, detail] = await Promise.all([
+    app.observeReply("workspace_meta"),
+    app.observeReply("get_task", (input) => input.id === id),
+    trigger(),
+  ]);
+  const stored = await storedTarget(app, id);
+  expect(meta.revision).toBe(stored.revision);
+  expect(meta.lists).toContainEqual(stored.list);
+  expect(detail).toMatchObject(stored.task);
+  return stored;
+}
+
+async function checkGate(ui, needsReview) {
+  await expect(ui.step).toHaveValue(stepTitle);
+  expect({
+    review: await ui.review.isVisible(),
+    addStep: await ui.add.isEnabled(),
+    attachFile: await ui.attach.isEnabled(),
+    saveRule: await ui.rule.isEnabled(),
+  }).toEqual({
+    review: needsReview,
+    addStep: !needsReview,
+    attachFile: !needsReview,
+    saveRule: !needsReview,
+  });
+}
+
+async function requireReview(app, ui, current, previous, label) {
+  // The host must reject the old basis before reading a non-existent file.
+  await expect(
+    app.call("add_attachment", {
+      id: ui.id,
+      expected_version: previous.task.version,
+      expected_list_version: previous.list.version,
+      path: path.join(app.directory, "不存在.txt"),
+    }),
+  ).rejects.toThrow(/^stale_version$/);
+  expect(await storedTarget(app, ui.id)).toEqual(current);
+  await checkGate(ui, true);
+  await expect(ui.target).toContainText(current.task.title);
+  await expect(ui.target).toContainText(label);
+  for (const control of [ui.add, ui.attach, ui.rule])
+    await control.evaluate((button) => button.click());
+  for (const op of [
+    "add_step",
+    "add_attachment",
+    "set_recurrence",
+    "save_task",
+  ])
+    expect(app.requests(op), op).toEqual([]);
+  expect(await storedTarget(app, ui.id)).toEqual(current);
+}
+
+async function saveAndReopen(app, ui, current, withFile = false) {
+  const { id } = ui;
+  await checkGate(ui, false);
+  const choice = await ui.choice.innerText();
+  const ordinary = app.requests("save_task");
+  const listVersion = current.list.deleted ? null : current.list.version;
+  let version = current.task.version;
+  const contents = "核对后写入的附件";
+  // The attachment receipt must let the next edit proceed while its read
+  // is still in flight. This also checks the task version sent for the step.
+  const read =
+    withFile && app.holdNextReply("get_task", (input) => input.id === id);
+  try {
+    if (withFile) {
+      app.files.open = path.join(app.directory, "核对后.txt");
+      await writeFile(app.files.open, contents);
+      await ui.attach.click();
+      const attached = await read.received;
+      expect(app.requests("add_attachment")).toEqual([
+        {
+          id,
+          path: app.files.open,
+          expected_version: version,
+          expected_list_version: listVersion,
+        },
+      ]);
+      expect(attached).toMatchObject({
+        id,
+        list_id: current.task.list_id,
+        attachments: [{ name: "核对后.txt" }],
+      });
+      expect(attached.version).not.toBe(version);
+      version = attached.version;
+      await expect(ui.dialog).toContainText("核对后.txt");
+      await expect(ui.step).toHaveValue(stepTitle);
+    }
+    await ui.add.click();
+    await expect(
+      ui.dialog.getByRole("checkbox", { name: stepTitle }),
+    ).toBeVisible();
+  } finally {
+    if (read) read.release();
+  }
+  await expect(ui.step).toHaveValue("");
+  await expect(ui.choice).toHaveText(choice);
+  expect(app.requests("save_task")).toEqual(ordinary);
+  expect(app.requests("add_step")).toEqual([
+    {
+      id,
+      title: stepTitle,
+      expected_version: version,
+      expected_list_version: listVersion,
+    },
+  ]);
+  const saved = await storedTarget(app, id);
+  expect(saved.task).toMatchObject({
+    id,
+    list_id: current.task.list_id,
+    notes: current.task.notes,
+    steps: [{ title: stepTitle, completed: false }],
+    attachments: withFile ? [{ name: "核对后.txt" }] : [],
+  });
+  expect(saved.task.unassigned).toBe(current.task.unassigned);
+  expect(saved.task.version).not.toBe(version);
+  expect(saved.revision).not.toBe(current.revision);
+  expect(saved.list).toEqual(current.list);
+  await app.restart();
+  expect(await storedTarget(app, id)).toEqual(saved);
+  if (withFile) {
+    const copy = path.join(app.directory, "重启后.txt");
+    await app.call("file_attachment", {
+      id,
+      attachment_id: saved.task.attachments[0].id,
+      path: copy,
+    });
+    expect(await readFile(copy, "utf8")).toBe(contents);
+  }
+}
+
+for (const confirmB of [true, false]) {
+  test(
+    confirmB
+      ? "确认 B 后移回 A，须重新核对 A，保留步骤与清单草稿 C"
+      : "看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C",
+    async ({ app }) => {
+      const b = await app.call("create_list", { name: "外部清单 B" });
+      const ui = await openTarget(app, { chooseC: true });
+      const { id, a } = ui;
+      const moved = await app.call("update_task", { id, list_id: b.id });
+      const inB = await refreshTarget(app, id);
+      expect(inB.task).toMatchObject({
+        id,
+        list_id: b.id,
+        version: moved.version,
+      });
+      await expect(ui.target).toContainText(b.name);
+      await expect(ui.review).toBeVisible();
+      await expect(ui.attach).toBeDisabled();
+      if (confirmB) await ui.review.click();
+      await ui.step.fill(stepTitle);
+      await checkGate(ui, !confirmB);
+      const back = await app.call("update_task", { id, list_id: a.id });
+      const inA = await refreshTarget(app, id);
+      expect(inA.task).toMatchObject({
+        id,
+        list_id: a.id,
+        version: back.version,
+        steps: [],
+        attachments: [],
+      });
+      expect(inA.task.version).not.toBe(ui.task.version);
+      expect(inA.revision).not.toBe(inB.revision);
+      await expect(ui.choice).toHaveText(draftList);
+      await requireReview(app, ui, inA, inB, a.name);
+      await ui.review.click();
+      await expect(ui.choice).toHaveText(draftList);
+      await saveAndReopen(app, ui, inA, true);
+    },
+  );
+}
+
+test("草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名清单", async ({
+  app,
+}) => {
+  const ui = await openTarget(app, { chooseC: true });
+  const { id, a } = ui;
+  await ui.step.fill(stepTitle);
+  const name = "已改名 D";
+  const renamed = await app.call("rename_list", { id: a.id, name });
+  const current = await refreshTarget(app, id);
+  expect(current.task).toMatchObject({
+    id,
+    list_id: a.id,
+    version: ui.task.version,
+  });
+  expect(current.list).toMatchObject({
+    id: a.id,
+    name,
+    version: renamed.version,
+  });
+  expect(renamed.version).not.toBe(a.version);
+  await expect(app.page.locator('[data-nav="list/' + a.id + '"]')).toHaveText(
+    name,
+  );
+  await expect(ui.choice).toHaveText(draftList);
+  await requireReview(app, ui, current, { task: ui.task, list: a }, name);
+  const other = await app.call("create_list", { name });
+  const duplicate = await refreshTarget(app, id);
+  expect(duplicate.revision).not.toBe(current.revision);
+  expect(duplicate.task).toEqual(current.task);
+  expect(duplicate.list).toEqual(current.list);
+  await expect(
+    app.page.locator('[data-nav="list/' + other.id + '"]'),
+  ).toHaveText(name);
+  await checkGate(ui, true);
+  await expect(ui.target).toContainText(name);
+  await expect(ui.target).toContainText(a.id);
+  await expect(ui.target).not.toContainText(other.id);
+  await ui.review.click();
+  await expect(ui.choice).toHaveText(draftList);
+  await saveAndReopen(app, ui, duplicate);
+});
+
+test("打开时已未归属，仅保存备注后可直接添加原步骤", async ({ app }) => {
+  const ui = await openTarget(app, { deleted: true });
+  const { id, a } = ui;
+  await ui.step.fill(stepTitle);
+  await checkGate(ui, false);
+  const notes = "只改了备注";
+  await ui.dialog.getByLabel("备注").fill(notes);
+  const receipt = app.observeReply("save_task", (input) => input.id === id);
+  const current = await refreshTarget(app, id, () => ui.save.click());
+  const saved = await receipt;
+  expect(app.requests("save_task")).toMatchObject([
+    { id, expected_version: ui.task.version, task: { notes } },
+  ]);
+  expect(app.requests("save_task")[0].task).not.toHaveProperty("list_id");
+  expect(saved.version).not.toBe(ui.task.version);
+  expect(current.task).toMatchObject({
+    id,
+    version: saved.version,
+    list_id: a.id,
+    unassigned: true,
+    notes,
+    steps: [],
+    attachments: [],
+  });
+  await expect(ui.dialog).toContainText("任务已保存");
+  await saveAndReopen(app, ui, current);
+});
+
+test("归属对照：打开后才删除清单，核对未归属前不能提交", async ({ app }) => {
+  const ui = await openTarget(app);
+  const { id, a } = ui;
+  await ui.step.fill(stepTitle);
+  await app.call("delete_list", { id: a.id });
+  const current = await refreshTarget(app, id);
+  expect(current.task).toMatchObject({
+    id,
+    list_id: a.id,
+    version: ui.task.version,
+    unassigned: true,
+  });
+  expect(current.list.deleted).toBe(true);
+  await requireReview(
+    app,
+    ui,
+    current,
+    { task: ui.task, list: a },
+    "未归属清单",
+  );
+  await ui.review.click();
+  await saveAndReopen(app, ui, current);
+});
+
+test("归属对照：未观察到中途的 B，回到 A 后可按当前版本添加步骤", async ({
+  app,
+}) => {
+  const b = await app.call("create_list", { name: "外部清单 B" });
+  const ui = await openTarget(app, { chooseC: true });
+  const { id, a } = ui;
+  await ui.step.fill(stepTitle);
+  const reads = app.requests("get_task").length;
+  const moved = await app.call("update_task", { id, list_id: b.id });
+  expect(moved.list_id).toBe(b.id);
+  const back = await app.call("update_task", { id, list_id: a.id });
+  expect(app.requests("get_task")).toHaveLength(reads);
+  const current = await refreshTarget(app, id);
+  expect(current.task).toMatchObject({
+    id,
+    list_id: a.id,
+    version: back.version,
+  });
+  expect(back.version).not.toBe(ui.task.version);
+  await expect(ui.choice).toHaveText(draftList);
+  await saveAndReopen(app, ui, current, true);
+});
+
+test("归属对照：名称始终可见且改名前无独立草稿，随后仅变更分组不拦截", async ({
+  app,
+}) => {
+  const group = await app.call("create_group", { name: "新分组" });
+  const ui = await openTarget(app);
+  const { id, a } = ui;
+  const name = "原地改名";
+  await app.call("rename_list", { id: a.id, name });
+  const renamed = await refreshTarget(app, id);
+  expect(renamed.list).toMatchObject({ id: a.id, name });
+  await expect(ui.choice).toHaveText(name);
+  await ui.step.fill(stepTitle);
+  await checkGate(ui, false);
+  await app.call("rename_list", { id: a.id, name, group_id: group.id });
+  const grouped = await refreshTarget(app, id);
+  expect(grouped.task).toEqual(renamed.task);
+  expect(grouped.list).toMatchObject({ id: a.id, name, group_id: group.id });
+  expect(grouped.list.version).not.toBe(renamed.list.version);
+  await saveAndReopen(app, ui, grouped);
+});
+
+test("归属对照：清单改名前已有步骤草稿，保存备注不能解除待核对状态", async ({
+  app,
+}) => {
+  const ui = await openTarget(app);
+  const { id, a } = ui;
+  await ui.step.fill(stepTitle);
+  const name = "原地改名";
+  await app.call("rename_list", { id: a.id, name });
+  const renamed = await refreshTarget(app, id);
+  await expect(ui.choice).toHaveText(name);
+  await requireReview(app, ui, renamed, { task: ui.task, list: a }, name);
+  const notes = "保存这份备注";
+  await ui.dialog.getByLabel("备注").fill(notes);
+  const saved = await refreshTarget(app, id, () => ui.save.click());
+  expect(saved.task).toMatchObject({ id, list_id: a.id, notes, steps: [] });
+  expect(saved.task.version).not.toBe(renamed.task.version);
+  await checkGate(ui, true);
+  await expect(ui.target).toContainText(name);
+  await ui.review.click();
+  await saveAndReopen(app, ui, saved);
 });

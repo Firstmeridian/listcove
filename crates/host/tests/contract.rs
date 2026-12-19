@@ -85,6 +85,67 @@ fn desktop_and_direct_replays_keep_their_own_receipts_and_later_edits() -> Resul
 }
 
 #[test]
+fn desktop_creates_check_the_workspace_before_writes_and_replays() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let workspace = ws.workspace_id()?;
+    let create = |ws: &mut Workspace, op, args| local_command(ws, dir.path(), op, args);
+    let mut saved = vec![];
+    for op in ["create_tag", "create_group", "create_list", "save_task"] {
+        let mut input = if op == "save_task" {
+            json!({"task":{"title":"A"}})
+        } else {
+            json!({"name":"A"})
+        };
+        input["idempotency_key"] = json!("shared-key");
+        input["expected_workspace_id"] = json!("other");
+        let heads = ws.sync_heads()?;
+        assert_eq!(
+            create(&mut ws, op, input.clone()).unwrap_err().to_string(),
+            "workspace_changed"
+        );
+        assert_eq!(ws.sync_heads()?, heads);
+        input["expected_workspace_id"] = json!(workspace);
+        let receipt = create(&mut ws, op, input.clone())?;
+        if let Some(kind) = op.strip_prefix("create_") {
+            ws.command(
+                &format!("rename_{kind}"),
+                json!({"id":receipt["id"],"name":"B"}),
+            )?;
+        }
+        saved.push((op, input, receipt));
+    }
+    let before = ws.command("snapshot", json!({}))?;
+    drop(ws);
+    let mut ws = Workspace::open(dir.path())?;
+    let heads = ws.sync_heads()?;
+    for (op, input, receipt) in saved {
+        for wrong in [json!("other"), Value::Null, json!(1)] {
+            let mut stale = input.clone();
+            stale["expected_workspace_id"] = wrong;
+            assert_eq!(
+                create(&mut ws, op, stale).unwrap_err().to_string(),
+                "workspace_changed"
+            );
+        }
+        assert_eq!(create(&mut ws, op, input.clone())?, receipt);
+        let mut changed = input;
+        if op == "save_task" {
+            changed["task"]["title"] = json!("B");
+        } else {
+            changed["name"] = json!("B");
+        }
+        assert_eq!(
+            create(&mut ws, op, changed).unwrap_err().to_string(),
+            "idempotency_key_reused"
+        );
+    }
+    assert_eq!(ws.sync_heads()?, heads);
+    assert_eq!(ws.command("snapshot", json!({}))?, before);
+    Ok(())
+}
+
+#[test]
 fn mcp_counts_unicode_key_characters_and_replays_the_exact_key() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut ws = Workspace::open(root.path())?;

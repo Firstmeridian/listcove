@@ -324,6 +324,156 @@ fn series_generation_checks_known_list_deletion_and_keeps_offline_instances() ->
 }
 
 #[test]
+fn category_first_edit_preserves_independent_fields_on_both_peers() -> Result<()> {
+    let (dir, mut a) = ws()?;
+    let group = a.command("create_group", json!({"name":"Home"}))?;
+    let list = a.command("create_list", json!({"name":"A","group_id":group["id"]}))?;
+    let mut input = json!({
+        "id":list["id"],"name":"A","group_id":group["id"],"expected_version":list["version"]
+    });
+    let untouched = a.sync_heads()?;
+    assert_eq!(a.command("rename_list", input.clone())?, list);
+    assert_eq!(a.sync_heads()?, untouched);
+    let (_peer_dir, mut b) = fork(&a)?;
+    let mut ungroup = input.clone();
+    ungroup["group_id"] = Value::Null;
+    input["name"] = json!("B");
+    a.command("rename_list", input)?;
+    b.command("rename_list", ungroup)?;
+    let left = a.sync_snapshot()?;
+    let right = b.sync_snapshot()?;
+    for _ in 0..2 {
+        a.sync_merge(&right)?;
+        b.sync_merge(&left)?;
+    }
+    drop(a);
+    let mut a = Workspace::open(dir.path())?;
+    let lists = a.command("list_lists", json!({}))?;
+    assert_eq!(lists, b.command("list_lists", json!({}))?);
+    let merged = lists["lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == list["id"])
+        .unwrap();
+    assert_eq!(merged["name"], "B");
+    assert_eq!(merged["group_id"], Value::Null);
+    assert_eq!(merged["conflicts"], json!({}));
+    Ok(())
+}
+
+#[test]
+fn category_conflicts_require_current_explicit_field_choices() -> Result<()> {
+    let (dir, mut a) = ws()?;
+    let first = a.command("create_group", json!({"name":"A"}))?;
+    let other = a.command("create_group", json!({"name":"B"}))?;
+    let list = a.command("create_list", json!({"name":"Base"}))?;
+    let id = &list["id"];
+    let (_peer_dir, mut b) = fork(&a)?;
+    a.command(
+        "rename_list",
+        json!({"id":id,"name":"Left","group_id":first["id"]}),
+    )?;
+    b.command(
+        "rename_list",
+        json!({"id":id,"name":"Right","group_id":other["id"]}),
+    )?;
+    let peer = b.sync_snapshot()?;
+    a.sync_merge(&peer)?;
+    let current = a.command("list_lists", json!({}))?["lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == *id)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        current["conflicts"]["group_id"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(current["conflicts"]["name"].as_array().unwrap().len(), 2);
+    let before = a.sync_heads()?;
+    assert_eq!(
+        a.command(
+            "rename_list",
+            json!({"id":id,"name":current["name"],"group_id":current["group_id"]})
+        )?,
+        current
+    );
+    for patch in [
+        json!({"id":id,"name":"replacement"}),
+        json!({"id":id,"group_id":null}),
+    ] {
+        assert_eq!(
+            a.command("rename_list", patch).unwrap_err().to_string(),
+            "category_conflict"
+        );
+    }
+    let mut choose = json!({"kind":"list","id":id,"field":"name","candidate":current["name"]});
+    assert_eq!(
+        a.command("resolve_category", choose.clone())
+            .unwrap_err()
+            .to_string(),
+        "expected_version_required"
+    );
+    choose["expected_version"] = current["version"].clone();
+    for (field, value) in [
+        ("name", json!("forged")),
+        ("group_id", Value::Null),
+        ("deleted", json!(true)),
+    ] {
+        let mut invalid = choose.clone();
+        invalid["field"] = json!(field);
+        invalid["candidate"] = value;
+        assert!(a.command("resolve_category", invalid).is_err());
+    }
+    assert_eq!(a.sync_heads()?, before);
+    // Keeping the displayed winner is a real resolution, not a no-op.
+    let resolved = a.command("resolve_category", choose.clone())?;
+    assert_eq!(resolved["name"], current["name"]);
+    assert_eq!(
+        resolved["conflicts"],
+        json!({"group_id":current["conflicts"]["group_id"]})
+    );
+    choose["field"] = json!("group_id");
+    choose["candidate"] = first["id"].clone();
+    assert_eq!(
+        a.command("resolve_category", choose.clone())
+            .unwrap_err()
+            .to_string(),
+        "stale_version"
+    );
+    choose["expected_version"] = resolved["version"].clone();
+    a.command("delete_group", json!({"id":first["id"]}))?;
+    assert_eq!(
+        a.command("resolve_category", choose.clone())
+            .unwrap_err()
+            .to_string(),
+        "not_found"
+    );
+    a.command("delete_group", json!({"id":other["id"]}))?;
+    choose.as_object_mut().unwrap().remove("candidate");
+    assert_eq!(
+        a.command("resolve_category", choose.clone())
+            .unwrap_err()
+            .to_string(),
+        "missing_category_candidate"
+    );
+    choose["candidate"] = Value::Null;
+    let final_list = a.command("resolve_category", choose)?;
+    assert_eq!(final_list["conflicts"], json!({}));
+    assert_eq!(final_list["group_id"], Value::Null);
+    a.sync_merge(&peer)?;
+    b.sync_merge(&a.sync_snapshot()?)?;
+    drop(a);
+    let mut a = Workspace::open(dir.path())?;
+    let lists = a.command("list_lists", json!({}))?;
+    assert_eq!(lists, b.command("list_lists", json!({}))?);
+    assert!(lists["lists"].as_array().unwrap().contains(&final_list));
+    Ok(())
+}
+
+#[test]
 fn task_detail_tracks_effective_categories_without_changing_the_task_version() -> Result<()> {
     let (_dir, mut w) = ws()?;
     let list = w.command("create_list", json!({"name":"A"}))?;

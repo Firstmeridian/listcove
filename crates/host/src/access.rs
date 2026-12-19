@@ -50,6 +50,9 @@ fn hash(token: &str) -> String {
 }
 pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
     let wid = ws.workspace_id()?;
+    if let Some(expected) = args.get("expected_workspace_id") {
+        ensure!(expected == &wid, "workspace_changed");
+    }
     let db = ws.connection();
     let path = std::env::current_exe()?;
     match op {
@@ -104,10 +107,32 @@ pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
                         .any(|s| matches!(s.as_str(), "create_list" | "create_tag")),
                     "category creation requires workspace scope"
                 );
-                ensure!(
-                    active_lists(db, ids)?.len() == ids.len(),
-                    "list unavailable"
-                );
+                if let Some(expected) = args.get("expected_paths") {
+                    // Validate the displayed destinations in grant order. A task
+                    // edit elsewhere must not invalidate an unrelated grant.
+                    let mut statement = db.prepare_cached(
+                        "SELECT json_extract(l.body, '$.version'), json_extract(g.body, '$.version')
+                        FROM json_each(?1) selected
+                        JOIN object l ON l.kind='list' AND l.id=selected.value
+                        LEFT JOIN object g ON g.kind='group' AND g.id=json_extract(l.body,'$.group_id')
+                          AND json_extract(g.body,'$.deleted')=0
+                        WHERE json_extract(l.body,'$.deleted')=0 ORDER BY selected.key"
+                    )?;
+                    let paths = statement
+                        .query_map([serde_json::to_string(ids)?], |r| {
+                            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    ensure!(
+                        paths.len() == ids.len() && expected == &json!(paths),
+                        "stale_scope"
+                    );
+                } else {
+                    ensure!(
+                        active_lists(db, ids)?.len() == ids.len(),
+                        "list unavailable"
+                    );
+                }
             }
             // A stale editor must not expand a grant a different view has
             // already narrowed. Compare both fields in the update itself.

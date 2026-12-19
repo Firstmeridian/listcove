@@ -85,7 +85,10 @@ export type View = {
   order?: string[];
   conflicts?: Record<string, unknown[]>;
 };
-export type StoredCategory = Category & { version: string };
+export type StoredCategory = Category & {
+  version: string;
+  conflicts?: { name?: string[]; group_id?: (string | null)[] };
+};
 export type WorkspaceMeta = {
   revision: string;
   groups: StoredCategory[];
@@ -120,7 +123,8 @@ export type ListWrite =
   | "set_task_completed"
   | "update_task";
 export type CatalogWrite =
-  `${"create" | "rename" | "delete"}_${"tag" | "list" | "group"}`;
+  | "resolve_category"
+  | `${"create" | "rename" | "delete"}_${"tag" | "list" | "group"}`;
 type GeneralOperation =
   | ListWrite
   | CatalogWrite

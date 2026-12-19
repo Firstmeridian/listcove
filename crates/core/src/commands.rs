@@ -82,6 +82,115 @@ pub(crate) fn category(e: &mut Edit, kind: &str, v: &Value) -> Result<Value> {
     e.touch(kind, &id);
     e.result(kind, &id)
 }
+fn rename_category(
+    e: &mut Edit,
+    kind: &str,
+    obj: &str,
+    current: Value,
+    v: &Value,
+) -> Result<Value> {
+    if kind == "list" {
+        keys(v, &["id", "name", "group_id", "expected_version"])?;
+        ensure!(
+            v.get("name").is_some() || v.get("group_id").is_some(),
+            "missing_category_edit"
+        );
+    } else {
+        keys(v, &["id", "name", "expected_version"])?;
+    }
+    // At creation both fields live in base. Writing even an unchanged
+    // value into a new register would compete with a peer's first edit.
+    let mut changed = false;
+    if kind != "list" || v.get("name").is_some() {
+        let name = title(v, "name")?;
+        if current["name"] != name {
+            ensure!(current["conflicts"]["name"].is_null(), "category_conflict");
+            field(e.doc, kind, obj, "name", &json!(name))?;
+            changed = true;
+        }
+    }
+    if let Some(group) = v.get("group_id") {
+        if !group.is_null() {
+            e.reference("group", id(v, "group_id")?)?;
+        }
+        if group != &current["group_id"] {
+            ensure!(
+                current["conflicts"]["group_id"].is_null(),
+                "category_conflict"
+            );
+            field(e.doc, kind, obj, "group_id", group)?;
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(current);
+    }
+    e.touch(kind, obj);
+    e.result(kind, obj)
+}
+
+fn resolve_category(e: &mut Edit, v: &Value) -> Result<Value> {
+    keys(
+        v,
+        &[
+            "kind",
+            "id",
+            "field",
+            "candidate",
+            "expected_version",
+            "expected_group_version",
+        ],
+    )?;
+    let kind = string(v, "kind")?;
+    let key = string(v, "field")?;
+    ensure!(
+        matches!(kind, "group" | "tag" | "list")
+            && (key == "name" || (kind == "list" && key == "group_id")),
+        "invalid_category_field"
+    );
+    let obj = id(v, "id")?;
+    let current = e.require(kind, obj)?;
+    ensure!(
+        v.get("expected_version").is_some(),
+        "expected_version_required"
+    );
+    check_version(v, &current)?;
+    let choices = current["conflicts"][key]
+        .as_array()
+        .context("no_category_conflict")?;
+    let candidate = v.get("candidate").context("missing_category_candidate")?;
+    if !choices.contains(candidate) {
+        // If all destination groups have disappeared, explicitly clearing
+        // the membership is the only way to settle the obsolete choices.
+        ensure!(
+            key == "group_id" && candidate.is_null(),
+            "unknown_category_candidate"
+        );
+        for choice in choices {
+            ensure!(
+                !e.active_reference("group", choice.as_str().context("group_id")?)?,
+                "unknown_category_candidate"
+            );
+        }
+    }
+    if let Some(version) = v.get("expected_group_version") {
+        ensure!(
+            key == "group_id" && !candidate.is_null(),
+            "invalid_category_field"
+        );
+        let group = e.require("group", id(v, "candidate")?)?;
+        ensure!(version == &group["version"], "stale_version");
+    } else if key == "name" {
+        title(v, "candidate")?;
+    } else if !candidate.is_null() {
+        e.reference("group", id(v, "candidate")?)?;
+    }
+    // Reaffirming the displayed candidate also resolves a conflict.
+    field(e.doc, kind, obj, key, candidate)?;
+    e.touch(kind, obj);
+    e.result(kind, obj)
+}
+
 pub(crate) fn create(e: &mut Edit, v: &Value) -> Result<Value> {
     let id = uid();
     let record = create_at(e, v, &id)?;
@@ -199,30 +308,19 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             return create(e, &raw);
         }
         "create_group" | "create_list" | "create_tag" => return category(e, &op[7..], v),
+        "resolve_category" => return resolve_category(e, v),
         "rename_tag" | "rename_list" | "rename_group" | "delete_tag" | "delete_list"
         | "delete_group" => {
             let (action, kind) = op.split_once('_').unwrap();
             let obj = id(v, "id")?;
             let current = e.require(kind, obj)?;
             check_version(v, &current)?;
-            if action == "delete" {
-                keys(v, &["id", "expected_version"])?;
-                ensure!(obj != "inbox", "protected_inbox");
-                field(e.doc, kind, obj, "deleted", &json!(uid()))?;
-            } else {
-                if kind == "list" {
-                    keys(v, &["id", "name", "group_id", "expected_version"])?;
-                } else {
-                    keys(v, &["id", "name", "expected_version"])?;
-                }
-                field(e.doc, kind, obj, "name", &json!(title(v, "name")?))?;
-                if let Some(group) = v.get("group_id") {
-                    if !group.is_null() {
-                        e.require("group", group.as_str().context("group_id")?)?;
-                    }
-                    field(e.doc, kind, obj, "group_id", group)?;
-                }
+            if action == "rename" {
+                return rename_category(e, kind, obj, current, v);
             }
+            keys(v, &["id", "expected_version"])?;
+            ensure!(obj != "inbox", "protected_inbox");
+            field(e.doc, kind, obj, "deleted", &json!(uid()))?;
             e.touch(kind, obj);
             return e.result(kind, obj);
         }

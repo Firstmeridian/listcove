@@ -937,3 +937,66 @@ fn due_reminders_follow_committed_remote_state_and_restart() -> Result<()> {
     assert_eq!(stats["completion_actions"], 1);
     Ok(())
 }
+
+#[test]
+fn reminder_permission_does_not_cross_a_workspace_change() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let peer = Workspace::open(&tmp.path().join("peer"))?;
+    let after = peer.workspace_id()?;
+    let bytes = peer.sync_snapshot()?;
+    let local = Workspace::open(&tmp.path().join("local"))?;
+    reminders::init(local.connection())?;
+    let before = local.workspace_id()?;
+    let db = std::sync::Mutex::new(local);
+    let request = json!({"enabled":true, "expected_workspace_id":before});
+
+    // Simulate joining a peer while the OS is waiting for the user. The
+    // permission dialog must not keep the workspace locked or change either preference.
+    let reply = reminders::settings(
+        &db,
+        "reminder_set",
+        &request,
+        || {
+            db.try_lock()
+                .expect("workspace free during prompt")
+                .join_workspace(&after, &bytes)?;
+            Ok(())
+        },
+        || "authorized",
+        || panic!("unexpected notification"),
+    );
+    assert_eq!(reply.unwrap_err().to_string(), "workspace_changed");
+    {
+        let ws = db.lock().unwrap();
+        assert_eq!(ws.workspace_id()?, after);
+        for wid in [&before, &after] {
+            assert!(!reminders::enabled(ws.connection(), wid)?);
+        }
+        reminders::set(ws.connection(), &after, true)?;
+    }
+    for op in ["reminder_state", "reminder_set", "reminder_test"] {
+        let reply = reminders::settings(
+            &db,
+            op,
+            &request,
+            || panic!("stale request prompted for permission"),
+            || panic!("stale request read permission"),
+            || panic!("stale request sent notification"),
+        );
+        assert_eq!(reply.unwrap_err().to_string(), "workspace_changed");
+    }
+    let sent = std::cell::Cell::new(0);
+    reminders::settings(
+        &db,
+        "reminder_test",
+        &json!({"expected_workspace_id":after}),
+        || panic!("unexpected prompt"),
+        || "authorized",
+        || {
+            sent.set(sent.get() + 1);
+            Ok(())
+        },
+    )?;
+    assert_eq!(sent.get(), 1);
+    Ok(())
+}

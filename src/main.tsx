@@ -877,7 +877,12 @@ function Workspace({
                   />
                 )}
                 {page === "settings" && (
-                  <Settings prefs={prefs} change={setPrefs} />
+                  <Settings
+                    prefs={prefs}
+                    change={setPrefs}
+                    workspaceId={data.workspace_id}
+                    refresh={refresh}
+                  />
                 )}
                 {page === "ai" && (
                   <AiAccess key={workspace} data={data} refresh={refresh} />

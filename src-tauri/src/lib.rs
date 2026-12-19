@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::Result;
 use listcove_core::Workspace;
 use listcove_host::{access, ipc, reminders};
 use listcove_lan::{Lan, Replica, SnapshotFormat};
@@ -76,44 +76,32 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
             .map_err(|s| anyhow::anyhow!("{s}"))?
             .command(op, input);
     }
-    if op == "reminder_set" && input["enabled"] == true {
-        notifications::authorize()?;
+    if op.starts_with("reminder_") {
+        let mut result = reminders::settings(
+            &state.local.db,
+            op,
+            &input,
+            notifications::authorize,
+            notifications::permission,
+            || notifications::deliver(&["ListCove · ✓".to_owned()]),
+        )?;
+        if op == "reminder_state" {
+            result["last_error"] = json!(
+                state
+                    .local
+                    .reminder_error
+                    .lock()
+                    .ok()
+                    .and_then(|e| e.clone())
+            );
+        } else if op == "reminder_set" {
+            let _ = state.local.wake.try_send(());
+        }
+        return Ok(result);
     }
     let mut db = state.local.lock()?;
-    let wid = db.workspace_id()?;
     if op.starts_with("ai_") {
         return access::settings(&mut db, op, input);
-    }
-    if op.starts_with("reminder_") {
-        let conn = db.connection();
-        // The desktop OS ultimately decides whether to present a submitted notification.
-        let permission = notifications::permission();
-        match op {
-            "reminder_state" => {
-                let mut result = reminders::state(conn, &wid, permission)?;
-                result["last_error"] = json!(
-                    state
-                        .local
-                        .reminder_error
-                        .lock()
-                        .ok()
-                        .and_then(|e| e.clone())
-                );
-                return Ok(result);
-            }
-            "reminder_set" => {
-                let enabled = input["enabled"].as_bool().context("enabled is required")?;
-                reminders::set(conn, &wid, enabled)?;
-                let _ = state.local.wake.try_send(());
-                return reminders::state(conn, &wid, permission);
-            }
-            "reminder_test" => {
-                ensure!(reminders::enabled(conn, &wid)?, "enable reminders first");
-                notifications::deliver(&["ListCove · ✓".to_owned()])?;
-                return Ok(json!({}));
-            }
-            _ => bail!("unknown reminder command"),
-        }
     }
     let before = db.sync_heads()?;
     let result = listcove_host::local_command(&mut db, &state.local.root, op, input)?;

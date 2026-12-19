@@ -2,12 +2,41 @@
 use anyhow::{Context, Result};
 use listcove_core::Workspace;
 use listcove_host::{access, ipc, local_command, reminders};
+use listcove_lan::{Lan, Replica, SnapshotFormat};
 use serde_json::{Value, json};
 use std::{
-    io::{self, BufRead, Write},
+    io::{self, BufRead, Read, Write},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+
+// Only sync tests start sockets. As on the desktop, one lock protects the
+// shared workspace whether a request came from the UI, MCP or a peer.
+struct Local(Arc<Mutex<Workspace>>);
+
+impl Replica for Local {
+    fn workspace_id(&self) -> Result<String> {
+        self.0.lock().unwrap().workspace_id()
+    }
+    fn heads(&self) -> Result<String> {
+        self.0.lock().unwrap().sync_heads()
+    }
+    fn snapshot(&self, format: SnapshotFormat, out: &mut std::fs::File) -> Result<String> {
+        let ws = self.0.lock().unwrap();
+        match format {
+            SnapshotFormat::Archive => ws.write_sync_archive(out)?,
+            SnapshotFormat::Legacy => ws.write_legacy_snapshot(out)?,
+        }
+        ws.sync_heads()
+    }
+    fn merge(&self, input: &mut dyn Read) -> Result<()> {
+        self.0.lock().unwrap().merge_sync_archive(input)
+    }
+    fn join(&self, wid: &str, input: &mut dyn Read) -> Result<()> {
+        self.0.lock().unwrap().join_sync_archive(wid, input)
+    }
+}
+
 fn main() -> Result<()> {
     let root = PathBuf::from(
         std::env::args_os()
@@ -21,6 +50,7 @@ fn main() -> Result<()> {
     access::init(ws.connection())?;
     reminders::init(ws.connection())?;
     let state = Arc::new(Mutex::new(ws));
+    let mut lan = None;
     let mut mcp_server = None;
     let mut offline_snapshot = None;
     let mut stdout = io::stdout().lock();
@@ -30,6 +60,28 @@ fn main() -> Result<()> {
         let input = request["input"].clone();
         let mut ws = state.lock().unwrap();
         let result = match op {
+            _ if op.starts_with("sync_") => {
+                drop(ws);
+                if lan.is_none() {
+                    lan = Some(Lan::start(
+                        &root.join("device"),
+                        "127.0.0.1:0".parse()?,
+                        Arc::new(Local(state.clone())),
+                    )?);
+                }
+                lan.as_ref().unwrap().command(op, input)
+            }
+            _ if op.starts_with("reminder_") => {
+                drop(ws);
+                reminders::settings(
+                    &state,
+                    op,
+                    &input,
+                    || Ok(()),
+                    || "unavailable",
+                    || anyhow::bail!("no notification service in the form driver"),
+                )
+            }
             "test_prepare_peer" => {
                 let tmp = tempfile::tempdir()?;
                 let mut peer = Workspace::open(tmp.path())?;
@@ -58,9 +110,6 @@ fn main() -> Result<()> {
                     )?);
                 }
                 Ok(json!({}))
-            }
-            "reminder_state" => {
-                reminders::state(ws.connection(), &ws.workspace_id()?, "unavailable")
             }
             "test_enable_local_reminders" => {
                 let enabled = match input.get("enabled") {

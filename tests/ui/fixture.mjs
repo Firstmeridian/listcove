@@ -115,4 +115,4 @@ async function newTask(page, title) {
 }
 const quick = (p) => p.locator(".composer");
 
-export { test, expect, jump, newTask, draftCategory, quick };
+export { test, expect, jump, newTask, draftCategory, quick, startHost };

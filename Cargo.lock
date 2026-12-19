@@ -2066,6 +2066,7 @@ dependencies = [
  "hmac",
  "jsonschema",
  "listcove-core",
+ "listcove-lan",
  "rusqlite",
  "serde",
  "serde_json",

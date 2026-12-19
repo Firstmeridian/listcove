@@ -1,9 +1,11 @@
 //! The coordinator is owned by the process. Both local writes and committed
 //! remote merges wake it. Timers reference the current projected intent.
-use anyhow::Result;
+use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
+use listcove_core::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::sync::Mutex;
 
 const ELIGIBLE: &str = "kind='task' AND json_extract(body,'$.reminder_due_ms') IS NOT NULL
     AND json_extract(body,'$.state')='open' AND json_extract(body,'$.deleted') IS NOT 1";
@@ -29,6 +31,49 @@ pub fn set(db: &Connection, workspace: &str, enabled: bool) -> Result<()> {
     db.execute("INSERT INTO reminder_pref VALUES(?,?) ON CONFLICT(workspace) DO UPDATE SET enabled=excluded.enabled",params![workspace,enabled])?;
     Ok(())
 }
+
+/// Check the displayed workspace before any OS operation. A permission
+/// dialog may stay open while this host adopts a different workspace.
+pub fn settings(
+    db: &Mutex<Workspace>,
+    op: &str,
+    input: &Value,
+    authorize: impl FnOnce() -> Result<()>,
+    permission: impl FnOnce() -> &'static str,
+    test_notification: impl FnOnce() -> Result<()>,
+) -> Result<Value> {
+    let lock = || {
+        db.lock()
+            .map_err(|_| anyhow::anyhow!("restart the workspace host"))
+    };
+    let ws = lock()?;
+    let wid = ws.workspace_id()?;
+    if let Some(expected) = input.get("expected_workspace_id") {
+        ensure!(expected == &wid, "workspace_changed");
+    }
+    let update = match op {
+        "reminder_state" => None,
+        "reminder_set" => Some(input["enabled"].as_bool().context("enabled is required")?),
+        "reminder_test" => {
+            ensure!(enabled(ws.connection(), &wid)?, "enable reminders first");
+            test_notification()?;
+            return Ok(json!({}));
+        }
+        _ => bail!("unknown reminder command"),
+    };
+    drop(ws);
+    if update == Some(true) {
+        authorize()?;
+    }
+    let permission = permission();
+    let ws = lock()?;
+    ensure!(ws.workspace_id()? == wid, "workspace_changed");
+    if let Some(value) = update {
+        set(ws.connection(), &wid, value)?;
+    }
+    state(ws.connection(), &wid, permission)
+}
+
 pub fn next_deadline(db: &Connection, workspace: &str) -> Result<Option<i64>> {
     Ok(db
         .query_row(

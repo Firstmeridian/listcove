@@ -16,6 +16,7 @@ directories = "6"
 
 [dev-dependencies]
 tempfile = "3"
+listcove-lan = { path = "../lan" }
 
 [dependencies.jsonschema]
 version = "0.33"

@@ -10,12 +10,12 @@ interface ReminderState {
   last_error?: string | null;
 }
 
-export function Settings({
-  prefs,
-  change,
+function ReminderSettings({
+  workspaceId,
+  refresh,
 }: {
-  prefs: Prefs;
-  change: (p: Prefs) => void;
+  workspaceId: string;
+  refresh: () => void;
 }) {
   const t = useText(),
     [reminder, setReminder] = useState<ReminderState | null>(null),
@@ -24,18 +24,29 @@ export function Settings({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const generation = useRef(0);
+  const workspaceChanged = useCallback(() => {
+    ++generation.current;
+    setReminder(null);
+    setReadError("workspace_changed");
+    refresh();
+  }, [refresh]);
   const load = useCallback(async () => {
     const request = ++generation.current;
     try {
-      const state = await call<ReminderState>("reminder_state");
+      const state = await call<ReminderState>("reminder_state", {
+        expected_workspace_id: workspaceId,
+      });
       if (request === generation.current) {
         setReminder(state);
         setReadError("");
       }
     } catch (e) {
-      if (request === generation.current) setReadError(errorMessage(e));
+      if (request !== generation.current) return;
+      const message = errorMessage(e);
+      if (message === "workspace_changed") workspaceChanged();
+      else setReadError(message);
     }
-  }, []);
+  }, [workspaceId, workspaceChanged]);
   useEffect(() => {
     void load();
     window.addEventListener("focus", load);
@@ -52,15 +63,20 @@ export function Settings({
     setError("");
     setNotice("");
     try {
-      if (op) await call(op, input);
+      if (op) await call(op, { ...input, expected_workspace_id: workspaceId });
       if (op === "reminder_test")
         setNotice(t("已请求系统投递", "System delivery requested"));
     } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      await load();
-      setBusy(false);
+      const message = errorMessage(e);
+      if (message === "workspace_changed") {
+        workspaceChanged();
+        setBusy(false);
+        return;
+      }
+      setError(message);
     }
+    await load();
+    setBusy(false);
   };
   const permissions: Record<string, string> = {
     "not-determined": t("尚未询问", "Not requested"),
@@ -87,6 +103,95 @@ export function Settings({
       "Disabled by the app manifest",
     ),
   };
+  return (
+    <>
+      <fieldset className="panel section-body" disabled={busy}>
+        <div className="section-heading">
+          <h2>
+            <Bell />
+            {t("本机提醒", "On-device reminders")}
+          </h2>
+          <button type="button" onClick={() => void run()}>
+            <RefreshCw size={16} />
+            {t("刷新提醒状态", "Refresh reminder status")}
+          </button>
+        </div>
+        {reminder && (
+          <>
+            <p className="meta">
+              {reminder.platform === "macos"
+                ? "macOS"
+                : reminder.platform === "windows"
+                  ? "Windows"
+                  : reminder.platform === "linux"
+                    ? "Linux"
+                    : reminder.platform}{" "}
+              · {t("通知权限", "Notification permission")} ·{" "}
+              {permissions[reminder.permission] || reminder.permission}
+            </p>
+            {reminder.last_error && (
+              <p className="error" role="status">
+                <b>{t("最近投递错误", "Last delivery error")}</b> ·{" "}
+                {reminder.last_error}
+              </p>
+            )}
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={reminder.enabled}
+                onChange={(e) =>
+                  void run("reminder_set", { enabled: e.target.checked })
+                }
+              />
+              {t("启用此设备提醒", "Enable reminders on this device")}
+            </label>
+          </>
+        )}
+        <p>
+          {t(
+            "应用运行时发送提醒。启动或唤醒后，会汇总错过且仍有效的提醒。",
+            "Delivered while ListCove runs. On launch or wake, still-relevant missed reminders are summarized.",
+          )}
+        </p>
+        <button
+          disabled={!reminder?.enabled}
+          onClick={() => void run("reminder_test", {})}
+        >
+          {t("测试通知", "Test notification")}
+        </button>
+      </fieldset>
+      {notice && <p role="status">{notice}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {readError && (
+        <p className="error" role="alert">
+          {readError === "workspace_changed"
+            ? t(
+                "工作区已切换，请核对当前工作区的提醒设置。",
+                "Workspace changed. Review reminders in the current workspace.",
+              )
+            : readError}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Settings({
+  prefs,
+  change,
+  workspaceId,
+  refresh,
+}: {
+  prefs: Prefs;
+  change: (p: Prefs) => void;
+  workspaceId: string;
+  refresh: () => void;
+}) {
+  const t = useText();
   return (
     <div className="page-stack">
       <section className="panel section-body">
@@ -154,72 +259,11 @@ export function Settings({
           )}
         </p>
       </section>
-      <fieldset className="panel section-body" disabled={busy}>
-        <div className="section-heading">
-          <h2>
-            <Bell />
-            {t("本机提醒", "On-device reminders")}
-          </h2>
-          <button type="button" onClick={() => void run()}>
-            <RefreshCw size={16} />
-            {t("刷新提醒状态", "Refresh reminder status")}
-          </button>
-        </div>
-        {reminder && (
-          <>
-            <p className="meta">
-              {reminder.platform === "macos"
-                ? "macOS"
-                : reminder.platform === "windows"
-                  ? "Windows"
-                  : reminder.platform === "linux"
-                    ? "Linux"
-                    : reminder.platform}{" "}
-              · {t("通知权限", "Notification permission")} ·{" "}
-              {permissions[reminder.permission] || reminder.permission}
-            </p>
-            {reminder.last_error && (
-              <p className="error" role="status">
-                <b>{t("最近投递错误", "Last delivery error")}</b> ·{" "}
-                {reminder.last_error}
-              </p>
-            )}
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={reminder.enabled}
-                onChange={(e) =>
-                  void run("reminder_set", { enabled: e.target.checked })
-                }
-              />
-              {t("启用此设备提醒", "Enable reminders on this device")}
-            </label>
-          </>
-        )}
-        <p>
-          {t(
-            "应用运行时发送提醒。启动或唤醒后，会汇总错过且仍有效的提醒。",
-            "Delivered while ListCove runs. On launch or wake, still-relevant missed reminders are summarized.",
-          )}
-        </p>
-        <button
-          disabled={!reminder?.enabled}
-          onClick={() => void run("reminder_test", {})}
-        >
-          {t("测试通知", "Test notification")}
-        </button>
-      </fieldset>
-      {notice && <p role="status">{notice}</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {readError && (
-        <p className="error" role="alert">
-          {readError}
-        </p>
-      )}
+      <ReminderSettings
+        key={workspaceId}
+        workspaceId={workspaceId}
+        refresh={refresh}
+      />
     </div>
   );
 }

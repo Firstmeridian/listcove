@@ -51,6 +51,7 @@ export function AboutLink({ open }: { open: () => void }) {
       type="button"
       aria-label={title}
       aria-description={version}
+      aria-haspopup="dialog"
       onClick={(event) => {
         event.currentTarget.focus();
         open();

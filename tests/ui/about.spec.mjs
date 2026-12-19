@@ -53,6 +53,7 @@ test("关于显示构建元数据，复制只含版本和平台，Esc 退出并�
   const { page } = app;
   await prepare(page);
   const trigger = button(page, "关于 ListCove");
+  await expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
   await expect(trigger.locator("small")).toHaveText("1.2.3-beta.4");
   const box = await trigger.boundingBox();
   expect(box.width).toBe(

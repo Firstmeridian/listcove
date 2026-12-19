@@ -1,6 +1,6 @@
 use anyhow::Result;
 use listcove_core::Workspace;
-use listcove_host::{access, files, reminders};
+use listcove_host::{access, files, local_command, reminders};
 use serde_json::{Value, json};
 
 fn call(ws: &mut Workspace, token: &str, name: &str, args: Value) -> Result<Value> {
@@ -17,6 +17,71 @@ fn tool_error(reply: &Value) -> Result<Value> {
     Ok(serde_json::from_str(
         reply["content"][0]["text"].as_str().unwrap(),
     )?)
+}
+
+#[test]
+fn desktop_and_direct_replays_keep_their_own_receipts_and_later_edits() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let save = |ws: &mut Workspace, client: &str, args: Value| match client {
+        "ui" => local_command(ws, dir.path(), "save_task", args),
+        "ui/save" => ws.command("save_task", args),
+        _ => unreachable!(),
+    };
+    // Both clients use identical creation requests and the same pair of keys.
+    let create = json!({"idempotency_key":"create","task":{"title":"Check","notes":"A"}});
+    let mut edits = Vec::new();
+    for client in ["ui", "ui/save"] {
+        let original = save(&mut ws, client, create.clone())?;
+        let id = &original["id"];
+        let request = json!({
+            "id":id,"expected_version":original["version"],"idempotency_key":"edit",
+            "task":{"notes":"B"}
+        });
+        let receipt = save(&mut ws, client, request.clone())?;
+        let current = ws.command(
+            "update_task",
+            json!({"id":id,"expected_version":receipt["version"],"notes":"A"}),
+        )?;
+        assert_eq!(receipt["notes"], "B");
+        assert_eq!(current["notes"], "A");
+        assert_ne!(receipt["version"], original["version"]);
+        assert_ne!(current["version"], receipt["version"]);
+        assert_ne!(current["version"], original["version"]);
+        let history = ws.command("history", json!({"id":id}))?;
+        assert_eq!(history["events"].as_array().unwrap().len(), 3);
+        edits.push((client, original, request, receipt, current, history));
+    }
+    assert_ne!(edits[0].1["id"], edits[1].1["id"]);
+    let heads = ws.sync_heads()?;
+    for restart in [false, true] {
+        if restart {
+            drop(ws);
+            ws = Workspace::open(dir.path())?;
+        }
+        for (client, original, request, receipt, current, history) in &edits {
+            let stored: String = ws.connection().query_row(
+                "SELECT result FROM command_receipt WHERE client=? AND op='save_task' AND key='edit'",
+                [client],
+                |r| r.get(0),
+            )?;
+            assert_eq!(serde_json::from_str::<Value>(&stored)?, *receipt);
+            assert_eq!(save(&mut ws, client, create.clone())?, *original);
+            assert_eq!(save(&mut ws, client, request.clone())?, *receipt);
+            let mut changed = request.clone();
+            changed["expected_version"] = current["version"].clone();
+            assert_eq!(
+                save(&mut ws, client, changed).unwrap_err().to_string(),
+                "idempotency_key_reused"
+            );
+            let task = json!({"id":original["id"]});
+            assert_eq!(ws.command("get_task", task.clone())?, *current);
+            assert_eq!(ws.command("history", task)?, *history);
+        }
+        assert_eq!(ws.sync_heads()?, heads);
+        assert_eq!(ws.command("search_tasks", json!({}))?["total"], 2);
+    }
+    Ok(())
 }
 
 #[test]
@@ -500,6 +565,7 @@ fn scoped_client_loses_unassigned_tasks_and_their_tags_after_list_deletion() -> 
     );
     let all = call(&mut ws, full_token, "get_task", detail)?;
     assert_eq!(all["structuredContent"]["notes"], "Private");
+    assert!(all["structuredContent"].get("active_list").is_none());
     let unassigned = call(
         &mut ws,
         full_token,
@@ -541,8 +607,19 @@ fn mcp_task_detail_and_search_hide_deleted_tags() -> Result<()> {
     assert_eq!(original_tags.len(), 2);
     assert!(original_tags.contains(&remove));
     ws.command("delete_tag", json!({"id":remove}))?;
-    let core = ws.command("get_task", id.clone())?;
+    let desktop = json!({"id":task["id"],"include_list":true});
+    let core = ws.command("get_task", desktop.clone())?;
+    assert_eq!(core["active_list"]["id"], "inbox");
+    let rejected = call(&mut ws, token, "get_task", desktop)?;
+    assert_eq!(tool_error(&rejected)?["code"], "invalid_input");
     let detail = call(&mut ws, token, "get_task", id)?;
+    assert!(detail["structuredContent"].get("active_list").is_none());
+    assert!(
+        !detail["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("active_list")
+    );
     let result = call(&mut ws, token, "search_tasks", json!({}))?;
     let tags = call(&mut ws, token, "list_tags", json!({}))?;
     assert_eq!(result["structuredContent"]["tasks"][0]["id"], task["id"]);

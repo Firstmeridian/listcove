@@ -35,6 +35,23 @@ CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id);
 CREATE TABLE IF NOT EXISTS conflict(kind TEXT NOT NULL,id TEXT NOT NULL,field TEXT NOT NULL,candidates TEXT NOT NULL,PRIMARY KEY(kind,id,field));
 CREATE TABLE IF NOT EXISTS command_receipt(client TEXT NOT NULL,op TEXT NOT NULL,key TEXT NOT NULL,input TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(client,op,key));";
 
+// Read the clicked task, its current list and its effective tags together.
+// CROSS JOIN keeps the task's tag IDs on the outside of the loop so each
+// membership uses the (kind,id) index instead of scanning the whole catalog.
+const TASK_IN_VIEW: &str = "
+    SELECT t.body,
+           (SELECT json_group_array(j.value ORDER BY j.key)
+              FROM json_each(t.body, '$.tag_ids') j
+              CROSS JOIN object g ON g.kind='tag' AND g.id=j.value
+             WHERE json_extract(g.body, '$.deleted')=0),
+           l.id,
+           CASE WHEN ?2 THEN json_extract(l.body, '$.name') END,
+           CASE WHEN ?2 THEN json_extract(l.body, '$.version') END
+      FROM object t
+      LEFT JOIN object l ON l.kind='list' AND l.id=json_extract(t.body, '$.list_id')
+                        AND json_extract(l.body, '$.deleted')=0
+     WHERE t.kind='task' AND t.id=?1";
+
 pub struct Workspace {
     conn: Connection,
     doc: AutoCommit,
@@ -373,14 +390,32 @@ impl Workspace {
         }
         Ok(rows)
     }
-    fn task_in_view(&self, v: &Value) -> Result<Value> {
-        let (body,assigned,tags):(String,bool,String)=self.conn.query_row(
-            "SELECT t.body, EXISTS(SELECT 1 FROM object l WHERE l.kind='list' AND l.id=json_extract(t.body,'$.list_id') AND json_extract(l.body,'$.deleted')=0),
-            (SELECT json_group_array(j.value ORDER BY j.key) FROM json_each(t.body,'$.tag_ids') j JOIN object g ON g.kind='tag' AND g.id=j.value WHERE json_extract(g.body,'$.deleted')=0)
-            FROM object t WHERE t.kind='task' AND t.id=?", [id(v,"id")?], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("not_found")?;
+    fn task_in_view(&self, v: &Value, include_list: bool) -> Result<Value> {
+        let (body, tags, assigned, list) = self
+            .conn
+            .query_row(TASK_IN_VIEW, (id(v, "id")?, include_list), |r| {
+                let list_id: Option<String> = r.get(2)?;
+                let list = match &list_id {
+                    Some(id) if include_list => json!({
+                        "id":id,"name":r.get::<_, String>(3)?,"version":r.get::<_, String>(4)?
+                    }),
+                    _ => Value::Null,
+                };
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    list_id.is_some(),
+                    list,
+                ))
+            })
+            .optional()?
+            .context("not_found")?;
         let mut task: Value = serde_json::from_str(&body)?;
         if !assigned {
             task["unassigned"] = json!(true);
+        }
+        if include_list {
+            task["active_list"] = list;
         }
         task["tag_ids"] = serde_json::from_str(&tags)?;
         // Check the clicked row against its original view in this
@@ -433,12 +468,18 @@ impl Workspace {
                 // the task version. Keep both checks inside this single write host
                 // command, then use the ordinary version-checked mutation.
                 ensure!(v.get("expected_version").is_some(), "missing task version");
-                self.task_in_view(&v)?;
+                self.task_in_view(&v, false)?;
                 v.as_object_mut().unwrap().remove("expected_query");
                 self.change(op, v, None)
             }
             "get_task" | "check_task_selection" => {
-                let mut task = self.task_in_view(&v)?;
+                let include_list = match v.get("include_list") {
+                    Some(flag) if op == "get_task" => {
+                        flag.as_bool().context("invalid_field: include_list")?
+                    }
+                    _ => false,
+                };
+                let mut task = self.task_in_view(&v, include_list)?;
                 if op == "check_task_selection" {
                     ensure!(
                         v.get("expected_query").is_some() && v.get("expected_version").is_some(),

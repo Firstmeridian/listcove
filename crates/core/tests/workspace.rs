@@ -324,6 +324,103 @@ fn series_generation_checks_known_list_deletion_and_keeps_offline_instances() ->
 }
 
 #[test]
+fn task_detail_tracks_effective_categories_without_changing_the_task_version() -> Result<()> {
+    let (_dir, mut w) = ws()?;
+    let list = w.command("create_list", json!({"name":"A"}))?;
+    let group = w.command("create_group", json!({"name":"Work"}))?;
+    let task = w.command(
+        "save_task",
+        json!({
+            "task":{"title":"Check","list_id":list["id"],
+                    "due":{"at":"2026-12-17T23:15:00Z","timezone":"UTC"}},
+            "new_tags":[{"name":"One"},{"name":"Two"},{"name":"Three"}]
+        }),
+    )?;
+    let id = &task["id"];
+    let detail = json!({"id":id,"include_list":true,"timezone":"UTC"});
+    let mut scoped = detail.clone();
+    scoped["expected_query"] = json!({"list_ids":[list["id"]]});
+    assert_eq!(get(&mut w, id), task);
+    assert_eq!(
+        w.command("get_task", json!({"id":id,"include_list":false}))?,
+        task
+    );
+    assert_eq!(
+        w.command("get_task", json!({"id":id,"include_list":"true"}))
+            .unwrap_err()
+            .to_string(),
+        "invalid_field: include_list"
+    );
+
+    let initial = w.command("get_task", scoped.clone())?;
+    assert_eq!(initial["version"], task["version"]);
+    assert_eq!(
+        initial["active_list"],
+        json!({"id":list["id"],"name":"A","version":list["version"]})
+    );
+    assert!(initial.get("unassigned").is_none());
+    assert_eq!(initial["editor_times"]["due"]["local"], "2026-12-17T23:15");
+    let renamed = w.command("rename_list", json!({"id":list["id"],"name":"D"}))?;
+    let mut expected = initial;
+    expected["active_list"]["name"] = json!("D");
+    expected["active_list"]["version"] = renamed["version"].clone();
+    assert_eq!(w.command("get_task", scoped.clone())?, expected);
+
+    let grouped = w.command(
+        "rename_list",
+        json!({"id":list["id"],"name":"D","group_id":group["id"]}),
+    )?;
+    assert_ne!(renamed["version"], grouped["version"]);
+    expected["active_list"]["version"] = grouped["version"].clone();
+    assert_eq!(w.command("get_task", scoped.clone())?, expected);
+    let tags = &task["tag_ids"];
+    w.command("delete_tag", json!({"id":tags[1]}))?;
+    expected["tag_ids"] = json!([tags[0], tags[2]]);
+    assert_eq!(w.command("get_task", scoped.clone())?, expected);
+    let hk = w.command(
+        "get_task",
+        json!({"id":id,"include_list":true,"timezone":"Asia/Hong_Kong"}),
+    )?;
+    assert_eq!(hk["editor_times"]["due"]["local"], "2026-12-18T07:15");
+    assert_eq!(hk["version"], task["version"]);
+    assert_eq!(hk["active_list"], expected["active_list"]);
+
+    w.command("delete_list", json!({"id":list["id"]}))?;
+    let heads = w.sync_heads()?;
+    assert_eq!(
+        w.command("get_task", scoped).unwrap_err().to_string(),
+        "task_left_query"
+    );
+    expected["active_list"] = Value::Null;
+    expected["unassigned"] = json!(true);
+    assert_eq!(w.command("get_task", detail.clone())?, expected);
+    assert_eq!(w.sync_heads()?, heads);
+
+    // A receipt describes the task registers, not the active categories.
+    let saved = w.command(
+        "save_task",
+        json!({"id":id,"expected_version":task["version"],"task":{"notes":"Still unassigned"}}),
+    )?;
+    assert_eq!(saved["tag_ids"], *tags);
+    for field in ["active_list", "unassigned", "editor_times"] {
+        assert!(saved.get(field).is_none());
+    }
+    let current = w.command("get_task", detail.clone())?;
+    assert_eq!(current["version"], saved["version"]);
+    assert_eq!(current.get("active_list"), Some(&Value::Null));
+    assert_eq!(current["unassigned"], true);
+    assert_eq!(current["tag_ids"], expected["tag_ids"]);
+    w.command(
+        "save_task",
+        json!({"id":id,"expected_version":saved["version"],"task":{"list_id":"inbox"}}),
+    )?;
+    let reassigned = w.command("get_task", detail)?;
+    assert_eq!(reassigned["active_list"]["id"], "inbox");
+    assert!(reassigned.get("unassigned").is_none());
+    Ok(())
+}
+
+#[test]
 fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches() -> Result<()> {
     let (dir, mut w) = ws()?;
     let path = dir.path().join("proof.txt");
@@ -360,8 +457,11 @@ fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches(
     let (_peer_dir, mut peer) = fork(&w)?;
     peer.command("delete_list", json!({"id":list["id"]}))?;
     w.sync_merge(&peer.sync_snapshot()?)?;
-    assert_eq!(get(&mut w, id)["version"], reviewed["version"]);
+    let unassigned = get(&mut w, id);
+    assert_eq!(unassigned["version"], reviewed["version"]);
+    let history = w.command("history", json!({"id":id}))?;
     let before = w.sync_heads()?;
+    assert!(!path.try_exists()?);
     let rule = json!({"frequency":"daily","start":"2026-12-01","timezone":"UTC"});
     for (op, mut args) in [
         // No file exists yet. Reject the stale target before trying to read it.
@@ -383,9 +483,13 @@ fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches(
         );
     }
     assert_eq!(w.sync_heads()?, before);
+    assert_eq!(get(&mut w, id), unassigned);
+    assert_eq!(w.command("history", json!({"id":id}))?, history);
+    assert!(!dir.path().join("attachments").try_exists()?);
     drop(w);
     let mut w = Workspace::open(dir.path())?;
     let mut row = get(&mut w, id);
+    assert_eq!(row, unassigned);
     assert_eq!(row["unassigned"], true);
     assert_eq!(row["version"], reviewed["version"]);
     fs::write(&path, b"evidence")?;
@@ -424,6 +528,23 @@ fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches(
             "unknown_field: expected_list_version"
         );
     }
+    // A real step conflict can also be resolved after reviewing an unassigned task.
+    let (_dir, mut concurrent) = fork(&w)?;
+    let target = &cleaned["steps"][0]["id"];
+    w.command("remove_step", json!({"id":id,"step_id":target}))?;
+    concurrent.command(
+        "set_step",
+        json!({"id":id,"step_id":target,"completed":true}),
+    )?;
+    w.sync_merge(&concurrent.sync_snapshot()?)?;
+    let merged = get(&mut w, id);
+    let resolved = w.command(
+        "resolve_step",
+        json!({"id":id,"step_id":target,"candidate":null,
+               "expected_version":merged["version"],"expected_list_version":null}),
+    )?;
+    assert_eq!(resolved["steps"].as_array().unwrap().len(), 1);
+    assert!(resolved["conflicts"].as_object().unwrap().is_empty());
     Ok(())
 }
 

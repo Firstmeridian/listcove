@@ -1,36 +1,5 @@
 import { test, expect, quick } from "./fixture.mjs";
-
-async function refreshDuringInput(app, field, op) {
-  await field.focus();
-  await app.call("save_task", { task: { title: "后台新增" } });
-  // Hold a real reply in the WebView. Releasing from the test process
-  // cannot reliably place it between native input and React's onChange.
-  await field.evaluate(async (target, op) => {
-    const shell = window.__TAURI_INTERNALS__;
-    const invoke = shell.invoke;
-    const ready = Promise.withResolvers();
-    shell.invoke = async (command, args) => {
-      const reply = await invoke(command, args);
-      if (command !== "dispatch" || args.op !== op) return reply;
-      shell.invoke = invoke;
-      const held = Promise.withResolvers();
-      document.addEventListener(
-        target.type === "checkbox" ? "click" : "input",
-        (event) => {
-          if (event.target === target) {
-            target.dataset.nativeInput = target.value;
-            held.resolve(reply);
-          } else held.reject(Error("Unexpected input target"));
-        },
-        { capture: true, once: true },
-      );
-      ready.resolve();
-      return held.promise;
-    };
-    window.listcoveNotify();
-    await ready.promise;
-  }, op);
-}
+import { refreshDuringInput } from "./input-refresh.mjs";
 
 for (const op of ["workspace_meta", "search_tasks"]) {
   test(`快速新增输入期间收到 ${op} 回执，保留原文且仅提交一次`, async ({

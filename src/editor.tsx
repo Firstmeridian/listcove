@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type SyntheticEvent,
 } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
 import { choiceLabels, useCategoryLabels } from "./category-labels";
@@ -16,6 +17,7 @@ import {
   useModalDismiss,
   useDraftInput,
   useDraftCheckbox,
+  useDraftSelect,
 } from "./controls";
 import {
   available,
@@ -55,6 +57,14 @@ import {
 } from "./detail-session";
 
 type Attempt = { input: SaveInput; times: EditorTimes; intent: Intent };
+
+function partialDates(form: HTMLFormElement | null) {
+  // A clock change disables time inputs. They stop matching :invalid,
+  // but their native editors still hold unfinished date segments.
+  return Array.from(
+    form?.querySelectorAll<HTMLInputElement>("input[data-time-field]") ?? [],
+  ).filter((input) => input.validity.badInput);
+}
 
 type Props = {
   snapshot: EditorSnapshot;
@@ -106,6 +116,11 @@ export function Editor({
     [chosenTags, setTags] = useState(original?.tag_ids ?? []);
   const [newLists, setNewLists] = useState<Category[]>([]),
     [newTags, setNewTags] = useState<Category[]>([]);
+  // Candidate names live with this editor, even when quick add unmounts
+  // its pickers. Only confirmed choices can pin the list or enter a save.
+  const listName = useState(""),
+    tagName = useState("");
+  const pendingNames = !!(listName[0] || tagName[0]);
   // A task opened from an old row can already know about a rename or
   // deletion that hasn't reached the sidebar. Show the same evidence we use.
   const labels = useCategoryLabels();
@@ -212,6 +227,32 @@ export function Editor({
       if (!value) setDueDate("");
     } else editField(setAlarmField, enterTime(alarmField, value, alarmZone));
   }
+  function clockEvents(field: "due" | "reminder") {
+    const dateOnly = field === "due" && dueMode === "date";
+    const [clock, setClock, timezone] =
+      field === "due"
+        ? [dueField, setDueField, dueZone]
+        : [alarmField, setAlarmField, alarmZone];
+    function read({ currentTarget: input }: SyntheticEvent<HTMLInputElement>) {
+      // A partial segment and a deliberate clear both serialize to "".
+      // Keep the draft zone and any time hidden behind a date until clear.
+      if (input.validity.badInput) {
+        if (dateOnly) {
+          if (dueDate) editField(setDueDate, "");
+        } else if (clock.local || !clock.zone) {
+          editField(setClock, { ...clock, local: "", zone: timezone });
+        }
+        return;
+      }
+      const value = input.value;
+      const releaseZone = !value && !!clock.zone;
+      if (value === (dateOnly ? dueDate : clock.local) && !releaseZone) return;
+      if (dateOnly && value) editField(setDueDate, value);
+      else editClock(field, value);
+    }
+    // Editing the first or last segment need not fire a change event.
+    return { onChange: read, onKeyUp: read, onBlur: read };
+  }
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
     [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
@@ -228,8 +269,12 @@ export function Editor({
   }
   useModalDismiss(requestClose);
   const lock = useRef(false),
-    composing = useRef(false),
+    composing = useRef<EventTarget | null>(null),
     form = useRef<HTMLFormElement>(null);
+  // Removing a composing field (e.g. a picker) can skip compositionend
+  // and even blur. A detached input must never block the next field.
+  const isComposing = () =>
+    composing.current !== null && composing.current === document.activeElement;
   const [retry, setRetry] = useState<Attempt>();
   const [retryConflict, setRetryConflict] = useState(false);
   const [review, setReview] = useState(initialReview);
@@ -255,13 +300,16 @@ export function Editor({
     reminder,
   );
   const readIncomplete = useCallback(() => {
-    if (!quick || detached) return;
-    const partial = !!form.current?.querySelector(
-      "input[data-time-field]:invalid",
-    );
-    if (partial && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
+    if (detached) return;
+    const partial = partialDates(form.current).length > 0;
+    if (quick && partial && !hasDraftFields && !chosenList)
+      setDraftOrigin(pageList);
     setIncomplete(partial);
   }, [quick, detached, hasDraftFields, chosenList, pageList]);
+  function readDateInput(e: SyntheticEvent) {
+    if (e.target instanceof HTMLInputElement && e.target.dataset.timeField)
+      readIncomplete();
+  }
   const collapse = useCallback(() => {
     // Native date editors keep unfinished segments only in the live element.
     readIncomplete();
@@ -275,7 +323,12 @@ export function Editor({
     document.addEventListener("pointerdown", out);
     return () => document.removeEventListener("pointerdown", out);
   }, [quick, collapse]);
-  const dirty = hasDraftFields || !!chosenList || !!newTags.length || !!retry;
+  const dirty =
+    hasDraftFields ||
+    !!chosenList ||
+    !!newTags.length ||
+    pendingNames ||
+    !!retry;
   useLayoutEffect(() => {
     onDraft?.(dirty);
   }, [dirty, onDraft]);
@@ -289,7 +342,9 @@ export function Editor({
   if (seen !== review) setReview(seen);
   const hasUnsavedChanges =
     !!original &&
-    (title !== original.title ||
+    (incomplete ||
+      pendingNames ||
+      title !== original.title ||
       notes !== original.notes ||
       effectiveList !== original.list_id ||
       important !== (original.priority === "important") ||
@@ -325,7 +380,7 @@ export function Editor({
     e.preventDefault();
     if (
       detached ||
-      composing.current ||
+      isComposing() ||
       lock.current ||
       resolving ||
       pendingExtra ||
@@ -428,12 +483,8 @@ export function Editor({
     const keep = changedInputs(retry.intent, intent());
     // A partially entered native date and a genuinely empty input both
     // serialize to "". Keep the control mounted while replaying the receipt.
-    for (const field of form.current?.querySelectorAll<HTMLInputElement>(
-      "input[data-time-field]",
-    ) ?? []) {
-      if (field.validity.badInput)
-        keep.add(field.dataset.timeField as keyof Intent);
-    }
+    for (const field of partialDates(form.current))
+      keep.add(field.dataset.timeField as keyof Intent);
     void send(retry, keep);
   }
   async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
@@ -563,6 +614,7 @@ export function Editor({
   const titleInput = useDraftInput(title);
   const notesInput = useDraftInput<HTMLTextAreaElement>(notes);
   const planInput = useDraftInput(plan);
+  const dueTypeInput = useDraftSelect(dueMode);
   const dueInput = useDraftInput(dueMode === "date" ? dueDate : dueTime);
   const reminderInput = useDraftInput(reminder);
   const priorityInput = useDraftCheckbox(important);
@@ -570,20 +622,24 @@ export function Editor({
     <form
       ref={form}
       onSubmit={submit}
-      // Let React read the new value before updating partial-date state.
-      onInput={quick ? readIncomplete : undefined}
-      onBlurCapture={readIncomplete}
-      className={quick ? "composer" : "page-stack"}
-      onCompositionStart={() => {
-        composing.current = true;
+      // A workspace can change before the first date segment loses focus.
+      onInput={readDateInput}
+      onKeyUp={readDateInput}
+      onBlurCapture={(e) => {
+        if (composing.current === e.target) composing.current = null;
+        readDateInput(e);
       }}
-      onCompositionEnd={() => {
-        composing.current = false;
+      className={quick ? "composer" : "page-stack"}
+      onCompositionStart={(e) => {
+        composing.current = e.target;
+      }}
+      onCompositionEnd={(e) => {
+        if (composing.current === e.target) composing.current = null;
       }}
       onKeyDown={(e) => {
         if (
           e.nativeEvent.isComposing ||
-          composing.current ||
+          isComposing() ||
           e.nativeEvent.keyCode === 229
         ) {
           if (e.key === "Enter") e.stopPropagation();
@@ -618,6 +674,16 @@ export function Editor({
               "This draft belongs to the previous workspace. Copy what you need before closing the window.",
             )}
           </p>
+          {listName[0] && (
+            <p>
+              {t("未确认的清单名", "Unconfirmed list name")} · {listName[0]}
+            </p>
+          )}
+          {tagName[0] && (
+            <p>
+              {t("未确认的标签名", "Unconfirmed tag name")} · {tagName[0]}
+            </p>
+          )}
           <button type="button" onClick={close}>
             {quick
               ? t("放弃旧草稿并新建", "Discard old draft and start a new task")
@@ -650,7 +716,7 @@ export function Editor({
             if (e.key === "Enter") {
               e.preventDefault();
               if (
-                !composing.current &&
+                !isComposing() &&
                 !e.nativeEvent.isComposing &&
                 e.nativeEvent.keyCode !== 229
               )
@@ -712,6 +778,7 @@ export function Editor({
                 selected={[effectiveList]}
                 change={(ids) => setChosenList(ids[0])}
                 createLabel={t("新建清单", "New list")}
+                createDraft={listName}
                 create={(v) => addCategory("list", v)}
               />
             </div>
@@ -726,6 +793,7 @@ export function Editor({
                 change={(ids) => editField(setTags, ids)}
                 multiple
                 createLabel={t("新增标签", "New tag")}
+                createDraft={tagName}
                 create={(v) => addCategory("tag", v)}
               />
               {deletedCount > 0 && (
@@ -774,8 +842,14 @@ export function Editor({
                 <select
                   aria-label={t("截止类型", "Due type")}
                   disabled={detached || switching}
-                  value={dueMode}
+                  {...dueTypeInput}
                   onChange={(e) => {
+                    // Changing the native input type discards unfinished
+                    // date segments and makes a partial date look cleared.
+                    if (dueInput.ref.current?.reportValidity() === false) {
+                      e.currentTarget.value = dueMode;
+                      return;
+                    }
                     const mode = e.target.value;
                     if (mode === "date" && dueTime)
                       setDueDate(dueTime.slice(0, 10));
@@ -799,13 +873,7 @@ export function Editor({
                 disabled={detached || (switching && dueMode === "time")}
                 type={dueMode === "date" ? "date" : "datetime-local"}
                 {...dueInput}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  // Clearing either type also releases the hidden time,
-                  // including the list and zone pinned by that draft.
-                  if (dueMode === "time" || !value) editClock("due", value);
-                  else editField(setDueDate, value);
-                }}
+                {...clockEvents("due")}
               />
               {dueMode === "time" && !dueTime && dueDate && (
                 <span className="meta" role="status">
@@ -838,7 +906,7 @@ export function Editor({
                     : undefined
               }
               {...reminderInput}
-              onChange={(e) => editClock("reminder", e.target.value)}
+              {...clockEvents("reminder")}
             />
             {alarm.hint && (
               <span className="meta" role="status" id={alarmId + "-hint"}>

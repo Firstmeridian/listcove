@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -22,7 +23,8 @@ import {
 // Seed on mount and only reconcile actual draft changes (e.g. after a retry).
 // Rewriting an unchanged value would also lose partial date segments or IME input.
 export function useDraftInput<
-  T extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
+  T extends HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =
+    HTMLInputElement,
 >(value: string) {
   const ref = useRef<T>(null);
   useLayoutEffect(() => {
@@ -32,6 +34,8 @@ export function useDraftInput<
   return { ref, defaultValue: value };
 }
 
+export const useDraftSelect = useDraftInput<HTMLSelectElement>;
+
 export function useDraftCheckbox(checked: boolean) {
   const ref = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -39,6 +43,34 @@ export function useDraftCheckbox(checked: boolean) {
     if (input && input.checked !== checked) input.checked = checked;
   }, [checked]);
   return { ref, defaultChecked: checked };
+}
+
+type ChoiceProps = Omit<
+  ComponentPropsWithoutRef<"input">,
+  "type" | "checked" | "defaultChecked"
+> & { checked: boolean };
+
+export function DraftChoice({
+  checked,
+  ...props
+}: ChoiceProps & { type: "checkbox" | "radio" }) {
+  return <input {...props} {...useDraftCheckbox(checked)} />;
+}
+
+// An immediate command can be interrupted, rejected or still awaiting a
+// receipt. Display the last confirmed state until its owner updates it.
+export function ActionCheckbox({ checked, onChange, ...props }: ChoiceProps) {
+  return (
+    <input
+      {...props}
+      type="checkbox"
+      {...useDraftCheckbox(checked)}
+      onChange={(event) => {
+        onChange?.(event);
+        event.currentTarget.checked = checked;
+      }}
+    />
+  );
 }
 
 // The mounted detail editor also owns the decision to leave via Esc or X.
@@ -157,6 +189,7 @@ type PickerProps = {
   multiple?: boolean;
   change: (ids: string[]) => void;
   create?: (name: string) => void;
+  createDraft?: [string, (value: string) => void];
   createLabel?: string;
   clearLabel?: string;
   children?: ReactNode;
@@ -173,6 +206,7 @@ export function Picker({
   multiple,
   change,
   create,
+  createDraft,
   createLabel,
   clearLabel,
   children,
@@ -187,9 +221,10 @@ export function Picker({
     [search, setSearch] = useState(""),
     [showAll, setShowAll] = useState(false),
     [adding, setAdding] = useState(false),
-    [name, setName] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null),
-    addRef = useRef<HTMLInputElement>(null);
+    localName = useState("");
+  const [name, setName] = createDraft ?? localName;
+  const searchInput = useDraftInput(search);
+  const nameInput = useDraftInput(name);
   const close = () => {
     setOpen(false);
     setAdding(false);
@@ -198,7 +233,7 @@ export function Picker({
   };
   useEffect(() => {
     if (!open) return;
-    searchRef.current?.focus();
+    searchInput.ref.current?.focus();
     const outside = (e: Event) => {
       if (outsideControl(root.current, e)) close();
     };
@@ -210,7 +245,7 @@ export function Picker({
     };
   }, [open]);
   useEffect(() => {
-    if (adding) addRef.current?.focus();
+    if (adding) nameInput.ref.current?.focus();
   }, [adding]);
   const display = (item: Category) =>
     labels?.get(item.id) ?? labelOf(item, lang);
@@ -290,8 +325,7 @@ export function Picker({
           <div className="search-box">
             <Search size={15} />
             <input
-              ref={searchRef}
-              value={search}
+              {...searchInput}
               aria-label={t("搜索选项", "Search options")}
               placeholder={searchHint ?? t("搜索…", "Search…")}
               onChange={(e) => setSearch(e.target.value)}
@@ -321,7 +355,7 @@ export function Picker({
             )}
             {matching.map((x) => (
               <label className="pick-option" key={x.id}>
-                <input
+                <DraftChoice
                   type={multiple ? "checkbox" : "radio"}
                   name={id}
                   checked={selectedIds.has(x.id)}
@@ -350,7 +384,7 @@ export function Picker({
               className="link"
               onClick={() => {
                 setShowAll(true);
-                searchRef.current?.focus();
+                searchInput.ref.current?.focus();
               }}
             >
               {preview.label}
@@ -361,10 +395,9 @@ export function Picker({
             (adding ? (
               <div className="inline">
                 <input
-                  ref={addRef}
+                  {...nameInput}
                   aria-label={createLabel}
                   placeholder={createLabel}
-                  value={name}
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {

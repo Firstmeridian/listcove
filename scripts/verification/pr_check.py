@@ -43,6 +43,12 @@ def report(suite, log, browser):
     if suite == "ui":
         cases = list(browser_cases(browser["suites"]))
         total = len(cases)
+        for name, test in cases:
+            status = test["status"]
+            if status not in ("expected", "unexpected", "flaky", "skipped"):
+                raise ValueError(f"Unrecognized Playwright status for {name}")
+            if not isinstance(test["results"], list) or (status != "skipped" and not test["results"]):
+                raise ValueError(f"Missing Playwright results for {name}")
         retries = sum(max(0, len(test["results"]) - 1) for _, test in cases)
         skipped = sum(test["status"] == "skipped" for _, test in cases)
         names = [name for name, test in cases if test["status"] in ("unexpected", "flaky")]
@@ -85,7 +91,9 @@ def main(suite, *command):
     try:
         browser = json.loads(raw.read_text(encoding="utf-8")) if suite == "ui" else None
         result.update(report(suite, log, browser))
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+        if result["skipped"] == result["collected"]:
+            result["report_error"] = "All tests were skipped"
+    except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
         result["report_error"] = str(exc)
     (out / f"{suite}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                                       encoding="utf-8")
@@ -93,14 +101,14 @@ def main(suite, *command):
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             print(f"### {suite} · {elapsed}s\n\nHead `{head}` · tested `{checkout}`\n", file=file)
-            if "report_error" in result:
-                print(f"Could not verify counts. See `{suite}.log`.", file=file)
-            else:
+            if "collected" in result:
                 print("| Collected | Passed | Failed | Skipped | Retries |", file=file)
                 print("|---:|---:|---:|---:|---:|", file=file)
                 print("| {collected} | {passed} | {failed} | {skipped} | {retries} |".format(**result), file=file)
                 for name in result["failures"][:20]:
                     print(f"\n- `{name}`", file=file)
+            if "report_error" in result:
+                print(f"\nIncomplete run. See `{suite}.json` and `{suite}.log`.", file=file)
     # Never turn a failing process or an empty suite into a green check.
     if process.returncode or "report_error" in result or result.get("failed"):
         sys.exit(1)

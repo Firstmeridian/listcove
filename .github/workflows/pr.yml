@@ -52,8 +52,8 @@ jobs:
         run: |
           npm run format:check
           cargo fmt --all -- --check
-      - name: Check installer and runtime verification tools
-        run: python3 scripts/verification/pr_check.py python python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime -v
+      - name: Check installer, runtime and reporting tools
+        run: python3 scripts/verification/pr_check.py python python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime scripts.verification.test_pr_check -v
       - name: Exercise Rust core, host and LAN
         run: python3 scripts/verification/pr_check.py rust cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
       - name: Build the test driver for this checkout
@@ -71,14 +71,6 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
       - name: Verify the two isolated decision mutations
         run: npm run test:mutations
-      - name: Exercise the D4 negative control in a test-only copy
-        run: |
-          mkdir tests/detail/trial
-          sed '/if (!accepted) return { ...initialReview, accepted: seen };/a\
-            if (seen.list === "A") return { ...review, accepted: seen, pending: false };
-          ' src/detail-session.ts > tests/detail/trial/decision.ts
-          sed -n '1,/^test("return-to-origin",/p' tests/detail/sequences.test.mjs |
-            sed -e 's#../../src/detail-session.ts#./trial/decision.ts#' -e 's/"return-to-origin"/"trial-D4-return-to-origin"/' > tests/detail/trial.test.mjs
       - name: Check detail commands, state sequences and transport
         run: python3 scripts/verification/pr_check.py detail npm run test:detail
       - name: Retain results for the tested head

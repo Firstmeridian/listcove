@@ -109,6 +109,7 @@ export function Modal({
 }
 
 type PickerProps = {
+  labels?: ReadonlyMap<string, string>;
   label: string;
   items: (Category & { terms?: string; exactOnly?: boolean })[];
   preview?: { limit: number; label: string };
@@ -124,6 +125,7 @@ type PickerProps = {
   empty?: string;
 };
 export function Picker({
+  labels,
   label,
   items,
   preview,
@@ -172,10 +174,12 @@ export function Picker({
   useEffect(() => {
     if (adding) addRef.current?.focus();
   }, [adding]);
+  const display = (item: Category) =>
+    labels?.get(item.id) ?? labelOf(item, lang);
   const selectedIds = new Set(selected);
   const names = items
     .filter((x) => selectedIds.has(x.id))
-    .map((x) => labelOf(x, lang));
+    .map((x) => display(x));
   const missing = selectedIds.size - names.length;
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
@@ -184,7 +188,7 @@ export function Picker({
     ? items.filter((x) => {
         if (x.exactOnly) return x.id.toLowerCase() === needle;
         if (x.terms) return x.terms.includes(needle);
-        const name = labelOf(x, lang).toLocaleLowerCase();
+        const name = display(x).toLocaleLowerCase();
         return (
           name.includes(needle) || name.replaceAll("_", " ").includes(needle)
         );
@@ -226,6 +230,7 @@ export function Picker({
         ref={trigger}
         className="pick-trigger"
         aria-label={label}
+        aria-description={names.join(", ")}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => {
@@ -297,7 +302,7 @@ export function Picker({
                       );
                   }}
                 />
-                {labelOf(x, lang)}
+                {display(x)}
               </label>
             ))}
           </div>

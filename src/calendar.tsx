@@ -1,13 +1,6 @@
-import { useQueryRead } from "./query-read";
-import {
-  useCallback,
-  useContext,
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type RefObject,
-} from "react";
+import { useTaskRead, type DetailRefresh } from "./query-read";
+import { useEntryReturn } from "./entry-return";
+import { useContext, useState, useEffect, type RefObject } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   dueDay,
@@ -53,7 +46,8 @@ type Props = {
   revision: number;
   dialog: { session: number; id?: string; openedFrom?: Query } | null;
   otherModal: boolean;
-  refreshing?: { session: number; id: string; version?: string };
+  refreshing?: DetailRefresh;
+  workspace: string;
   workspaceError: boolean;
   workspaceRetry: RefObject<HTMLButtonElement | null>;
   open: (task: Task, query: Query) => void;
@@ -69,6 +63,7 @@ export function Calendar({
   dialog,
   otherModal,
   refreshing,
+  workspace,
   workspaceError,
   workspaceRetry,
 }: Props) {
@@ -131,16 +126,13 @@ export function Calendar({
   }, [targetKey]);
   // Choosing another day in this month reuses a single unpaginated query.
   const monthQuery = switching ? null : bounded(query, from, to);
-  const monthRead = useQueryRead<{ tasks: Task[] }>(
-    "search_tasks",
-    monthQuery,
-    revision,
-  );
+  const monthRead = useTaskRead(monthQuery, revision, refreshing, workspace);
   const rows = monthQuery ? monthRead.value?.tasks : [];
-  const undated = useQueryRead<{ tasks: Task[] }>(
-    "search_tasks",
+  const undated = useTaskRead(
     !switching && day === "undated" ? target : null,
     revision,
+    refreshing,
+    workspace,
   );
   useEffect(() => {
     localWrite("calendar.dimension", dim);
@@ -152,117 +144,25 @@ export function Calendar({
     if (d) counts.set(d, (counts.get(d) || 0) + 1);
     if (d === day) matching.push(row);
   }
-  const results = !target
+  const daily = !target
     ? []
     : day === "undated"
       ? undated.value?.tasks
       : rows && matching;
   const read = day === "undated" ? undated : monthRead;
-  // An already completed notification query can prove this save. Otherwise
-  // wait for a post-close workspace read, then for its matching query.
-  const awaiting =
-    !!refreshing &&
-    (!refreshing.version ||
-      !results?.some(
-        (row) => row.id === refreshing.id && row.version === refreshing.version,
-      ));
-  const daily = awaiting ? undefined : results;
+  const awaiting = !!target && read.awaiting;
   const failed = (awaiting && workspaceError) || !!read.failure;
-  const pending = !failed && (awaiting || (!!target && read.pending));
-  const returning = useRef<{
-    session?: number;
-    day: string;
-    dimension: Query["dimension"];
-    entry: string;
-  } | null>(null);
-  // A later write (including Save still in transit when Esc closed the
-  // dialog) may replace an already focused row. Carry only actual focus
-  // across that new read. A user who moved elsewhere keeps their choice.
-  const keepFocusedEntry = useCallback(
-    (button: HTMLButtonElement | null) => {
-      if (!button) return;
-      return () => {
-        if (button === document.activeElement && !returning.current) {
-          returning.current = { day, dimension: dim, entry: button.id };
-        }
-      };
-    },
-    [day, dim],
-  );
-  useLayoutEffect(() => {
-    if (dialog || otherModal) {
-      const query = dialog?.openedFrom;
-      returning.current =
-        !otherModal && dialog?.id && query && (query.undated || query.from)
-          ? {
-              session: dialog.session,
-              day: query.undated ? "undated" : (query.from ?? day),
-              dimension: query.dimension,
-              entry: taskEntry(dialog.id, query),
-            }
-          : null;
-      return;
-    }
-    const from = returning.current;
-    if (!from) return;
-    if (
-      from.day !== day ||
-      from.dimension !== dim ||
-      (refreshing &&
-        from.session != null &&
-        from.session !== refreshing.session)
-    ) {
-      returning.current = null;
-      return;
-    }
-    const date = document.getElementById("day-" + day);
-    const entry = document.getElementById(from.entry);
-    const retry =
-      awaiting && workspaceError ? workspaceRetry.current : read.retry.current;
-    const active = document.activeElement;
-    if (
-      active &&
-      active !== document.body &&
-      active !== entry &&
-      active !== date &&
-      active !== retry
-    ) {
-      returning.current = null;
-      return;
-    }
-    if (!switching && !failed && !pending) {
-      returning.current = null;
-      (entry ?? date)?.focus();
-      return;
-    }
-    // Park the keyboard on a stable control while old rows are inert or
-    // absent. Retrying the failed read continues the same return. Any other
-    // deliberate focus or navigation ends it, even if focus later hits body.
-    (retry ?? date)?.focus();
-    const leave = (event: Event) => {
-      // A modifier alone does not move focus. The next key in a shortcut
-      // (for example Tab in Shift+Tab) still signals deliberate navigation.
-      if (
-        event instanceof KeyboardEvent &&
-        ["Shift", "Control", "Alt", "Meta"].includes(event.key)
-      )
-        return;
-      if (
-        event.target !== retry ||
-        (event instanceof KeyboardEvent &&
-          event.key !== "Enter" &&
-          event.key !== " ")
-      )
-        returning.current = null;
-    };
-    const events = ["focusin", "pointerdown", "keydown"] as const;
-    for (const event of events) document.addEventListener(event, leave, true);
-    window.addEventListener("blur", leave);
-    return () => {
-      for (const event of events)
-        document.removeEventListener(event, leave, true);
-      window.removeEventListener("blur", leave);
-    };
+  const pending = !!target && (read.pending || (awaiting && !failed));
+  const keepFocusedEntry = useEntryReturn({
+    scope: workspace + dim + day,
+    busy: otherModal || !!dialog,
+    opener:
+      !otherModal && dialog?.id && dialog.openedFrom
+        ? taskEntry(dialog.id, dialog.openedFrom)
+        : undefined,
+    ready: !switching && !failed && !pending,
+    fallback: () => document.getElementById("day-" + day),
+    retry: awaiting && workspaceError ? workspaceRetry : read.retry,
   });
   if (switching) return <div className="calendar" inert aria-busy="true" />;
   const shift = (n: number) => {
@@ -314,7 +214,13 @@ export function Calendar({
         </div>
       </div>
       {monthRead.failure}
-      <div className="calendar-grid" aria-busy={monthRead.pending}>
+      <div
+        className="calendar-grid"
+        aria-busy={
+          monthRead.pending ||
+          (monthRead.awaiting && !workspaceError && !monthRead.failure)
+        }
+      >
         {weekdays.map((d) => (
           <span className="weekday" key={d}>
             {d}

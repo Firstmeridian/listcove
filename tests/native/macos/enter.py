@@ -1,4 +1,4 @@
-"""Verify native Enter handling in a production ListCove UI running under WKWebView."""
+"""Verify native Enter and Space handling in the production ListCove UI under WKWebView."""
 import argparse
 import json
 import platform
@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.platform.install_smoke import driver_input, file_sha256
 
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
+SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -32,13 +33,31 @@ def build(tmp):
     return driver
 
 
+def prepare_peer(driver, workspace, mode):
+    def seed(op, **fields):
+        return driver_input(driver, workspace, {"op": op, "input": fields})
+
+    task = seed("save_task", task={"title": "WK-Intent"})
+    if mode.startswith("generate"):
+        rule = dict(id=task["id"], start="2026-12-01", timezone="UTC")
+        seed("set_recurrence", **rule, frequency="weekly")
+        return dict(op="set_recurrence", input=dict(**rule, frequency="daily"))
+    step = seed("add_step", id=task["id"], title="Check")["steps"][0]
+    return dict(op="set_step", input=dict(id=task["id"], step_id=step["id"], completed=True))
+
+
 def run_case(tmp, driver, mode):
     workspace = tmp / mode
-    driver_input(driver, workspace, {"op": "create_tag", "input": {"name": "WK-tag"}})
+    commands = COMMANDS.copy()
+    if mode in SPACE:
+        peer = prepare_peer(driver, workspace, mode)
+        commands.update({"set_step", "generate_occurrences", "test_merge_peer"})
+    else:
+        driver_input(driver, workspace, {"op": "create_tag", "input": {"name": "WK-tag"}})
     script = tmp / "case.js"
     script.write_text(f"const mode = {json.dumps(mode)};\n" + (HERE / "enter.js").read_text(encoding="utf-8"),
                       encoding="utf-8")
-    saves = 0
+    writes = []
 
     # Serialize requests to the same Rust host. Only the isolated test page
     # may call the small subset of commands needed to exercise this form.
@@ -52,16 +71,16 @@ def run_case(tmp, driver, mode):
             pass
 
         def do_POST(self):
-            nonlocal saves
             if (self.path != "/form" or self.headers.get("Origin") != origin
                     or self.headers.get_content_type() != "application/json"):
                 self.send_error(403)
                 return
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if request["op"] not in COMMANDS:
+            if request["op"] not in commands:
                 self.send_error(400)
                 return
-            saves += request["op"] == "save_task"
+            if request["op"] in ("save_task", "generate_occurrences", "set_step"):
+                writes.append(request["op"])
             host.stdin.write(json.dumps(request).encode() + b"\n")
             host.stdin.flush()
             body = host.stdout.readline()
@@ -72,6 +91,11 @@ def run_case(tmp, driver, mode):
             self.wfile.write(body)
 
     with subprocess.Popen([driver, workspace], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
+        if mode in SPACE:
+            host.stdin.write(json.dumps(dict(op="test_prepare_peer", input=[peer])).encode() + b"\n")
+            host.stdin.flush()
+            if "ok" not in json.loads(host.stdout.readline()):
+                raise RuntimeError("Could not create the offline test peer")
         with HTTPServer(("127.0.0.1", 0), Page) as server:
             origin = f"http://127.0.0.1:{server.server_port}"
             worker = threading.Thread(target=server.serve_forever, args=(0.05,))
@@ -85,8 +109,30 @@ def run_case(tmp, driver, mode):
         raise RuntimeError(f"Rust host exited with code {host.returncode}")
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
-    trace.update(save_requests=saves, saved_titles=[task["title"] for task in tasks])
+    if mode in SPACE:
+        root, = [task for task in tasks if not task.get("series_id")]
+        trace.update(writes=writes, steps=[s["completed"] for s in root["steps"]],
+                     dates=sorted(t["original_date"] for t in tasks if t.get("series_id") == root["id"]))
+    else:
+        trace.update(save_requests=len(writes), saved_titles=[task["title"] for task in tasks])
     return trace
+
+
+def verify_space(mode, trace):
+    generate = mode.startswith("generate")
+    merge = mode.endswith("merge")
+    kind = "button" if generate else "checkbox"
+    original = "weekly" if generate else False
+    changed = "daily" if generate else True
+    action = "generate_occurrences" if generate else "set_step"
+    weekly = ["2026-12-01", "2026-12-08", "2026-12-15"]
+    if (trace["errors"] or trace["submits"]
+            or trace["keys"] != [[event, True, kind, True] for event in (" ", "keyup", "click")]
+            or trace["initial"] != original or trace["beforeRelease"] != (changed if merge else original)
+            or trace["writes"] != ([] if merge else [action])
+            or trace["steps"] != ([] if generate else [True])
+            or trace["dates"] != (weekly if generate and not merge else [])):
+        raise RuntimeError(f"Unexpected Space behavior at {mode}")
 
 
 def main():
@@ -112,6 +158,11 @@ def main():
                     or trace["submits"] != expected or trace["save_requests"] != expected
                     or trace["saved_titles"] != (["WK-Enter-title"] if expected else [])):
                 raise RuntimeError(f"Unexpected Enter behavior at {mode}")
+        for mode in SPACE:
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            verify_space(mode, trace)
         if args.receipt:
             args.receipt.parent.mkdir(parents=True, exist_ok=True)
             with args.receipt.open("x", encoding="utf-8") as fp:

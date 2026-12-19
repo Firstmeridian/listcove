@@ -24,7 +24,13 @@ type Status = {
   peers: Device[];
   pending: Device[];
 };
-export function Devices({ refresh }: { refresh: () => void }) {
+export function Devices({
+  refresh,
+  quickDraft,
+}: {
+  refresh: () => void;
+  quickDraft: boolean;
+}) {
   const t = useText();
   const { zone } = useClock();
   const lang = useLanguage();
@@ -202,6 +208,14 @@ export function Devices({ refresh }: { refresh: () => void }) {
             ))}
           </datalist>
         </label>
+        {quickDraft && join.trim() && (
+          <p className="meta" role="status">
+            {t(
+              "加入其他工作区后，快速新增草稿仅供核对和复制，关闭窗口后不保留。",
+              "After joining another workspace, the quick draft is read-only until you close the window.",
+            )}
+          </p>
+        )}
         <button
           disabled={!join.trim() || busy}
           onClick={() =>

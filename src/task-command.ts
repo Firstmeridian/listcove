@@ -40,7 +40,10 @@ export type SaveBody = {
   | { id: string; expected_version: string; task: Fields }
   | { id?: never; expected_version?: never; task: Fields & { title: string } }
 );
-export type SaveInput = SaveBody & { idempotency_key: string };
+export type SaveInput = SaveBody & {
+  idempotency_key: string;
+  expected_workspace_id?: string;
+};
 export type SaveReceipt = { kind: "saved"; input: SaveInput; task: RawTask };
 export type Basis = {
   id: string;

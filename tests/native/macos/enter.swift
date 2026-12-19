@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-// Deliver a native Return event to this WKWebView only, without sending
+// Deliver native Return or split Space events to this WKWebView only, without sending
 // global keystrokes or changing the foreground application.
 final class Bridge: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -13,12 +13,17 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             exit(0)
         }
         guard let web = message.webView, let window = web.window else { exit(4) }
-        for type in [NSEvent.EventType.keyDown, NSEvent.EventType.keyUp] {
+        let space = message.name == "space"
+        let events: [NSEvent.EventType] = space
+            ? [message.body as? String == "down" ? .keyDown : .keyUp]
+            : [.keyDown, .keyUp]
+        let text = space ? " " : "\r"
+        for type in events {
             let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-                isARepeat: false, keyCode: 36)!
+                context: nil, characters: text, charactersIgnoringModifiers: text,
+                isARepeat: false, keyCode: space ? 49 : 36)!
             if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
         }
     }
@@ -28,7 +33,7 @@ let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 let bridge = Bridge()
-for name in ["press", "done"] {
+for name in ["press", "space", "done"] {
     config.userContentController.add(bridge, name: name)
 }
 let script = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)

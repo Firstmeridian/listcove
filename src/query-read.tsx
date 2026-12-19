@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { call, errorMessage, useText, type Query, type Task } from "./model";
 
 type Reply<T> = {
@@ -81,4 +81,44 @@ export function useQueryRead<T>(
     retry,
     pending: !!query && !current,
   };
+}
+
+export type DetailRefresh = {
+  session: number;
+  id: string;
+  version?: string;
+};
+
+// After closing a task, protect only results that can still predate that
+// close. The projection captures the session when the query was scheduled.
+// It is not part of the read key: a notification may already have delivered
+// the saved row, and an unchanged workspace does not need a second query.
+export function useTaskRead(
+  query: Query | null,
+  revision: number,
+  refresh: DetailRefresh | undefined,
+  workspace: string,
+  delay = 0,
+) {
+  const after = refresh?.session;
+  const read = useQueryRead(
+    { projectTasks: (tasks) => ({ tasks, after }) },
+    query,
+    revision,
+    delay,
+    workspace,
+  );
+  const active = !!query;
+  const awaiting = useMemo(
+    () =>
+      active &&
+      !!refresh &&
+      read.value?.after !== refresh.session &&
+      (!refresh.version ||
+        !read.value?.tasks.some(
+          (row) => row.id === refresh.id && row.version === refresh.version,
+        )),
+    [active, refresh, read.value],
+  );
+  return { ...read, awaiting, value: awaiting ? undefined : read.value };
 }

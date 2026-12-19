@@ -72,13 +72,13 @@ async function revoke(page, name) {
   await button(el, "确认撤销凭据").click();
   await expect(el).toHaveCount(0);
 }
-function canRead(profile, app) {
+function readTool(profile, app, name) {
   const commands = [
     { id: 1, method: "initialize", params: {} },
     {
       id: 2,
       method: "tools/call",
-      params: { name: "list_lists", arguments: {} },
+      params: { name, arguments: {} },
     },
   ];
   const child = spawnSync(profile.command, profile.args, {
@@ -92,8 +92,14 @@ function canRead(profile, app) {
   });
   expect(child.status).toBe(0);
   const result = JSON.parse(child.stdout.trim().split("\n").at(-1));
-  if (result.result?.isError || result.error) return false;
-  return result.result.structuredContent.lists.some((l) => l.id === "inbox");
+  if (result.result?.isError || result.error) return null;
+  return result.result.structuredContent;
+}
+function canRead(profile, app) {
+  return (
+    readTool(profile, app, "list_lists")?.lists.some((l) => l.id === "inbox") ??
+    false
+  );
 }
 test("撤销其他客户端保留当前配置并验证实际 MCP 权限", async ({ app }) => {
   const { page, call } = app;
@@ -238,4 +244,88 @@ test("同名客户端可用配置中显示的 ID 对照授权，撤销前一项�
   await expect(entry).toHaveText(b);
   await revoke(page, b);
   await expect(page.getByLabel("MCP 客户端配置")).toHaveCount(0);
+});
+
+test("同名清单授权按分组显示，修改权限后 MCP 仅能读到对应条目", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const targets = [];
+  for (const group of ["工作", "个人"]) {
+    const g = await call("create_group", { name: group });
+    const list = await call("create_list", { name: "项目", group_id: g.id });
+    const task = await call("save_task", {
+      task: { title: group + "条目", list_id: list.id },
+    });
+    targets.push({ label: group + " / 项目", id: task.id, list: list.id });
+  }
+  await page.reload();
+  await jump(page, "ai");
+  const profile = await issue(page, "范围回读");
+  await button(page, "完成并隐藏").click();
+  await call("test_start_mcp");
+  const client = page.locator("details.client");
+  const choose = button(client, "可访问清单");
+  for (const [i, { label, id, list }] of targets.entries()) {
+    await client.locator("summary").click();
+    await client.getByLabel("允许访问所有清单").uncheck();
+    await choose.click();
+    await expect(
+      client.getByRole("checkbox", { name: "收集箱", exact: true }),
+    ).toBeVisible();
+    if (i)
+      await client
+        .getByRole("checkbox", { name: targets[0].label, exact: true })
+        .uncheck();
+    await client.getByRole("checkbox", { name: label, exact: true }).check();
+    await page.keyboard.press("Escape");
+    await expect(choose).toHaveText(label);
+    await expect(
+      client.getByText("授权范围 · " + label, { exact: true }),
+    ).toBeVisible();
+    const saved = app.observeReply("ai_grant");
+    await button(client, "保存授权").click();
+    await saved;
+    await expect(client).not.toHaveAttribute("open");
+    expect(app.requests("ai_grant").at(-1).list_ids).toEqual([list]);
+    expect(
+      readTool(profile, app, "search_tasks").tasks.map((x) => x.id),
+    ).toEqual([id]);
+  }
+});
+
+test("同名清单授权送达前所属分组改名须核对，无关任务变更仍允许", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const group = await call("create_group", { name: "对外" });
+  const list = await call("create_list", { name: "项目", group_id: group.id });
+  await call("create_list", { name: "项目" });
+  const { id } = await call("ai_create", { name: "受限" });
+  await call("ai_grant", { id, tools: [], list_ids: [] });
+  await page.reload();
+  await jump(page, "ai");
+  const client = page.locator("details.client");
+  await client.locator("summary").click();
+  await button(client, "可访问清单").click();
+  await client
+    .getByRole("checkbox", { name: "对外 / 项目", exact: true })
+    .check();
+  await page.keyboard.press("Escape");
+  const save = button(client, "保存授权");
+  const hold = app.holdNextRequest("ai_grant");
+  try {
+    await save.click();
+    await hold.received;
+    await call("rename_group", { id: group.id, name: "内部" });
+  } finally {
+    hold.release();
+  }
+  await expect(page.getByRole("alert")).toContainText("授权范围已变化");
+  expect((await call("ai_state")).clients[0].list_ids).toEqual([]);
+  await expect(button(client, "可访问清单")).toHaveText("内部 / 项目");
+  await call("save_task", { task: { title: "无关条目" } });
+  await save.click();
+  await expect(client).not.toHaveAttribute("open");
+  expect((await call("ai_state")).clients[0].list_ids).toEqual([list.id]);
 });

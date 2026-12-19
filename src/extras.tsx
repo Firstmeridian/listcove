@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
@@ -139,7 +140,7 @@ export function TaskExtras({
   busy,
   setPending,
   refresh,
-  close,
+  saved,
 }: {
   task: Detail;
   review: Review;
@@ -153,7 +154,7 @@ export function TaskExtras({
   busy: boolean;
   setPending: (action: PendingExtra) => void;
   refresh: Refresh;
-  close: () => void;
+  saved: (version: string) => void;
 }) {
   const t = useText(),
     lang = useLanguage();
@@ -197,6 +198,7 @@ export function TaskExtras({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const { guard, checkbox, interruption } = useActivation(() => setNotice(""));
   const currentList = task.active_list;
   const pendingList = currentList === undefined;
   const showTarget = review.pending || review.confirmed;
@@ -242,14 +244,6 @@ export function TaskExtras({
       setPending(null);
     }
   };
-  const mutate = async (
-    op: "delete_task" | "restore_field" | "generate_occurrences",
-    input: Record<string, unknown>,
-  ) => {
-    await call(op, { id: task.id, ...input });
-    refresh();
-    setNotice(t("本机已保存", "Saved on this device"));
-  };
   const changeItem = async <K extends keyof Edits>(op: K, input: Edits[K]) => {
     if (blockChanges || !writeTarget) throw Error("missing_task_basis");
     try {
@@ -273,7 +267,9 @@ export function TaskExtras({
       return;
     }
     try {
-      await mutate(op, { through, expected_version: editorVersion });
+      await call(op, { id: task.id, through, expected_version: editorVersion });
+      refresh();
+      setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
       if (errorMessage(error).includes("recurrence_list_unavailable")) {
         refresh();
@@ -300,11 +296,12 @@ export function TaskExtras({
     restoration?: { event_id: string; field: string },
   ) => {
     try {
-      await mutate(op, {
+      const receipt = await call<{ version: string }>(op, {
+        id: task.id,
         expected_version: version,
         ...restoration,
       });
-      close();
+      saved(receipt.version);
     } catch (error) {
       const message = errorMessage(error);
       if (
@@ -468,22 +465,29 @@ export function TaskExtras({
               ))}
             </div>
           ))}
-          {task.steps?.map((s) =>
-            task.conflicts?.["step." + s.id] ? null : (
+          {task.steps?.map((s) => {
+            if (task.conflicts?.["step." + s.id]) return null;
+            const intent = () => [confirmationKey, s.id, s.title, s.completed];
+            // Press can start on the wrapping label, but only a change of
+            // the input itself may commit. Keep native checkbox semantics.
+            const { onChange, ...press } = checkbox(
+              intent,
+              () =>
+                void run(() =>
+                  changeItem("set_step", {
+                    step_id: s.id,
+                    completed: !s.completed,
+                  }),
+                ),
+            );
+            return (
               <div className="line" key={s.id}>
-                <label className="check">
+                <label className="check" {...press}>
                   <input
                     type="checkbox"
                     disabled={blockChanges}
                     checked={s.completed}
-                    onChange={(e) =>
-                      void run(() =>
-                        changeItem("set_step", {
-                          step_id: s.id,
-                          completed: e.target.checked,
-                        }),
-                      )
-                    }
+                    onChange={onChange}
                   />
                   {s.title}
                 </label>
@@ -492,15 +496,19 @@ export function TaskExtras({
                   className="icon"
                   disabled={blockChanges}
                   aria-label={t("移除步骤", "Remove step")}
-                  onClick={() =>
-                    void run(() => changeItem("remove_step", { step_id: s.id }))
-                  }
+                  {...guard(
+                    intent,
+                    () =>
+                      void run(() =>
+                        changeItem("remove_step", { step_id: s.id }),
+                      ),
+                  )}
                 >
                   <Trash2 size={15} />
                 </button>
               </div>
-            ),
-          )}
+            );
+          })}
           <div className="inline">
             <input
               aria-label={t("步骤名称", "Step title")}
@@ -511,12 +519,14 @@ export function TaskExtras({
             <button
               type="button"
               disabled={blockChanges || !trimName(step)}
-              onClick={() =>
-                void run(async () => {
-                  await changeItem("add_step", { title: step });
-                  setStep("");
-                })
-              }
+              {...guard(
+                () => [confirmationKey, step],
+                () =>
+                  void run(async () => {
+                    await changeItem("add_step", { title: step });
+                    setStep("");
+                  }),
+              )}
             >
               {t("添加", "Add")}
             </button>
@@ -560,11 +570,15 @@ export function TaskExtras({
                   className="icon"
                   disabled={blockChanges}
                   aria-label={t("移除附件", "Remove attachment")}
-                  onClick={() =>
-                    void run(() =>
-                      changeItem("remove_attachment", { attachment_id: a.id }),
-                    )
-                  }
+                  {...guard(
+                    () => [confirmationKey, a.id, a.sha256],
+                    () =>
+                      void run(() =>
+                        changeItem("remove_attachment", {
+                          attachment_id: a.id,
+                        }),
+                      ),
+                  )}
                 >
                   <Trash2 size={15} />
                 </button>
@@ -574,12 +588,14 @@ export function TaskExtras({
           <button
             type="button"
             disabled={blockChanges}
-            onClick={() =>
-              void run(async () => {
-                const path = await open({ multiple: false });
-                if (path) await changeItem("add_attachment", { path });
-              })
-            }
+            {...guard(
+              () => [confirmationKey],
+              () =>
+                void run(async () => {
+                  const path = await open({ multiple: false });
+                  if (path) await changeItem("add_attachment", { path });
+                }),
+            )}
           >
             {t("选择文件…", "Choose file…")}
           </button>
@@ -700,7 +716,10 @@ export function TaskExtras({
             <button
               type="button"
               disabled={blockChanges || staleRule || invalidInterval}
-              onClick={() => void run(() => applyRule("set_recurrence"))}
+              {...guard(
+                () => [confirmationKey, basis, JSON.stringify(rule)],
+                () => void run(() => applyRule("set_recurrence")),
+              )}
             >
               {t("保存重复规则", "Save recurrence rule")}
             </button>
@@ -753,7 +772,19 @@ export function TaskExtras({
                 !task.recurrence ||
                 !!task.conflicts?.recurrence
               }
-              onClick={() => void run(() => applyRule("generate_occurrences"))}
+              {...guard(
+                // Only fields copied to occurrences, the rule and range
+                // affect generation. An unrelated step can advance version.
+                () => [
+                  confirmationKey,
+                  basis,
+                  through,
+                  task.notes,
+                  task.priority,
+                  ...task.tag_ids,
+                ],
+                () => void run(() => applyRule("generate_occurrences")),
+              )}
             >
               {t("生成实例", "Generate occurrences")}
             </button>
@@ -786,7 +817,7 @@ export function TaskExtras({
           />
         )}
       </details>
-      {notice && <p role="status">{notice}</p>}
+      {interruption || (notice && <p role="status">{notice}</p>)}
       {err && (
         <p role="alert" className="error">
           {err}

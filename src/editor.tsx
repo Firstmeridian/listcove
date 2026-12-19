@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
+import { choiceLabels, useCategoryLabels } from "./category-labels";
 import { zoneLabel } from "./zone-picker";
 import { Picker, useModalDismiss } from "./controls";
 import {
@@ -46,10 +55,12 @@ type Props = {
   task?: Detail;
   readFailed?: boolean;
   quick?: boolean;
+  detached?: boolean;
+  onDraft?: (active: boolean) => void;
   defaultList?: string;
   planned?: string;
   due?: string;
-  close: () => void;
+  close: (recheck?: boolean) => void;
   saved: (version: string) => void;
   refresh: Refresh;
 };
@@ -58,10 +69,12 @@ export function Editor({
   task,
   readFailed = false,
   quick,
+  detached = false,
+  onDraft,
   defaultList,
   planned,
   due,
-  close,
+  close: dismiss,
   saved,
   refresh,
 }: Props) {
@@ -89,22 +102,53 @@ export function Editor({
     [newTags, setNewTags] = useState<Category[]>([]);
   // A task opened from an old row can already know about a rename or
   // deletion that hasn't reached the sidebar. Show the same evidence we use.
-  const lists = useMemo(() => {
+  const labels = useCategoryLabels();
+  const { lists, listChoices, listLabels } = useMemo(() => {
     const options = available(snapshot.lists);
     const current = task?.active_list;
-    if (current === undefined) return options;
-    if (current === null) return options.filter((l) => l.id !== task?.list_id);
-    const index = options.findIndex((l) => l.id === current.id);
-    const item = { ...current, deleted: false };
-    if (index < 0) options.push(item);
-    else options[index] = item;
-    return options;
-  }, [snapshot.lists, task?.list_id, task?.active_list]);
-  const listChoices = useMemo(() => [...lists, ...newLists], [lists, newLists]);
+    let changed = false;
+    if (current !== undefined) {
+      const index = options.findIndex((l) => l.id === task?.list_id);
+      if (current === null) {
+        if (index >= 0) {
+          options.splice(index, 1);
+          changed = true;
+        }
+      } else if (options[index]?.version !== current.version) {
+        const item = { ...current, deleted: false };
+        if (index < 0) options.push(item);
+        else options[index] = item;
+        changed = true;
+      }
+    }
+    const choices = newLists.length ? [...options, ...newLists] : options;
+    return {
+      lists: options,
+      listChoices: choices,
+      // The detail read can prove a new name before it proves the group.
+      // Use the ID for ambiguity until the matching directory arrives.
+      listLabels:
+        changed || newLists.length
+          ? choiceLabels(choices, lang, changed ? undefined : labels.groups)
+          : labels.lists,
+    };
+  }, [
+    snapshot.lists,
+    task?.list_id,
+    task?.active_list,
+    labels,
+    lang,
+    newLists,
+  ]);
   const { catalog } = snapshot;
   const tagChoices = useMemo(
-    () => [...catalog.available, ...newTags],
+    () =>
+      newTags.length ? [...catalog.available, ...newTags] : catalog.available,
     [catalog, newTags],
+  );
+  const tagLabels = useMemo(
+    () => (newTags.length ? choiceLabels(tagChoices, lang) : labels.tags),
+    [newTags, tagChoices, lang, labels.tags],
   );
   const savedTags = useMemo(
     () => effectiveTags(original?.tag_ids ?? [], catalog.deleted),
@@ -144,7 +188,11 @@ export function Editor({
       <div id={id} className="error line" role="alert">
         <span>{time.error}</span>
         {time.retry && (
-          <button type="button" onClick={time.retry} disabled={switching}>
+          <button
+            type="button"
+            onClick={time.retry}
+            disabled={detached || switching}
+          >
             {t("重试", "Retry")}
           </button>
         )}
@@ -163,6 +211,11 @@ export function Editor({
     [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
     [error, setError] = useState("");
   const inputLocked = busy || pendingExtra === "close";
+  // A dismissal can race a write that changes list membership. Until the
+  // receipt arrives, only a fresh read can vouch for the old entry.
+  function close() {
+    dismiss(busy || pendingExtra === "close" || !!retry || savedInPlace);
+  }
   function requestClose() {
     if (!unsaved) return close();
     if (!busy && !pendingExtra) setConfirmClose(true);
@@ -181,17 +234,11 @@ export function Editor({
         : original?.version,
     [original, task, catalog],
   );
-  useEffect(() => {
-    if (!quick) return;
-    const out = (e: PointerEvent) => {
-      if (!form.current?.contains(e.target as Node)) setExpanded(false);
-    };
-    document.addEventListener("pointerdown", out);
-    return () => document.removeEventListener("pointerdown", out);
-  }, [quick]);
+  const [incomplete, setIncomplete] = useState(false);
   // A blank quick form follows navigation. Once it has task data, keep the
   // list where editing began unless the user explicitly chooses another.
   const hasDraftFields = Boolean(
+    incomplete ||
     trimName(title) ||
     notes ||
     tags.length ||
@@ -201,6 +248,31 @@ export function Editor({
     dueTime ||
     reminder,
   );
+  const readIncomplete = useCallback(() => {
+    if (!quick || detached) return;
+    const partial = !!form.current?.querySelector(
+      "input[data-time-field]:invalid",
+    );
+    if (partial && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
+    setIncomplete(partial);
+  }, [quick, detached, hasDraftFields, chosenList, pageList]);
+  const collapse = useCallback(() => {
+    // Native date editors keep unfinished segments only in the live element.
+    readIncomplete();
+    setExpanded(false);
+  }, [readIncomplete]);
+  useEffect(() => {
+    if (!quick) return;
+    const out = (e: PointerEvent) => {
+      if (!form.current?.contains(e.target as Node)) collapse();
+    };
+    document.addEventListener("pointerdown", out);
+    return () => document.removeEventListener("pointerdown", out);
+  }, [quick, collapse]);
+  const dirty = hasDraftFields || !!chosenList || !!newTags.length || !!retry;
+  useLayoutEffect(() => {
+    onDraft?.(dirty);
+  }, [dirty, onDraft]);
   const effectiveList =
     chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
   // Keep the review within this keyed editor. Reconcile before children
@@ -246,6 +318,7 @@ export function Editor({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (
+      detached ||
       composing.current ||
       lock.current ||
       resolving ||
@@ -328,7 +401,11 @@ export function Editor({
       ...(newList ? { new_list: { name: newList.name } } : {}),
       new_tags: freshTags.map((x) => ({ name: x.name })),
     };
-    const input = { ...body, idempotency_key: crypto.randomUUID() };
+    const input = {
+      ...body,
+      idempotency_key: crypto.randomUUID(),
+      expected_workspace_id: snapshot.workspace_id,
+    };
     if (task) setReview(propose(seen, task, input, lists));
     void send({
       input,
@@ -340,8 +417,21 @@ export function Editor({
       },
     });
   }
+  function replay() {
+    if (!retry) return;
+    const keep = changedInputs(retry.intent, intent());
+    // A partially entered native date and a genuinely empty input both
+    // serialize to "". Keep the control mounted while replaying the receipt.
+    for (const field of form.current?.querySelectorAll<HTMLInputElement>(
+      "input[data-time-field]",
+    ) ?? []) {
+      if (field.validity.badInput)
+        keep.add(field.dataset.timeField as keyof Intent);
+    }
+    void send(retry, keep);
+  }
   async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
-    if (lock.current || pendingExtra) return;
+    if (detached || lock.current || pendingExtra) return;
     lock.current = true;
     setBusy(true);
     setSavedInPlace(false);
@@ -412,7 +502,15 @@ export function Editor({
       setExpanded(true);
       const message = errorMessage(err);
       refresh();
-      if (
+      if (message.startsWith("workspace_changed")) {
+        setRetry(undefined);
+        setError(
+          t(
+            "工作区已变更，未提交旧草稿。请刷新工作区。",
+            "Workspace changed. The previous draft was not saved. Refresh the workspace.",
+          ),
+        );
+      } else if (
         /^(stale_version|not_found|invalid_field|invalid_date|invalid_local_time|deleted_task|duplicate_tag|idempotency_key_reused)\b/.test(
           message,
         )
@@ -460,6 +558,8 @@ export function Editor({
     <form
       ref={form}
       onSubmit={submit}
+      onInputCapture={readIncomplete}
+      onBlurCapture={readIncomplete}
       className={quick ? "composer" : "page-stack"}
       onCompositionStart={() => {
         composing.current = true;
@@ -492,11 +592,24 @@ export function Editor({
           e.preventDefault();
         }
         if (e.key === "Escape" && quick) {
-          setExpanded(false);
+          collapse();
           e.preventDefault();
         }
       }}
     >
+      {detached && (
+        <div className="section-body">
+          <p role="status">
+            {t(
+              "这是上一工作区的草稿，仅供核对和复制。关闭窗口后不保留。",
+              "This draft belongs to the previous workspace. Copy what you need before closing the window.",
+            )}
+          </p>
+          <button type="button" onClick={close}>
+            {t("放弃旧草稿并新建", "Discard old draft and start a new task")}
+          </button>
+        </div>
+      )}
       <div className={quick ? "composer-title" : "title-field"}>
         {quick ? (
           <Plus size={20} />
@@ -508,7 +621,8 @@ export function Editor({
             quick ? t("添加待办", "Add a task") : t("任务标题", "Task title")
           }
           id={quick ? "quick-title" : "detail-title"}
-          disabled={inputLocked || (!!retry && !original)}
+          readOnly={detached}
+          disabled={!detached && (inputLocked || (!!retry && !original))}
           value={title}
           onChange={(e) => editField(setTitle, e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
@@ -529,27 +643,30 @@ export function Editor({
             }
           }}
         />
-        {quick && (
+        {quick && !detached && (
           <button
             type="button"
             className="icon"
             aria-expanded={expanded}
             disabled={busy}
             aria-label={t("展开或收起草稿", "Expand or collapse draft")}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => (expanded ? collapse() : setExpanded(true))}
           >
             <ChevronDown size={16} />
           </button>
         )}
       </div>
-      {expanded && (
+      {(expanded || incomplete || detached) && (
         <fieldset
+          style={expanded || detached ? undefined : { display: "none" }}
+          onInvalid={() => setExpanded(true)}
           className="form-body"
-          disabled={inputLocked || (!!retry && !original)}
+          disabled={!detached && (inputLocked || (!!retry && !original))}
         >
           <label>
             {t("备注", "Notes")}
             <textarea
+              readOnly={detached}
               rows={quick ? 2 : 3}
               value={notes}
               onChange={(e) => editField(setNotes, e.target.value)}
@@ -559,8 +676,9 @@ export function Editor({
           <fieldset
             className="bare columns"
             disabled={
-              !!retry &&
-              (!!retry.input.new_list || retry.input.new_tags.length > 0)
+              detached ||
+              (!!retry &&
+                (!!retry.input.new_list || retry.input.new_tags.length > 0))
             }
           >
             <div className="field">
@@ -575,6 +693,7 @@ export function Editor({
                     : t("请重新选择清单", "Choose a new list")
                 }
                 items={listChoices}
+                labels={listLabels}
                 selected={[effectiveList]}
                 change={(ids) => setChosenList(ids[0])}
                 createLabel={t("新建清单", "New list")}
@@ -587,6 +706,7 @@ export function Editor({
                 label={t("标签", "Tags")}
                 empty={t("选择标签", "Select tags")}
                 items={tagChoices}
+                labels={tagLabels}
                 selected={tags}
                 change={(ids) => editField(setTags, ids)}
                 multiple
@@ -627,6 +747,8 @@ export function Editor({
               <span>{t("计划日期", "Planned date")}</span>
               <input
                 type="date"
+                disabled={detached}
+                data-time-field="planned_date"
                 value={plan}
                 onChange={(e) => editField(setPlan, e.target.value)}
               />
@@ -636,7 +758,7 @@ export function Editor({
                 <label htmlFor={dueId}>{t("截止要求", "Due")}</label>
                 <select
                   aria-label={t("截止类型", "Due type")}
-                  disabled={switching}
+                  disabled={detached || switching}
                   value={dueMode}
                   onChange={(e) => {
                     const mode = e.target.value;
@@ -656,9 +778,10 @@ export function Editor({
                 </select>
               </div>
               <input
+                data-time-field="due"
                 id={dueId}
                 aria-describedby={deadline.error ? dueId + "-error" : undefined}
-                disabled={switching && dueMode === "time"}
+                disabled={detached || (switching && dueMode === "time")}
                 type={dueMode === "date" ? "date" : "datetime-local"}
                 value={dueMode === "date" ? dueDate : dueTime}
                 onChange={(e) => {
@@ -688,8 +811,9 @@ export function Editor({
           <div className="field">
             <label htmlFor={alarmId}>{t("提醒时间", "Remind me")}</label>
             <input
+              data-time-field="reminder"
               id={alarmId}
-              disabled={switching}
+              disabled={detached || switching}
               type="datetime-local"
               aria-describedby={
                 alarm.error
@@ -712,6 +836,7 @@ export function Editor({
             <label className="check">
               <input
                 type="checkbox"
+                disabled={detached}
                 checked={important}
                 onChange={(e) => editField(setImportant, e.target.checked)}
               />
@@ -740,28 +865,30 @@ export function Editor({
                 : t("，请在下方单独保存。", ". Save separately below.")}
             </p>
           )}
-          <div className="actions">
-            <button
-              type="button"
-              onClick={requestClose}
-              disabled={!!unsaved && !!pendingExtra}
-            >
-              {t("取消", "Cancel")}
-            </button>
-            <button
-              className="primary"
-              type="submit"
-              disabled={
-                retryConflict ||
-                resolving ||
-                !!deadline.retry ||
-                !!alarm.retry ||
-                !!pendingExtra
-              }
-            >
-              {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
-            </button>
-          </div>
+          {!detached && (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={!!unsaved && !!pendingExtra}
+              >
+                {t("取消", "Cancel")}
+              </button>
+              <button
+                className="primary"
+                type="submit"
+                disabled={
+                  retryConflict ||
+                  resolving ||
+                  !!deadline.retry ||
+                  !!alarm.retry ||
+                  !!pendingExtra
+                }
+              >
+                {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
+              </button>
+            </div>
+          )}
           {confirmClose && unsaved && (
             <div className="actions">
               <button
@@ -778,7 +905,7 @@ export function Editor({
           )}
         </fieldset>
       )}
-      {retry && (
+      {retry && !detached && (
         <div className="actions">
           {!original && (
             <button type="button" disabled={busy} onClick={close}>
@@ -788,9 +915,7 @@ export function Editor({
           <button
             type="button"
             disabled={busy || !!pendingExtra}
-            onClick={() =>
-              void send(retry, changedInputs(retry.intent, intent()))
-            }
+            onClick={replay}
           >
             {t("重试上次保存", "Retry previous save")}
           </button>
@@ -825,7 +950,7 @@ export function Editor({
           task={task ?? original}
           editorVersion={expectedVersion ?? original.version}
           refresh={refresh}
-          close={close}
+          saved={saved}
         />
       )}
     </div>

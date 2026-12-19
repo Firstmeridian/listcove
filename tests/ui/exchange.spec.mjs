@@ -249,3 +249,243 @@ test("从导入记录逐项恢复初始规则、标签及完成状态，保留�
       expect(row.completed_at).toBe(completed.completed_at);
   }
 });
+
+test("同名清单的分组在选择、筛选和导出预览中可见，按显示范围写入文件", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const targets = [];
+  for (const name of ["工作", "个人"]) {
+    const group = await call("create_group", { name });
+    const list = await call("create_list", {
+      name: "项目",
+      group_id: group.id,
+    });
+    const task = await call("save_task", {
+      task: { title: name + "条目", list_id: list.id },
+    });
+    targets.push({ label: name + " / 项目", id: task.id, list: list.id });
+  }
+  await page.reload();
+  const task = page.locator(".task-content").filter({ hasText: "工作条目" });
+  await expect(task).toContainText("工作 / 项目");
+  await task.click();
+  const dialog = page.getByRole("dialog");
+  await expect(button(dialog, "所属清单")).toHaveText("工作 / 项目");
+  await button(dialog, "所属清单").click();
+  await expect(
+    dialog.getByRole("radio", { name: "个人 / 项目" }),
+  ).toBeVisible();
+  await button(dialog, "关闭").click();
+  await button(page, "筛选").click();
+  await button(page, "清单筛选").click();
+  await page.getByRole("checkbox", { name: "个人 / 项目" }).check();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".task-content")).toHaveCount(1);
+  await jump(page, "data");
+  const scope = picker(page, "范围");
+  await scope.selectOption("filter");
+  await button(page, "预览范围").click();
+  await expect(
+    page.locator("main strong").filter({ hasText: "个人 / 项目" }),
+  ).toBeVisible();
+  expect(
+    (await savePreview(app, "filter.json")).tasks.map((t) => t.id),
+  ).toEqual([targets[1].id]);
+  await scope.selectOption("list");
+  const choice = picker(page, "选择清单");
+  for (const { label, list, id } of targets) {
+    await choice.selectOption({ label });
+    await expect(choice).toHaveValue(list);
+    await expect(button(page, "保存 JSON…")).toHaveCount(0);
+    await button(page, "预览范围").click();
+    await expect(
+      page.locator("main strong").filter({ hasText: label }),
+    ).toBeVisible();
+    expect(
+      (await savePreview(app, id + ".json")).tasks.map((t) => t.id),
+    ).toEqual([id]);
+  }
+});
+test("相同分组路径、分组重名和字面路径不能混淆，删除重名项后恢复简名", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const a = await call("create_group", { name: "组" });
+  const b = await call("create_group", { name: "组" });
+  for (const group_id of [a.id, b.id])
+    await call("create_list", { name: "同名", group_id });
+  const x = await call("create_list", { name: "A" });
+  const y = await call("create_list", { name: "A" });
+  await call("create_list", { name: "无分组 / A" });
+  await call("create_list", { name: "收集箱" });
+  await page.reload();
+  await jump(page, "data");
+  const scope = picker(page, "范围");
+  for (const kind of ["group", "list"]) {
+    await scope.selectOption(kind);
+    const options = picker(
+      page,
+      kind === "group" ? "选择分组" : "选择清单",
+    ).locator("option");
+    const names = await options.allTextContents();
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.join()).toContain(a.id.slice(0, 8));
+    expect(names.join()).toContain(b.id.slice(0, 8));
+    if (kind === "list") {
+      expect(names.join()).toContain(y.id.slice(0, 8));
+      await picker(page, "选择清单").selectOption(x.id);
+      await call("delete_list", { id: y.id });
+      await app.notify();
+      await expect(
+        picker(page, "选择清单").locator("option:checked"),
+      ).toHaveText("A");
+    }
+  }
+});
+
+test("同名清单在预览前离线换组，不能拿旧名称确认新版本的导出", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const a = await call("create_group", { name: "工作" });
+  const b = await call("create_group", { name: "私人" });
+  const left = await call("create_list", { name: "项目", group_id: a.id });
+  const right = await call("create_list", { name: "项目", group_id: b.id });
+  const task = await call("save_task", {
+    task: { title: "同名", list_id: right.id },
+  });
+  await call("save_task", { task: { title: "同名", list_id: left.id } });
+  await call("test_prepare_peer", [
+    { op: "rename_list", input: { id: left.id, group_id: b.id } },
+    { op: "rename_list", input: { id: right.id, group_id: a.id } },
+  ]);
+  await page.reload();
+  await jump(page, "data");
+  await picker(page, "范围").selectOption("list");
+  const list = picker(page, "选择清单");
+  await list.selectOption({ label: "工作 / 项目" });
+  await expect(list).toHaveValue(left.id);
+  await call("test_merge_peer");
+  const preview = button(page, "预览范围");
+  await preview.click();
+  await expect(page.getByRole("alert")).toContainText("重新预览");
+  await expect(button(page, "保存 JSON…")).toHaveCount(0);
+  await expect(list.locator("option:checked")).toHaveText("私人 / 项目");
+  await list.selectOption({ label: "工作 / 项目" });
+  await preview.click();
+  await expect(page.locator("main strong")).toContainText("工作 / 项目");
+  const doc = await savePreview(app, "work.json");
+  expect(doc.groups.map((g) => g.id)).toEqual([a.id]);
+  expect(doc.tasks.map((t) => t.id)).toEqual([task.id]);
+});
+
+async function prepareAdoption(app) {
+  const { call, directory, files } = app;
+  const backup = path.join(directory, "source.lcb");
+  files.open = path.join(directory, "incoming.json");
+  await call("save_task", { task: { title: "原任务" } });
+  await call("backup", { path: backup });
+  await call("file_export", {
+    path: files.open,
+    scope: "all",
+    expected_revision: (await call("workspace_meta")).revision,
+  });
+  await app.restart(true);
+  return backup;
+}
+
+for (const late of [false, true]) {
+  test(
+    "恢复后丢弃旧工作区" + (late ? "迟到的" : "已显示的") + "导入预览",
+    async ({ app }) => {
+      const { page, call, files } = app;
+      const backup = await prepareAdoption(app);
+      await jump(page, "data");
+      const choose = button(page, "选择并预览…");
+      const apply = button(page, "导入为副本");
+      const read = app.observeReply("workspace_meta");
+      if (late) {
+        const hold = app.holdNextReply("file_preview");
+        try {
+          await choose.click();
+          await hold.received;
+          await call("restore_backup", { path: backup });
+          await app.notify();
+          await read;
+        } finally {
+          hold.release();
+        }
+        await hold.delivered;
+      } else {
+        await choose.click();
+        await expect(apply).toBeVisible();
+        const original = files.open;
+        files.open = backup;
+        await button(page, "选择备份…").click();
+        await button(page, "恢复到本机").click();
+        await read;
+        await expect(page.getByRole("status")).toContainText("恢复完成");
+        files.open = original;
+      }
+      await expect(apply).toHaveCount(0);
+      await choose.click();
+      await apply.click();
+      await expect(page.getByRole("status")).toContainText("导入完成");
+      await app.restart();
+      expect((await call("snapshot")).tasks).toHaveLength(2);
+    },
+  );
+}
+
+for (const [op, label] of [
+  ["save_view", "保存排序"],
+  ["backup", "创建备份…"],
+  ["file_import", "导入为副本"],
+]) {
+  test(
+    label + "送达前切换工作区，原请求不得作用于恢复后的数据",
+    async ({ app }) => {
+      const { page, call, files, directory } = app;
+      const backup = await prepareAdoption(app);
+      const old = (await call("workspace_meta")).workspace_id;
+      await jump(page, op === "save_view" ? "list/inbox" : "data");
+      if (op === "save_view")
+        await picker(page, "排序方式").selectOption("manual");
+      if (op === "backup") files.save = path.join(directory, "target.lcb");
+      if (op === "file_import") await button(page, "选择并预览…").click();
+      const hold = app.holdNextRequest(op);
+      let restored;
+      try {
+        await button(page, label).click();
+        expect((await hold.received).expected_workspace_id).toBe(old);
+        await call("restore_backup", { path: backup });
+        restored = await call("workspace_meta");
+        expect(restored.workspace_id).not.toBe(old);
+      } finally {
+        hold.release();
+      }
+      await expect(hold.delivered).rejects.toThrow("workspace_changed");
+      await expect(page.getByRole("alert")).toContainText(/已切换|已更新/);
+      if (op === "backup")
+        await expect(readFile(files.save)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      await app.restart();
+      expect(await call("workspace_meta")).toEqual(restored);
+      expect((await call("snapshot")).tasks).toHaveLength(1);
+      if (op === "file_import") await button(page, "选择并预览…").click();
+      if (op === "save_view")
+        await picker(page, "排序方式").selectOption("manual");
+      const accepted = app.observeReply(op);
+      await button(page, label).click();
+      await accepted;
+      if (op === "backup")
+        expect((await readFile(files.save)).length).toBeGreaterThan(0);
+      if (op === "save_view")
+        expect((await call("workspace_meta")).views[0].sort).toBe("manual");
+      if (op === "file_import")
+        expect((await call("snapshot")).tasks).toHaveLength(2);
+    },
+  );
+}

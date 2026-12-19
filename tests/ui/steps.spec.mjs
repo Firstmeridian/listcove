@@ -495,11 +495,11 @@ test("实际清单改为与本地新建草稿同名时，核对区仍显示真�
   const row = await refreshTarget(app, ui.id);
   expect(row.list.name).toBe(draftList);
   await checkGate(ui, true);
-  await expect(ui.choice).toHaveText(draftList);
+  await expect(ui.choice).toHaveText(/^(无分组 \/ )?本地草稿 C · [0-9a-f]{8}$/);
   await expect(ui.target).toContainText(ui.a.id);
   await ui.review.click();
   await checkGate(ui, false);
-  await expect(ui.choice).toHaveText(draftList);
+  await expect(ui.choice).toHaveText(/^(无分组 \/ )?本地草稿 C · [0-9a-f]{8}$/);
   expect(
     (await app.call("workspace_meta")).lists.filter(
       (l) => l.name === draftList,
@@ -539,7 +539,7 @@ test("草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名
   expect(duplicate.list).toEqual(current.list);
   await expect(
     app.page.locator('[data-nav="list/' + other.id + '"]'),
-  ).toHaveText(name);
+  ).toHaveText("无分组 / " + name + " · " + other.id.slice(0, 8));
   await checkGate(ui, true);
   await expect(ui.target).toContainText(name);
   await expect(ui.target).toContainText(a.id);

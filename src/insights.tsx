@@ -1,3 +1,5 @@
+import { useActivation } from "./activation";
+import { useCategoryLabels } from "./category-labels";
 import { useQueryRead } from "./query-read";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -64,6 +66,8 @@ function Grant({
     [all, setAll] = useState(client.list_ids === null),
     [lists, setLists] = useState(client.list_ids || []);
   const [confirm, setConfirm] = useState(false);
+  const labels = useCategoryLabels();
+  const { guard, interruption } = useActivation();
   const selected = lists.filter((id) => active.ids.has(id));
   const grantedTools = all
     ? chosen
@@ -112,10 +116,17 @@ function Grant({
               label={t("可访问清单", "Accessible lists")}
               empty={t("未选择清单", "No lists selected")}
               items={active.lists}
+              labels={labels.lists}
               selected={selected}
               change={setLists}
               multiple
             />
+            {selected.length > 0 && (
+              <p className="meta">
+                {t("授权范围", "Access scope")} ·{" "}
+                {selected.map((id) => labels.lists.get(id)).join("、")}
+              </p>
+            )}
             {selected.length !== lists.length && (
               <p className="meta" role="status">
                 {t(
@@ -132,11 +143,21 @@ function Grant({
             </p>
           </>
         )}
+        {interruption}
         <div className="inline wrap">
           <button
-            onClick={() =>
-              void save(client, grantedTools, all ? null : selected)
-            }
+            {...guard(
+              () => [
+                client.id,
+                all,
+                ...grantedTools,
+                null,
+                ...(all
+                  ? []
+                  : selected.flatMap((id) => [id, labels.lists.get(id)])),
+              ],
+              () => void save(client, grantedTools, all ? null : selected),
+            )}
           >
             {t("保存授权", "Save permissions")}
           </button>
@@ -155,7 +176,13 @@ function Grant({
     </details>
   );
 }
-export function AiAccess({ data }: { data: WorkspaceMeta }) {
+export function AiAccess({
+  data,
+  refresh,
+}: {
+  data: WorkspaceMeta;
+  refresh: () => void;
+}) {
   const t = useText(),
     format = useDate(),
     [state, setState] = useState<Access | null>(null),
@@ -169,8 +196,17 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
     [busy, setBusy] = useState(false);
   const active = useMemo(() => {
     const lists = available(data.lists);
-    return { lists, ids: new Set(lists.map((list) => list.id)) };
-  }, [data.lists]);
+    const groups = new Map(
+      available(data.groups).map((g) => [g.id, g.version]),
+    );
+    const paths = new Map(
+      lists.map((l) => [
+        l.id,
+        [l.version, l.group_id ? (groups.get(l.group_id) ?? null) : null],
+      ]),
+    );
+    return { lists, paths, ids: new Set(paths.keys()) };
+  }, [data.lists, data.groups]);
   const request = useRef(0);
   const load = async () => {
     const id = ++request.current;
@@ -203,6 +239,16 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
       await load();
     } catch (e) {
       const message = errorMessage(e);
+      if (/workspace_changed|stale_scope/.test(message)) {
+        refresh();
+        setError(
+          t(
+            "工作区或授权范围已变化。请核对后重试。",
+            "Workspace or access scope changed. Review and try again.",
+          ),
+        );
+        return;
+      }
       setError(
         message.includes("stale_permissions")
           ? t(
@@ -253,7 +299,10 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                 token: string;
                 executable: string;
                 workspace: string;
-              }>("ai_create", { name });
+              }>("ai_create", {
+                name,
+                expected_workspace_id: data.workspace_id,
+              });
               setName("");
               setConfig({
                 id: r.id,
@@ -324,6 +373,8 @@ export function AiAccess({ data }: { data: WorkspaceMeta }) {
                   id: prior.id,
                   tools,
                   list_ids,
+                  expected_workspace_id: data.workspace_id,
+                  expected_paths: list_ids?.map((id) => active.paths.get(id)),
                   expected: { tools: prior.tools, list_ids: prior.list_ids },
                 });
               })
@@ -376,20 +427,15 @@ type Stats = {
   completion_actions?: number;
 };
 export function Statistics({
-  data,
   scope,
   revision,
 }: {
-  data: WorkspaceMeta;
   scope: Query | null;
   revision: number;
 }) {
   const t = useText(),
     [filtered, setFiltered] = useState(false);
-  const tagNames = useMemo(
-    () => new Map(data.tags.map((tag) => [tag.id, tag.name])),
-    [data.tags],
-  );
+  const tagNames = useCategoryLabels().tags;
   const { zone, switching } = useClock();
   const lang = useLanguage();
   const query = switching ? null : filtered ? scope : { timezone: zone };

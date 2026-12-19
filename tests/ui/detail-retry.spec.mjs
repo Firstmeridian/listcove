@@ -770,3 +770,86 @@ for (const deleted of [false, true]) {
     });
   });
 }
+
+for (const field of ["planned_date", "due", "reminder"]) {
+  test(
+    "回执丢失后重试保留原本为空、只填了一段的日期或时刻 " + field,
+    async ({ app }) => {
+      const view = await start(app, false);
+      const { page } = app;
+      const { dialog, task, save } = view;
+      const result = await loseReply(app, view);
+      const first = originalRequest(app, task);
+      const control =
+        field === "planned_date"
+          ? dialog.getByLabel("计划日期")
+          : dialog.locator("#detail-" + field);
+      await control.focus();
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Tab");
+      const partial = () =>
+        control.evaluate((el) => el.validity.badInput && el.value === "");
+      expect(await partial()).toBe(true);
+      const replay = app.observeReply("save_task", view.same);
+      await button(dialog, "重试上次保存").click();
+      expect((await replay).version).toBe(result.version);
+      await expect(dialog).toBeVisible();
+      expect(await partial()).toBe(true);
+      expect(app.requests("save_task")).toEqual([first, first]);
+      await save.click();
+      await expect(control).toBeFocused();
+      expect(app.requests("save_task")).toHaveLength(2);
+      const date = "2031-03-17";
+      await control.fill(field === "reminder" ? date + "T18:00" : date);
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      await app.restart();
+      const row = await facts(app, task.id);
+      expect(row.task.notes).toEqual("B");
+      expect(row.history.events).toHaveLength(3);
+      if (field === "reminder")
+        expect(row.task.reminder.at).toMatch(/^2031-03-17T10:00/);
+      else expect(row.task[field]).toEqual(field === "due" ? { date } : date);
+    },
+  );
+}
+
+for (const field of ["planned_date", "reminder"]) {
+  test(
+    "重试时已有字段只删除一段，重放备注不清除原值 " + field,
+    async ({ app }) => {
+      const value =
+        field === "reminder"
+          ? { at: "2031-03-17T10:22:30Z", timezone: "UTC" }
+          : "2031-03-17";
+      const task = await app.call("save_task", {
+        task: { title: "保留原值", notes: "A", [field]: value },
+      });
+      await app.page.reload();
+      const view = await edit(app, app.page, task);
+      await view.notes.fill("B");
+      await loseReply(app, { ...view, task });
+      const control =
+        field === "reminder"
+          ? view.dialog.locator("#detail-reminder")
+          : view.dialog.getByLabel("计划日期");
+      await control.focus();
+      await app.page.keyboard.press("Delete");
+      await app.page.keyboard.press("Tab");
+      expect(await control.evaluate((el) => el.validity.badInput)).toBe(true);
+      await button(view.dialog, "重试上次保存").click();
+      await expect(view.dialog.getByRole("alert")).toContainText(
+        "当前输入尚未保存",
+      );
+      expect(await control.evaluate((el) => el.validity.badInput)).toBe(true);
+      await view.save.click();
+      await expect(control).toBeFocused();
+      expect(app.requests("save_task")).toHaveLength(2);
+      await app.restart();
+      expect(await app.call("get_task", { id: task.id })).toMatchObject({
+        notes: "B",
+        [field]: value,
+      });
+    },
+  );
+}

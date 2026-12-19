@@ -1,5 +1,8 @@
-import { useQueryRead } from "./query-read";
+import { categoryLabels, CategoryLabels } from "./category-labels";
+import { useTaskRead, type DetailRefresh } from "./query-read";
+import { useEntryReturn } from "./entry-return";
 import {
+  useMemo,
   useCallback,
   useEffect,
   useRef,
@@ -159,13 +162,16 @@ function Workspace({
     () => new Map<string, "checking" | "selected">(),
   );
   const [detail, renderDetail] = useState<Draft | null>(null),
-    [quickId, setQuickId] = useState(0);
-  const [calendarRefresh, setCalendarRefresh] = useState<{
-    session: number;
-    id: string;
-    version?: string;
-    after: number;
-  }>();
+    [quickId, setQuickId] = useState(0),
+    [quickOwner, setQuickOwner] = useState<{
+      workspace: string;
+      data: EditorSnapshot;
+      labels: ReturnType<typeof categoryLabels>;
+      list?: string;
+    }>();
+  const [detailRefresh, setDetailRefresh] = useState<
+    DetailRefresh & { after: number }
+  >();
   const workspaceRetry = useRef<HTMLButtonElement>(null);
   // Reads and receipts can arrive in the same React batch. Serialize them
   // against the last accepted snapshot, including before the next paint.
@@ -183,6 +189,7 @@ function Workspace({
   );
   const { day, zone, unsupported, switching } = useClock();
   const nextDetailSession = useRef(0),
+    nextDetailRefresh = useRef(0),
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
@@ -211,16 +218,42 @@ function Workspace({
     today: day,
     timezone: zone,
   };
+  const labels = useMemo(() => categoryLabels(data, lang), [data, lang]);
   const workspace = JSON.stringify([data?.workspace_id, data?.writer_id]);
+  // Keep an unsaved quick entry attached to its source, including edits
+  // typed while another window or a pairing request adopts a workspace.
+  const previous =
+    quickOwner && quickOwner.workspace !== workspace ? quickOwner : undefined;
+  const quickDraft = !!quickOwner && !previous;
+  const trackDraft = useCallback(
+    (dirty: boolean) => {
+      if (!data || previous) return;
+      setQuickOwner(dirty ? { workspace, data, labels, list } : undefined);
+    },
+    [data, labels, list, workspace, previous],
+  );
+  const clearQuick = () => {
+    setQuickOwner(undefined);
+    setQuickId((x) => x + 1);
+  };
   const key = JSON.stringify([workspace, query]);
-  const taskRead = useQueryRead<{ tasks: Task[] }>(
-    "search_tasks",
+  const taskRead = useTaskRead(
     taskPage && data ? query : null,
     revision,
-    60,
+    detailRefresh,
     workspace,
+    60,
   );
   const ready = !switching && !!taskRead.value;
+  useEntryReturn({
+    scope: workspace + page,
+    busy: !taskPage || drawer || !!detail,
+    opener:
+      taskPage && !drawer && detail?.id ? "task-entry-" + detail.id : undefined,
+    ready,
+    fallback: () => document.querySelector(".filters input[type=search]"),
+    retry: taskRead.awaiting && loadError ? workspaceRetry : taskRead.retry,
+  });
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -238,9 +271,22 @@ function Workspace({
       setLoadError("");
       // A notification may already have produced the matching revision.
       // A successful post-close read also settles an unchanged workspace.
-      setCalendarRefresh((p) => (p && p.after <= n ? undefined : p));
+      setDetailRefresh((p) => (p && p.after <= n ? undefined : p));
       if (identity !== currentIdentity.current) {
         const snapshot = { ...result, catalog: tagCatalog(result.tags) };
+        const previous = latestMeta.current;
+        const switched =
+          previous &&
+          (previous.workspace_id !== result.workspace_id ||
+            previous.writer_id !== result.writer_id);
+        if (switched) {
+          setDetail(null);
+          setSort({});
+          setSelection(new Map());
+          setDetailRefresh(undefined);
+          setFilters({});
+          setScope({ view: "all" });
+        }
         currentIdentity.current = identity;
         latestMeta.current = snapshot;
         setDetail((d) => {
@@ -327,7 +373,6 @@ function Workspace({
         setPage(next);
         setDrawer(false);
         setDetail(null);
-        setCalendarRefresh(undefined);
         setError("");
       },
       next === page,
@@ -351,7 +396,9 @@ function Workspace({
         });
       saved();
     } catch (e) {
-      if (/stale_version|task_left_query/.test(errorMessage(e))) {
+      if (
+        /stale_version|task_left_query|workspace_changed/.test(errorMessage(e))
+      ) {
         refresh();
         setError(
           t(
@@ -380,7 +427,7 @@ function Workspace({
   const title = list ? data?.lists.find((l) => l.id === list) : null,
     route = allRoutes.find((r) => r[0] === page);
   const name = title
-    ? labelOf(title, lang)
+    ? (labels.lists.get(title.id) ?? labelOf(title, lang))
     : route
       ? t(route[1], route[2])
       : t("清单", "List");
@@ -397,23 +444,36 @@ function Workspace({
     setDetail({ ...draft, session: ++nextDetailSession.current });
   const session = detail?.session;
   const waitingForClock = switching && !detail?.task;
-  function finishDetail(version?: string) {
-    const current = latestDetail.current;
-    if (!current || current.session !== session) return;
-    if (calendar && current.id) {
-      setCalendarRefresh({
-        session: current.session,
-        id: current.id,
+  function finishDetail({
+    version,
+    recheck,
+  }: { version?: string; recheck?: boolean } = {}) {
+    if (!detail) return;
+    const current = latestDetail.current?.session === detail.session;
+    // A receipt may follow Escape and even the first post-Escape query.
+    // Protect the list again, even if someone reopened a different task.
+    // Only the original session can close its editor.
+    if (
+      !current &&
+      (!version ||
+        latestMeta.current?.workspace_id !== data?.workspace_id ||
+        latestMeta.current?.writer_id !== data?.writer_id)
+    )
+      return;
+    if (detail.id && (calendar || version || recheck)) {
+      setDetailRefresh({
+        session: ++nextDetailRefresh.current,
+        id: detail.id,
         after: requested.current + 1,
-        // Closing via Esc supplies no proof of a pending save, even when
-        // the old row and the visible detail still agree.
-        version,
+        // An older receipt cannot vouch for a newer session's changes.
+        version:
+          nextDetailSession.current === detail.session ? version : undefined,
       });
       refresh();
     }
-    setDetail(null);
+    if (current) setDetail(null);
   }
-  const closeDetail = () => finishDetail();
+  const closeDetail = (recheck = false) => finishDetail({ recheck });
   const refreshDetail: Refresh = (commit) => {
     if (commit === "verify") {
       if (latestDetail.current?.session !== session) {
@@ -492,14 +552,13 @@ function Workspace({
       .catch((e) => {
         if (identity !== currentIdentity.current) return;
         if (active && errorMessage(e).includes("task_left_query")) {
-          closeDetail();
+          finishDetail({ recheck: true });
           setError(
             t(
               "任务已移出当前范围，请重新选择。",
               "This task left the current view. Choose a task again.",
             ),
           );
-          refresh();
           return;
         }
         if (active)
@@ -571,7 +630,11 @@ function Workspace({
   }
   const listNav = (id: string) =>
     (byGroup.get(id) || []).map((l) =>
-      nav("list/" + l.id, labelOf(l, lang), l.id === "inbox" ? Inbox : Folder),
+      nav(
+        "list/" + l.id,
+        labels.lists.get(l.id)!,
+        l.id === "inbox" ? Inbox : Folder,
+      ),
     );
   const navigation = (
     <nav className="nav-scroll">
@@ -584,8 +647,8 @@ function Workspace({
         {listNav("")}
         {groups.map((g) => (
           <div key={g.id}>
-            <p className="group-label" title={g.name}>
-              {g.name}
+            <p className="group-label" title={labels.groups.get(g.id)}>
+              {labels.groups.get(g.id)}
             </p>
             {listNav(g.id)}
           </div>
@@ -601,6 +664,7 @@ function Workspace({
   return (
     <WorkspaceShell
       navigation={navigation}
+      labels={labels}
       narrow={narrow}
       drawer={drawer}
       closeDrawer={() => setDrawer(false)}
@@ -676,7 +740,7 @@ function Workspace({
                   >
                     {t("重试", "Retry")}
                   </button>
-                  {data && !calendarRefresh && (
+                  {data && !detailRefresh && (
                     <button
                       className="icon"
                       aria-label={t("关闭错误", "Dismiss error")}
@@ -720,21 +784,29 @@ function Workspace({
                     !taskPage || page === "trash" || page === "unassigned"
                   }
                 >
-                  <Editor
-                    key={quickId}
-                    snapshot={data}
-                    defaultList={list}
-                    quick
-                    close={() => setQuickId((x) => x + 1)}
-                    refresh={() => {
-                      refresh();
-                      return undefined;
-                    }}
-                    saved={() => {
-                      setQuickId((x) => x + 1);
-                      saved();
-                    }}
-                  />
+                  <CategoryLabels.Provider value={previous?.labels ?? labels}>
+                    <Editor
+                      key={(previous?.workspace ?? workspace) + quickId}
+                      snapshot={previous?.data ?? data}
+                      defaultList={previous ? previous.list : list}
+                      quick
+                      detached={!!previous}
+                      onDraft={trackDraft}
+                      close={clearQuick}
+                      refresh={() => {
+                        refresh();
+                        return undefined;
+                      }}
+                      saved={() => {
+                        if (
+                          latestMeta.current?.workspace_id !== data.workspace_id
+                        )
+                          return;
+                        clearQuick();
+                        saved();
+                      }}
+                    />
+                  </CategoryLabels.Provider>
                 </div>
                 {(taskPage || calendar) && (
                   <Filters
@@ -778,7 +850,8 @@ function Workspace({
                     revision={revision}
                     dialog={detail}
                     otherModal={drawer}
-                    refreshing={calendarRefresh}
+                    refreshing={detailRefresh}
+                    workspace={workspace}
                     workspaceError={!!loadError}
                     workspaceRetry={workspaceRetry}
                     open={openTask}
@@ -787,22 +860,28 @@ function Workspace({
                   />
                 )}
                 {page === "catalog" && (
-                  <Catalog data={data} updated={saved} refresh={refresh} />
+                  <Catalog
+                    key={workspace}
+                    data={data}
+                    updated={saved}
+                    refresh={refresh}
+                  />
                 )}
                 {page === "settings" && (
                   <Settings prefs={prefs} change={setPrefs} />
                 )}
-                {page === "ai" && <AiAccess data={data} />}
-                {page === "stats" && (
-                  <Statistics
-                    data={data}
-                    scope={activeScope}
-                    revision={revision}
-                  />
+                {page === "ai" && (
+                  <AiAccess key={workspace} data={data} refresh={refresh} />
                 )}
-                {page === "devices" && <Devices refresh={refresh} />}
+                {page === "stats" && (
+                  <Statistics scope={activeScope} revision={revision} />
+                )}
+                {page === "devices" && (
+                  <Devices quickDraft={quickDraft} refresh={refresh} />
+                )}
                 {page === "data" && (
                   <DataSettings
+                    quickDraft={quickDraft}
                     data={data}
                     query={activeScope}
                     selected={
@@ -821,7 +900,7 @@ function Workspace({
                         : t("新增任务", "New task")
                     }
                     close={closeDetail}
-                    restoreFocus={!calendar || !detail.id}
+                    restoreFocus={!detail.id}
                     fallback={() =>
                       calendar
                         ? document.querySelector(
@@ -865,7 +944,7 @@ function Workspace({
                         close={closeDetail}
                         refresh={refreshDetail}
                         saved={(version) => {
-                          finishDetail(version);
+                          finishDetail({ version });
                           saved();
                         }}
                       />
@@ -884,12 +963,14 @@ function Workspace({
 // Collapsing the rail changes its layout only. Keeping that state here lets
 // React reuse the workspace children, even with thousands of visible tasks.
 function WorkspaceShell({
+  labels,
   navigation,
   children,
   narrow,
   drawer,
   closeDrawer,
 }: {
+  labels: ReturnType<typeof categoryLabels>;
   navigation: ReactNode;
   children: ReactNode;
   narrow: boolean;
@@ -934,7 +1015,9 @@ function WorkspaceShell({
           <aside className="mobile-sidebar">{navigation}</aside>
         </Modal>
       )}
-      {children}
+      <CategoryLabels.Provider value={labels}>
+        {children}
+      </CategoryLabels.Provider>
     </div>
   );
 }

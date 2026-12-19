@@ -12,15 +12,15 @@ import {
   AlertCircle,
   GripVertical,
 } from "lucide-react";
+import { useActivation } from "./activation";
+import { useCategoryLabels } from "./category-labels";
 import { Picker } from "./controls";
 import {
   available,
   type ListWrite,
   dueDay,
-  labelOf,
   useClock,
   useDate,
-  useLanguage,
   useText,
   type Category,
   type Query,
@@ -55,6 +55,7 @@ export function Filters({
     [expanded, setExpanded] = useState(false);
   const { switching } = useClock();
   const update = (patch: Query) => set({ ...filters, ...patch });
+  const labels = useCategoryLabels();
   const tags = filters.tag_ids || [];
   // A specific list overrides the global list filter. Do not change the
   // dormant selection when clearing unavailable tags on that page.
@@ -118,6 +119,7 @@ export function Filters({
               label={t("清单筛选", "Filter lists")}
               empty={t("全部清单", "All lists")}
               items={lists.items}
+              labels={labels.lists}
               selected={filters.list_ids || []}
               change={(ids) => update({ list_ids: ids })}
               multiple
@@ -129,6 +131,7 @@ export function Filters({
               label={t("标签筛选", "Filter tags")}
               empty={t("不限标签", "Any tag")}
               items={tagChoices.items}
+              labels={labels.tags}
               selected={tags}
               change={(ids) => update({ tag_ids: ids })}
               multiple
@@ -245,11 +248,9 @@ export function TaskList({
   ready,
 }: Props) {
   const t = useText(),
-    lang = useLanguage(),
     format = useDate(),
     [selection, setSelection] = useState(false);
-  const lists = new Map(data.lists.map((c) => [c.id, labelOf(c, lang)])),
-    tags = new Map(available(data.tags).map((c) => [c.id, c.name]));
+  const { lists, tags } = useCategoryLabels();
   const container = useRef<HTMLDivElement>(null);
   const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
     null,
@@ -305,6 +306,7 @@ export function TaskList({
     });
   };
   const inTrash = query.view === "trash";
+  const { guard, checkbox, interruption } = useActivation();
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
@@ -340,13 +342,22 @@ export function TaskList({
           {list && (
             <button
               className="subtle"
-              onClick={() =>
-                void write("save_view", {
-                  list_id: list,
+              {...guard(
+                () => [
+                  data.workspace_id,
+                  list,
                   sort,
-                  expected_version: expectedVersion,
-                })
-              }
+                  expectedVersion,
+                  reviewSort,
+                ],
+                () =>
+                  void write("save_view", {
+                    list_id: list,
+                    sort,
+                    expected_version: expectedVersion,
+                    expected_workspace_id: data.workspace_id,
+                  }),
+              )}
             >
               {reviewSort
                 ? t("确认保存排序", "Confirm save sort")
@@ -355,6 +366,7 @@ export function TaskList({
           )}
         </div>
       </div>
+      {interruption}
       {reviewSort && (
         <p role="status" className="meta">
           {t(
@@ -388,6 +400,18 @@ export function TaskList({
           const done = task.state === "completed";
           const due = dueDay(task);
           const ids = task.tag_ids || [];
+          const target = () => [
+            task.id,
+            task.title,
+            task.list_id,
+            task.unassigned,
+            task.deleted,
+          ];
+          const moveButton = (to: number) =>
+            guard(
+              () => [...target(), list, expectedVersion, rows[to]?.id],
+              () => move(i, to),
+            );
           return (
             <div
               key={task.id}
@@ -415,7 +439,10 @@ export function TaskList({
                   aria-label={t("选择任务", "Select task") + " " + task.title}
                   checked={selected.has(task.id)}
                   disabled={selected.get(task.id) === "checking"}
-                  onChange={(e) => select(task, e.target.checked)}
+                  {...checkbox(
+                    () => [...target(), task.version, selected.has(task.id)],
+                    () => select(task, !selected.has(task.id)),
+                  )}
                 />
               )}
               {inTrash ? (
@@ -423,7 +450,10 @@ export function TaskList({
                   className="icon"
                   title={t("恢复", "Restore")}
                   aria-label={t("恢复任务", "Restore task")}
-                  onClick={() => void write("restore_task", rowContext(task))}
+                  {...guard(
+                    () => [...target(), task.version],
+                    () => void write("restore_task", rowContext(task)),
+                  )}
                 >
                   <RotateCcw size={18} />
                 </button>
@@ -435,12 +465,19 @@ export function TaskList({
                     " " +
                     task.title
                   }
-                  onClick={() =>
-                    void write("set_task_completed", {
-                      ...rowContext(task),
-                      completed: !done,
-                    })
-                  }
+                  {...guard(
+                    () => [
+                      ...target(),
+                      done,
+                      task.completed_at,
+                      JSON.stringify(task.conflicts?.decision),
+                    ],
+                    () =>
+                      void write("set_task_completed", {
+                        ...rowContext(task),
+                        completed: !done,
+                      }),
+                  )}
                 >
                   <span className="completion-mark">
                     <Check size={13} strokeWidth={3} />
@@ -448,6 +485,7 @@ export function TaskList({
                 </button>
               )}
               <button
+                id={"task-entry-" + task.id}
                 className="task-content"
                 disabled={inTrash}
                 onClick={() => open(task)}
@@ -498,13 +536,21 @@ export function TaskList({
                     t("标记重要", "Mark important") + " " + task.title
                   }
                   aria-pressed={task.priority === "important"}
-                  onClick={() =>
-                    void write("update_task", {
-                      ...rowContext(task),
-                      priority:
-                        task.priority === "important" ? "normal" : "important",
-                    })
-                  }
+                  {...guard(
+                    () => [
+                      ...target(),
+                      task.priority,
+                      JSON.stringify(task.conflicts?.priority),
+                    ],
+                    () =>
+                      void write("update_task", {
+                        ...rowContext(task),
+                        priority:
+                          task.priority === "important"
+                            ? "normal"
+                            : "important",
+                      }),
+                  )}
                 >
                   <Star size={17} />
                 </button>
@@ -535,7 +581,7 @@ export function TaskList({
                     className="icon"
                     aria-label={t("上移", "Move up") + " " + task.title}
                     disabled={i === 0}
-                    onClick={() => move(i, i - 1)}
+                    {...moveButton(i - 1)}
                   >
                     <ArrowUp size={14} />
                   </button>
@@ -543,7 +589,7 @@ export function TaskList({
                     className="icon"
                     aria-label={t("下移", "Move down") + " " + task.title}
                     disabled={i === rows.length - 1}
-                    onClick={() => move(i, i + 1)}
+                    {...moveButton(i + 1)}
                   >
                     <ArrowDown size={14} />
                   </button>

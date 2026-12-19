@@ -32,8 +32,19 @@ localStorage.setItem(
     dates: "localized",
   }),
 );
+let notify,
+  serial = 0;
+const callbacks = new Map();
 window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
+    if (cmd === "plugin:event|listen" && args.event === "workspace-changed") {
+      notify = () =>
+        callbacks.get(args.handler)({
+          event: args.event,
+          id: 1,
+          payload: null,
+        });
+    }
     if (cmd.startsWith("plugin:event")) return 1;
     if (cmd !== "dispatch") throw Error(cmd);
     const response = await fetch("/form", {
@@ -45,13 +56,84 @@ window.__TAURI_INTERNALS__ = {
     if (result.error) throw Error(result.error);
     return result.ok;
   },
-  transformCallback: () => 1,
-  unregisterCallback: () => {},
+  transformCallback: (fn) => {
+    const id = ++serial;
+    callbacks.set(id, fn);
+    return id;
+  },
+  unregisterCallback: (id) => callbacks.delete(id),
 };
+
+async function exerciseSpace() {
+  const generate = mode.startsWith("generate");
+  const merge = mode.endsWith("merge");
+  (await find(".task-content")).click();
+  const summary = await waitFor(() =>
+    Array.from(document.querySelectorAll("summary")).find((el) =>
+      el.textContent.includes(generate ? "重复任务" : "任务步骤"),
+    ),
+  );
+  summary.click();
+  const details = summary.closest("details");
+  if (generate) {
+    const date = details.querySelectorAll("input[type=date]");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(date[date.length - 1], "2026-12-15");
+    date[date.length - 1].dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  target = generate
+    ? Array.from(details.querySelectorAll("button")).find(
+        (el) => el.textContent === "生成实例",
+      )
+    : details.querySelector("input[type=checkbox]");
+  const value = () =>
+    generate ? details.querySelector("select").value : target.checked;
+  await waitFor(() => target && !target.disabled);
+  for (const type of ["keyup", "click"]) {
+    window.addEventListener(
+      type,
+      (e) => {
+        trace.keys.push([
+          type,
+          e.target === target,
+          e.target.type,
+          e.isTrusted,
+        ]);
+      },
+      true,
+    );
+  }
+  target.focus();
+  trace.initial = value();
+  window.webkit.messageHandlers.space.postMessage("down");
+  await waitFor(() => trace.keys.length);
+  if (merge) {
+    await window.__TAURI_INTERNALS__.invoke("dispatch", {
+      op: "test_merge_peer",
+      input: {},
+    });
+    notify();
+    await waitFor(() => value() === (generate ? "daily" : true));
+  }
+  trace.beforeRelease = value();
+  window.webkit.messageHandlers.space.postMessage("up");
+  await waitFor(() => trace.keys.some(([type]) => type === "click"));
+  await waitFor(() =>
+    document
+      .querySelector(".extras [role=status]")
+      ?.textContent.includes(merge ? "未执行" : "本机已保存"),
+  );
+}
 
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.includes("-")) {
+      await exerciseSpace();
+      return;
+    }
     title.focus();
     const setter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -87,6 +169,7 @@ window.__TAURI_INTERNALS__ = {
     await sleep(300);
   } catch (error) {
     trace.errors.push(String(error));
+  } finally {
+    window.webkit.messageHandlers.done.postMessage(trace);
   }
-  window.webkit.messageHandlers.done.postMessage(trace);
 })();

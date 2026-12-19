@@ -1,3 +1,4 @@
+import { useCategoryLabels } from "./category-labels";
 import { useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileDown, FileUp, ArchiveRestore } from "lucide-react";
@@ -5,8 +6,6 @@ import {
   call,
   available,
   errorMessage,
-  labelOf,
-  useLanguage,
   useClock,
   useText,
   type Query,
@@ -38,18 +37,20 @@ type Counts = {
   warnings?: string[];
 };
 export function DataSettings({
+  quickDraft,
   data,
   query,
   selected,
   refresh,
 }: {
+  quickDraft: boolean;
   data: WorkspaceMeta;
   query: Query | null;
   selected: string[] | null;
   refresh: () => void;
 }) {
   const t = useText(),
-    lang = useLanguage();
+    labels = useCategoryLabels();
   const count = (n: number, zh: string, en: string) =>
     `${n} ${t(zh, n === 1 ? en : en + "s")}`;
   const [scope, setScope] = useState("all"),
@@ -59,6 +60,7 @@ export function DataSettings({
     [deleted, setDeleted] = useState(false),
     [files, setFiles] = useState(false),
     [series, setSeries] = useState(false);
+  const [outdated, setOutdated] = useState<string>();
   const [preview, setPreview] = useState<{
     key: string;
     count: number;
@@ -67,6 +69,7 @@ export function DataSettings({
     data: WorkspaceMeta;
   } | null>(null);
   const [incoming, setIncoming] = useState<{
+    workspace: string;
     path: string;
     report: Counts;
     job: string;
@@ -87,6 +90,7 @@ export function DataSettings({
   const missingLists = hasUnavailable(data.lists, filter?.list_ids);
   const missingTags = hasUnavailable(data.tags, filter?.tag_ids);
   const canPreview =
+    outdated !== data.revision &&
     !emptyFilter &&
     (scope !== "selected" || !!selected?.length) &&
     !missingLists &&
@@ -109,6 +113,17 @@ export function DataSettings({
             ? { list_id: list }
             : {}),
   };
+  const scopeNames =
+    scope === "group"
+      ? labels.groups.get(group)
+      : scope === "list"
+        ? labels.lists.get(list)
+        : filter
+          ? [
+              ...(filter.list_ids ?? []).map((id) => labels.lists.get(id)),
+              ...(filter.tag_ids ?? []).map((id) => labels.tags.get(id)),
+            ].join("、")
+          : undefined;
   const key = JSON.stringify(options),
     valid = canPreview && preview?.key === key && preview.data === data;
   const run = async (fn: () => Promise<void>) => {
@@ -119,7 +134,25 @@ export function DataSettings({
       await fn();
     } catch (e) {
       const message = errorMessage(e);
-      if (message.includes("restore_requires_fresh_workspace"))
+      if (message === "workspace_changed") {
+        setIncoming(null);
+        refresh();
+        setError(
+          t(
+            "工作区已切换，本次操作未执行。请核对后重试。",
+            "Workspace changed. Nothing was applied. Review and try again.",
+          ),
+        );
+      } else if (message === "workspace changed since preview") {
+        setOutdated(data.revision);
+        refresh();
+        setError(
+          t(
+            "工作区内容已更新，请核对导出范围并重新预览。",
+            "Workspace updated. Review the export scope and preview again.",
+          ),
+        );
+      } else if (message.includes("restore_requires_fresh_workspace"))
         setError(
           t(
             "此工作区已使用过。请在尚未使用过的空工作区恢复备份。",
@@ -190,7 +223,7 @@ export function DataSettings({
             <option value="">{t("选择分组", "Choose group")}</option>
             {groups.map((g) => (
               <option key={g.id} value={g.id}>
-                {g.name}
+                {labels.groups.get(g.id)}
               </option>
             ))}
           </select>
@@ -204,7 +237,7 @@ export function DataSettings({
             {!list && <option value="">{t("选择清单", "Choose list")}</option>}
             {lists.map((g) => (
               <option key={g.id} value={g.id}>
-                {labelOf(g, lang)}
+                {labels.lists.get(g.id)}
               </option>
             ))}
           </select>
@@ -297,6 +330,10 @@ export function DataSettings({
                   files: number;
                   revision: string;
                 }>("preview_export", options);
+                // The displayed category names and the preview must come
+                // from the same revision, even before a sync notification.
+                if (result.revision !== data.revision)
+                  throw Error("workspace changed since preview");
                 setPreview({
                   key,
                   data,
@@ -312,6 +349,7 @@ export function DataSettings({
           {valid && (
             <>
               <span>
+                {scopeNames && <strong>{scopeNames} · </strong>}
                 {preview.count} {t("项任务", "tasks")}
                 {files && (
                   <>
@@ -361,14 +399,19 @@ export function DataSettings({
               if (path) {
                 setIncoming(null);
                 const report = await call<Counts>("file_preview", { path });
-                setIncoming({ path, report, job: crypto.randomUUID() });
+                setIncoming({
+                  workspace: data.workspace_id,
+                  path,
+                  report,
+                  job: crypto.randomUUID(),
+                });
               }
             })
           }
         >
           {t("选择并预览…", "Choose and preview…")}
         </button>
-        {incoming && (
+        {incoming?.workspace === data.workspace_id && (
           <div className="section-body">
             <code>{incoming.path}</code>
             <p>
@@ -419,6 +462,7 @@ export function DataSettings({
               onClick={() =>
                 void run(async () => {
                   await call("file_import", {
+                    expected_workspace_id: incoming.workspace,
                     path: incoming.path,
                     digest: incoming.report.digest,
                     job_id: incoming.job,
@@ -457,7 +501,10 @@ export function DataSettings({
                   filters: backupFilter,
                 });
                 if (path) {
-                  await call("backup", { path });
+                  await call("backup", {
+                    path,
+                    expected_workspace_id: data.workspace_id,
+                  });
                   setMessage(path);
                 }
               })
@@ -482,6 +529,14 @@ export function DataSettings({
         {restore && (
           <>
             <code>{restore}</code>
+            {quickDraft && (
+              <p role="status" className="meta">
+                {t(
+                  "快速新增中有未保存的草稿。恢复后仅供核对和复制，关闭窗口后不保留。",
+                  "Your unsaved quick task will be available to review and copy after restoring, until you close this window.",
+                )}
+              </p>
+            )}
             <div className="inline">
               <button onClick={() => setRestore("")}>
                 {t("取消", "Cancel")}
@@ -491,6 +546,7 @@ export function DataSettings({
                 onClick={() =>
                   void run(async () => {
                     await call("restore_backup", { path: restore });
+                    setIncoming(null);
                     setRestore("");
                     refresh();
                     setMessage(

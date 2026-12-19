@@ -10,6 +10,8 @@ import {
 } from "../../src/task-command.ts";
 import {
   applyCommit,
+  changedInputs,
+  retryOverlaps,
   sameProjection,
   withList,
 } from "../../src/detail-session.ts";
@@ -103,6 +105,63 @@ test("a raw or mismatched response cannot open the editor or advance its basis",
     assert.throws(() => readResult(read, invalid));
     assert.throws(() => saveResult(input, invalid));
     assert.throws(() => extensionResult(basis, invalid));
+  }
+});
+
+test("only post-dispatch edits survive retry and concurrent edits are never silently overwritten", () => {
+  const sent = {
+    title: raw.title,
+    notes: "B",
+    list_id: list.id,
+    tag_ids: raw.tag_ids,
+    priority: false,
+    planned_date: "",
+    due: ["date", "", ""],
+    reminder: "",
+  };
+  const saved = { ...raw, notes: "B", version: "v2" };
+  assert.equal(changedInputs(sent, structuredClone(sent)).size, 0);
+  for (const [key, value, remote] of [
+    ["title", "C", "external"],
+    ["notes", "C", "A"],
+    ["list_id", "new-list", "other-list"],
+    ["tag_ids", ["draft-tag"], []],
+    ["priority", true, "important"],
+    ["planned_date", "2026-12-19", "2026-12-20"],
+    ["due", ["time", "", "2026-12-19T15:00"], { date: "2026-12-20" }],
+    [
+      "reminder",
+      "2026-12-19T14:00",
+      { at: "2026-12-20T10:00:00Z", timezone: "UTC" },
+    ],
+  ]) {
+    const keep = changedInputs(sent, { ...sent, [key]: value });
+    assert.deepEqual([...keep], [key]);
+    const next = {
+      ...detail,
+      ...saved,
+      version: "v3",
+      steps: [{ id: "s", title: "S", completed: false }],
+    };
+    assert.equal(retryOverlaps(keep, saved, next, []), false, key);
+    assert.equal(
+      retryOverlaps(keep, saved, { ...next, [key]: remote }, []),
+      true,
+      key,
+    );
+    // A concurrent change to another field can be shown intact before Save.
+    const other =
+      key === "notes" ? { planned_date: "2026-12-20" } : { notes: "A" };
+    assert.equal(
+      retryOverlaps(keep, saved, { ...next, ...other }, []),
+      false,
+      key,
+    );
+    assert.equal(
+      retryOverlaps(keep, saved, { ...next, list_id: "moved" }, []),
+      true,
+      key,
+    );
   }
 });
 

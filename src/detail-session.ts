@@ -27,6 +27,54 @@ const editorConflicts = (row: Task) =>
   Object.entries(row.conflicts).filter(
     ([key]) => key !== "recurrence" && !key.startsWith("step."),
   );
+
+// Keep what the user has edited since dispatch, including an invalid or
+// unfinished time. These UI values cannot be reconstructed from the wire.
+export type Intent = {
+  title: string;
+  notes: string;
+  list_id: string;
+  tag_ids: string[];
+  priority: boolean;
+  planned_date: string;
+  due: [string, string, string];
+  reminder: string;
+};
+export function changedInputs(submitted: Intent, draft: Intent) {
+  return new Set(
+    (Object.keys(submitted) as (keyof Intent)[]).filter(
+      (key) =>
+        submitted[key] !== draft[key] &&
+        JSON.stringify(submitted[key]) !== JSON.stringify(draft[key]),
+    ),
+  );
+}
+export function retryOverlaps(
+  keep: Set<keyof Intent>,
+  saved: SaveReceipt["task"],
+  current: Detail,
+  tags: StoredCategory[],
+) {
+  if (saved.version === current.version) return false;
+  if (
+    saved.title !== current.title ||
+    saved.list_id !== current.list_id ||
+    current.deleted ||
+    JSON.stringify(editorConflicts(saved)) !==
+      JSON.stringify(editorConflicts(current))
+  )
+    return true;
+  for (const key of keep) {
+    if (
+      key === "tag_ids"
+        ? !sameTags(saved.tag_ids, current.tag_ids, tags)
+        : JSON.stringify(saved[key]) !== JSON.stringify(current[key])
+    )
+      return true;
+  }
+  return false;
+}
+
 export function ordinaryVersion(
   original: Detail,
   current: Detail,
@@ -143,10 +191,11 @@ function matches(a: Target, b: Target) {
 
 type Proposal = {
   key: string;
-  from: Target;
+  // Once the submitted target has been observed, a move back to the
+  // pre-save target is another change, even before the receipt arrives.
+  from?: Target;
   to: Target;
   creating: boolean;
-  committed?: string;
 };
 export type Review = {
   accepted?: Target;
@@ -164,9 +213,15 @@ export function propose(
   input: SaveInput,
   lists: StoredCategory[],
 ): Review {
-  const before = target(task);
+  // A second save can start before the newly created list is read back.
+  // Its confirmed ID and submitted name are usable as an editing intent,
+  // never as the list version required by writeBasis.
+  const before = target(task) ?? review.accepted;
   if (
     !before ||
+    before.id !== task.id ||
+    before.title !== task.title ||
+    before.list !== task.list_id ||
     input.id !== task.id ||
     input.expected_version !== task.version
   )
@@ -202,18 +257,17 @@ export function observe(
   if (!seen) return review;
   const { accepted, proposal } = review;
   if (!accepted) return { ...initialReview, accepted: seen };
-  if (proposal?.committed === task.version && matches(seen, proposal.to))
-    return { ...initialReview, accepted: seen };
-  // A change other than the submitted target invalidates automatic approval.
-  if (
-    proposal &&
-    !matches(seen, proposal.from) &&
-    !matches(
-      seen,
-      proposal.creating ? { ...proposal.to, list: seen.list } : proposal.to,
-    )
-  )
-    review = { ...review, proposal: undefined };
+  if (proposal && (!proposal.from || !matches(seen, proposal.from))) {
+    const intended = proposal.creating
+      ? { ...proposal.to, list: seen.list }
+      : proposal.to;
+    if (!matches(seen, intended)) review = { ...review, proposal: undefined };
+    else if (proposal.from)
+      review = {
+        ...review,
+        proposal: { key: proposal.key, to: seen, creating: false },
+      };
+  }
   if (review.pending || matches(seen, accepted)) return review;
   const visibleRename =
     !obscured &&
@@ -236,25 +290,24 @@ export function finishSave(
   if (!proposal || proposal.key !== receipt.input.idempotency_key)
     return review;
   const ended = { ...review, proposal: undefined };
+  const to = { ...proposal.to, list: receipt.task.list_id };
+  // The receipt proves the submitted identity, not the current projection.
+  // Later notes can change the task version without changing that identity.
+  // Unknown metadata still blocks writes until the real list is observed.
   if (
-    current.id !== receipt.task.id ||
-    current.version !== receipt.task.version
+    (!proposal.creating && to.list !== proposal.to.list) ||
+    receipt.task.id !== to.id ||
+    receipt.task.title !== to.title ||
+    current.deleted ||
+    current.id !== to.id ||
+    current.title !== to.title ||
+    current.list_id !== to.list
   )
     return ended;
-  const to = { ...proposal.to, list: receipt.task.list_id };
-  if (!proposal.creating && to.list !== proposal.to.list) return ended;
   const seen = target(current);
-  if (!seen)
-    return {
-      ...review,
-      proposal: {
-        ...proposal,
-        to,
-        creating: false,
-        committed: current.version,
-      },
-    };
-  return matches(seen, to) ? { ...initialReview, accepted: seen } : ended;
+  return !seen || matches(seen, to)
+    ? { ...initialReview, accepted: to }
+    : ended;
 }
 export function confirm(review: Review, task: Detail): Review {
   const accepted = target(task);

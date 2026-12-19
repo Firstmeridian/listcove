@@ -4,6 +4,17 @@ import { createContext, useContext, useMemo } from "react";
 export type Lang = "zh-CN" | "en";
 export const Language = createContext<Lang>("zh-CN");
 export const useLanguage = () => useContext(Language);
+// Match the Rust host's treatment of U+0085 (NEXT LINE) as well as the
+// whitespace already trimmed by the editor. Interior text is untouched.
+export function trimName(s: string) {
+  if (!s.includes("\u0085")) return s.trim();
+  const space = /[\s\u0085]/u;
+  let first = 0,
+    last = s.length;
+  while (first < last && space.test(s[first])) first++;
+  while (last > first && space.test(s[last - 1])) last--;
+  return s.slice(first, last);
+}
 export function useText() {
   const lang = useLanguage();
   return (zh: string, en: string) => (lang === "en" ? en : zh);

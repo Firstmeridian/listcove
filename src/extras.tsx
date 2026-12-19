@@ -16,7 +16,9 @@ import {
   errorMessage,
   useClock,
   labelOf,
+  trimName,
   useLanguage,
+  type Category,
   type WorkspaceMeta,
   useText,
   type Task,
@@ -39,6 +41,7 @@ export function TaskExtras({
   review,
   onConfirm,
   readFailed,
+  lists,
   snapshot,
   drafts,
   editorVersion,
@@ -52,6 +55,7 @@ export function TaskExtras({
   review: Review;
   onConfirm: () => void;
   readFailed: boolean;
+  lists: Category[];
   snapshot: WorkspaceMeta;
   drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
@@ -116,15 +120,15 @@ export function TaskExtras({
   const reviewList = useMemo(() => {
     if (!showTarget || !currentList) return null;
     const name = labelOf(currentList, lang);
-    const duplicate = snapshot.lists.some(
+    const duplicate = lists.some(
       (l) => !l.deleted && l.id !== currentList.id && labelOf(l, lang) === name,
     );
     return duplicate ? name + " · " + currentList.id : name;
-  }, [currentList, lang, snapshot.lists, showTarget]);
+  }, [currentList, lang, lists, showTarget]);
   // Capture both tokens in this handler, before a dialog can suspend it.
   const writeTarget = writeBasis(review, task);
   const blockChanges = readFailed || uncertain || !writeTarget;
-  const discardWarning = (hasDraft || draft || step.trim()) && (
+  const discardWarning = (hasDraft || draft || trimName(step)) && (
     <p className="meta" role="status">
       {t(
         "此操作将关闭详情并放弃草稿。要保留修改，请先分别保存。",
@@ -437,7 +441,7 @@ export function TaskExtras({
             />
             <button
               type="button"
-              disabled={blockChanges || !step.trim()}
+              disabled={blockChanges || !trimName(step)}
               onClick={() =>
                 void run(async () => {
                   await changeItem("add_step", { title: step });

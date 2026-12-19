@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.mjs";
+import { test, expect, draftCategory } from "./fixture.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -484,6 +484,28 @@ for (const confirmB of [true, false]) {
     },
   );
 }
+
+test("实际清单改为与本地新建草稿同名时，核对区仍显示真实清单 ID", async ({
+  app,
+}) => {
+  const ui = await openTarget(app);
+  await draftCategory(ui.dialog, "所属清单", draftList);
+  await ui.step.fill(stepTitle);
+  await app.call("rename_list", { id: ui.a.id, name: draftList });
+  const row = await refreshTarget(app, ui.id);
+  expect(row.list.name).toBe(draftList);
+  await checkGate(ui, true);
+  await expect(ui.choice).toHaveText(draftList);
+  await expect(ui.target).toContainText(ui.a.id);
+  await ui.review.click();
+  await checkGate(ui, false);
+  await expect(ui.choice).toHaveText(draftList);
+  expect(
+    (await app.call("workspace_meta")).lists.filter(
+      (l) => l.name === draftList,
+    ),
+  ).toHaveLength(1);
+});
 
 test("草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名清单", async ({
   app,

@@ -5,6 +5,7 @@ import { Picker, useModalDismiss } from "./controls";
 import {
   available,
   errorMessage,
+  trimName,
   useClock,
   useLanguage,
   useDate,
@@ -25,16 +26,19 @@ import {
   type Fields,
 } from "./task-command";
 import {
+  changedInputs,
   confirm,
   finishSave,
   initialReview,
   observe,
   ordinaryVersion,
   propose,
+  retryOverlaps,
+  type Intent,
   type Refresh,
 } from "./detail-session";
 
-type Attempt = { input: SaveInput; times: EditorTimes; intent: string };
+type Attempt = { input: SaveInput; times: EditorTimes; intent: Intent };
 
 type Props = {
   snapshot: WorkspaceMeta;
@@ -68,10 +72,10 @@ export function Editor({
   const [savedInPlace, setSavedInPlace] = useState(false),
     [confirmClose, setConfirmClose] = useState(false);
   const unsaved = drafts.draft
-    ? drafts.step.trim()
+    ? trimName(drafts.step)
       ? t("重复规则和步骤尚未保存", "The recurrence rule and step are unsaved")
       : t("重复规则尚未保存", "The recurrence rule is unsaved")
-    : drafts.step.trim()
+    : trimName(drafts.step)
       ? t("步骤尚未保存", "The step is unsaved")
       : "";
   const [title, setTitle] = useState(original?.title ?? ""),
@@ -95,6 +99,7 @@ export function Editor({
     else options[index] = item;
     return options;
   }, [snapshot.lists, task?.list_id, task?.active_list]);
+  const listChoices = useMemo(() => [...lists, ...newLists], [lists, newLists]);
   const [important, setImportant] = useState(
     original?.priority === "important",
   );
@@ -164,6 +169,7 @@ export function Editor({
     composing = useRef(false),
     form = useRef<HTMLFormElement>(null);
   const [retry, setRetry] = useState<Attempt>();
+  const [retryConflict, setRetryConflict] = useState(false);
   const [review, setReview] = useState(initialReview);
   const expectedVersion = useMemo(
     () =>
@@ -183,7 +189,7 @@ export function Editor({
   // A blank quick form follows navigation. Once it has task data, keep the
   // list where editing began unless the user explicitly chooses another.
   const hasDraftFields = Boolean(
-    title.trim() ||
+    trimName(title) ||
     notes ||
     tags.length ||
     important ||
@@ -221,24 +227,28 @@ export function Editor({
   }
   // An unchanged intent must replay the original request, even if a later
   // observation changed the version we'd use for a new submission.
-  const intent = () =>
-    JSON.stringify([
-      title,
-      notes,
-      important,
-      effectiveList,
-      tags,
-      plan,
-      dueMode,
-      dueDate,
-      dueTime,
-      reminder,
-    ]);
+  const intent = (): Intent => ({
+    title,
+    notes,
+    priority: important,
+    list_id: effectiveList,
+    tag_ids: tags,
+    planned_date: plan,
+    due: [dueMode, dueDate, dueTime],
+    reminder,
+  });
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (composing.current || lock.current || resolving || pendingExtra) return;
+    if (
+      composing.current ||
+      lock.current ||
+      resolving ||
+      pendingExtra ||
+      retryConflict
+    )
+      return;
     if (retry) {
-      if (intent() === retry.intent) void send(retry);
+      if (!changedInputs(retry.intent, intent()).size) void send(retry);
       else
         setError(
           t(
@@ -262,7 +272,10 @@ export function Editor({
       );
       return;
     }
-    if (!title.trim()) {
+    // An imported title may have boundaries the WebView would trim.
+    // Editing another field must not generate an implicit title change.
+    const submittedTitle = title === original?.title ? title : trimName(title);
+    if (!submittedTitle) {
       setError(t("请填写任务标题", "Enter a task title"));
       setExpanded(true);
       return;
@@ -279,7 +292,7 @@ export function Editor({
           ? { date: dueDate }
           : null;
     const changes: Fields = {
-      title: title.trim(),
+      title: submittedTitle,
       notes,
       priority: important ? "important" : "normal",
       planned_date: plan || null,
@@ -307,7 +320,7 @@ export function Editor({
             expected_version: expectedVersion ?? original.version,
             task: fields,
           }
-        : { task: { ...fields, title: title.trim() } }),
+        : { task: { ...fields, title: submittedTitle } }),
       ...(newList ? { new_list: { name: newList.name } } : {}),
       new_tags: freshTags.map((x) => ({ name: x.name })),
     };
@@ -323,7 +336,7 @@ export function Editor({
       },
     });
   }
-  async function send(attempt: Attempt, changed = false) {
+  async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
     if (lock.current || pendingExtra) return;
     lock.current = true;
     setBusy(true);
@@ -333,7 +346,7 @@ export function Editor({
     try {
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
-      if (!original || (!unsaved && !changed)) {
+      if (!original || (!unsaved && !keep.size)) {
         saved(receipt.task.version);
         return;
       }
@@ -341,47 +354,49 @@ export function Editor({
       if (!next) return; // This editor was replaced or closed.
       setReview((previous) => finishSave(previous, receipt, next));
       const newer = next.version !== receipt.task.version;
-      if (changed) {
-        // The user explicitly retried a different, earlier intent. Retain
-        // their new inputs. Never bless an unseen concurrent edit as its base.
-        if (!newer) setOriginal(next);
-        // Category creation is atomic with the submitted task. Those
-        // selectors stay pinned until the real IDs can replace draft IDs.
-        if (attempt.input.new_list || attempt.input.new_tags.length) {
-          setChosenList(next.list_id);
-          setTags(next.tag_ids);
-          setNewLists([]);
-          setNewTags([]);
+      // The post-retry form starts with the latest observation. Only carry
+      // inputs actually changed after the first attempt, never the stale
+      // values the user had already submitted.
+      setOriginal(next);
+      if (!keep.has("title")) setTitle(next.title);
+      if (!keep.has("notes")) setNotes(next.notes);
+      if (!keep.has("priority")) setImportant(next.priority === "important");
+      if (!keep.has("planned_date")) setPlan(next.planned_date ?? "");
+      if (!keep.has("list_id")) {
+        setChosenList(next.list_id);
+        setNewLists([]);
+      }
+      if (!keep.has("tag_ids")) {
+        setTags(next.tag_ids);
+        setNewTags([]);
+      }
+      if (!keep.has("due")) {
+        setDueMode(next.editor_times.due ? "time" : "date");
+        setDueDate(next.due && "date" in next.due ? next.due.date : "");
+        setDueTime(next.editor_times.due?.local ?? "");
+      }
+      if (!keep.has("reminder"))
+        setReminder(next.editor_times.reminder?.local ?? "");
+      if (!keep.has("due") && !keep.has("reminder")) setEnteredZone(undefined);
+      if (keep.size) {
+        if (retryOverlaps(keep, receipt.task, next, snapshot.tags)) {
+          setRetryConflict(true);
+          setError(
+            t(
+              "上次保存已确认，但任务目标或同一字段也有更新。请复制要保留的输入，再重新打开任务核对。",
+              "Previous save confirmed. The target or an edited field also changed. Copy any edits you need, then reopen the task to review it.",
+            ),
+          );
+        } else {
+          setError(
+            t(
+              "上次保存已确认。当前输入尚未保存。",
+              "The previous save succeeded. Your new edits are still unsaved.",
+            ),
+          );
         }
-        setError(
-          newer
-            ? t(
-                "上次保存已确认，但任务又有更新。已保留输入，请核对最新内容。",
-                "The earlier save succeeded, but the task changed again. Review it before using your retained draft.",
-              )
-            : t(
-                "上次保存已确认。当前输入尚未保存。",
-                "The previous save succeeded. Your new edits are still unsaved.",
-              ),
-        );
         return;
       }
-      // Keep independent drafts mounted. Only the current observation can
-      // supply a new baseline when a receipt has already been superseded.
-      setOriginal(next);
-      setTitle(next.title);
-      setNotes(next.notes);
-      setImportant(next.priority === "important");
-      setPlan(next.planned_date ?? "");
-      setChosenList(next.list_id);
-      setTags(next.tag_ids);
-      setNewLists([]);
-      setNewTags([]);
-      setEnteredZone(undefined);
-      setDueMode(next.editor_times.due ? "time" : "date");
-      setDueDate(next.due && "date" in next.due ? next.due.date : "");
-      setDueTime(next.editor_times.due?.local ?? "");
-      setReminder(next.editor_times.reminder?.local ?? "");
       if (newer)
         setError(
           t(
@@ -549,8 +564,14 @@ export function Editor({
               <span>{t("所属清单", "List")}</span>
               <Picker
                 label={t("所属清单", "List")}
-                empty={t("请重新选择清单", "Choose a new list")}
-                items={[...lists, ...newLists]}
+                empty={
+                  task &&
+                  task.list_id === effectiveList &&
+                  task.active_list === undefined
+                    ? t("正在更新清单信息…", "Updating list details…")
+                    : t("请重新选择清单", "Choose a new list")
+                }
+                items={listChoices}
                 selected={[effectiveList]}
                 change={(ids) => setChosenList(ids[0])}
                 createLabel={t("新建清单", "New list")}
@@ -709,7 +730,11 @@ export function Editor({
               className="primary"
               type="submit"
               disabled={
-                resolving || !!deadline.retry || !!alarm.retry || !!pendingExtra
+                retryConflict ||
+                resolving ||
+                !!deadline.retry ||
+                !!alarm.retry ||
+                !!pendingExtra
               }
             >
               {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
@@ -741,7 +766,9 @@ export function Editor({
           <button
             type="button"
             disabled={busy || !!pendingExtra}
-            onClick={() => void send(retry, intent() !== retry.intent)}
+            onClick={() =>
+              void send(retry, changedInputs(retry.intent, intent()))
+            }
           >
             {t("重试上次保存", "Retry previous save")}
           </button>
@@ -764,6 +791,7 @@ export function Editor({
           review={seen}
           onConfirm={() => setReview(confirm(seen, task ?? original))}
           readFailed={readFailed}
+          lists={listChoices}
           snapshot={snapshot}
           drafts={drafts}
           hasDraft={hasUnsavedChanges}

@@ -10,7 +10,13 @@ import {
   type RefObject,
 } from "react";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
-import { labelOf, useLanguage, useText, type Category } from "./model";
+import {
+  labelOf,
+  trimName,
+  useLanguage,
+  useText,
+  type Category,
+} from "./model";
 
 // The mounted detail editor also owns the decision to leave via Esc or X.
 // An empty, loading or failed dialog can always be dismissed directly.
@@ -193,8 +199,9 @@ export function Picker({
     trigger.current?.focus();
   };
   const add = () => {
-    if (!name.trim()) return;
-    create?.(name.trim());
+    const value = trimName(name);
+    if (!value) return;
+    create?.(value);
     setName("");
     setAdding(false);
     trigger.current?.focus();

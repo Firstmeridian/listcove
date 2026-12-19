@@ -163,9 +163,10 @@ type GeneralOperation =
 type Action = <T = unknown>(
   op: GeneralOperation,
   input?: Record<string, unknown>,
+  origin?: string,
 ) => Promise<T>;
-export const call: Action = (op, input = {}) =>
-  invoke("dispatch", { op, input });
+export const call: Action = (op, input = {}, origin) =>
+  invoke("dispatch", { op, input, origin });
 export const systemTimezone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 export type Clock = {

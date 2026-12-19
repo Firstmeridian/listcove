@@ -13,7 +13,10 @@ const DUE: &str = "json_extract(body,'$.reminder_due_ms')";
 const UNSENT: &str = "NOT EXISTS(SELECT 1 FROM reminder_sent WHERE workspace=?1 AND task=object.id
     AND intent=json_extract(object.body,'$.reminder_revision'))";
 pub fn init(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS reminder_pref(workspace TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+    // Desktop commands cannot outlive the single write host. Keep a
+    // per-workspace revision only on its connection, out of backups and sync.
+    db.execute_batch("CREATE TEMP TABLE IF NOT EXISTS reminder_pref_version(workspace TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS reminder_pref(workspace TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS reminder_sent(workspace TEXT,task TEXT,intent TEXT, PRIMARY KEY(workspace,task,intent));")?;
     db.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS host_due_reminder_v2 ON object({DUE}) WHERE {ELIGIBLE}"
@@ -27,8 +30,24 @@ pub fn enabled(db: &Connection, workspace: &str) -> Result<bool> {
         |row| row.get(0),
     )?)
 }
+fn revision(db: &Connection, wid: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT COALESCE((SELECT revision FROM reminder_pref_version WHERE workspace=?),0)",
+        [wid],
+        |row| row.get(0),
+    )?)
+}
 pub fn set(db: &Connection, workspace: &str, enabled: bool) -> Result<()> {
-    db.execute("INSERT INTO reminder_pref VALUES(?,?) ON CONFLICT(workspace) DO UPDATE SET enabled=excluded.enabled",params![workspace,enabled])?;
+    let tx = db.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO reminder_pref VALUES(?,?) ON CONFLICT(workspace) DO UPDATE SET enabled=excluded.enabled",
+        params![workspace,enabled],
+    )?;
+    tx.execute(
+        "INSERT INTO reminder_pref_version VALUES(?,1) ON CONFLICT(workspace) DO UPDATE SET revision=revision+1",
+        [workspace],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -51,6 +70,16 @@ pub fn settings(
     if let Some(expected) = input.get("expected_workspace_id") {
         ensure!(expected == &wid, "workspace_changed");
     }
+    let check = |ws: &Workspace| -> Result<()> {
+        if op == "reminder_set" || op == "reminder_test" {
+            ensure!(
+                input["expected_revision"].as_i64() == Some(revision(ws.connection(), &wid)?),
+                "reminder_changed"
+            );
+        }
+        Ok(())
+    };
+    check(&ws)?;
     let update = match op {
         "reminder_state" => None,
         "reminder_set" => Some(input["enabled"].as_bool().context("enabled is required")?),
@@ -69,6 +98,7 @@ pub fn settings(
     let ws = lock()?;
     ensure!(ws.workspace_id()? == wid, "workspace_changed");
     if let Some(value) = update {
+        check(&ws)?;
         set(ws.connection(), &wid, value)?;
     }
     state(ws.connection(), &wid, permission)
@@ -125,6 +155,6 @@ pub fn tick(
 }
 pub fn state(db: &Connection, wid: &str, perm: &str) -> Result<Value> {
     Ok(
-        json!({"enabled":enabled(db,wid)?,"platform":std::env::consts::OS,"permission":perm,"lifecycle":"while_running"}),
+        json!({"revision":revision(db,wid)?,"enabled":enabled(db,wid)?,"platform":std::env::consts::OS,"permission":perm,"lifecycle":"while_running"}),
     )
 }

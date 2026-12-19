@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Bell, RefreshCw, Settings2 } from "lucide-react";
 import { call, errorMessage, useText, type Prefs } from "./model";
 import { AboutLink } from "./about";
@@ -6,6 +7,7 @@ import { useActivation } from "./activation";
 import { ZonePicker } from "./zone-picker";
 
 interface ReminderState {
+  revision: number;
   enabled: boolean;
   permission: string;
   platform: string;
@@ -27,6 +29,7 @@ function ReminderSettings({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const generation = useRef(0);
+  const [origin] = useState(() => crypto.randomUUID());
   const workspaceChanged = useCallback(() => {
     ++generation.current;
     setReminder(null);
@@ -60,19 +63,34 @@ function ReminderSettings({
     }
   }, [workspaceId, workspaceChanged]);
   useEffect(() => {
-    void load();
+    let active = true;
+    const start = generation.current;
+    const subscription = listen<string>("reminders-changed", ({ payload }) => {
+      if (active && payload !== origin) void load();
+    });
+    void subscription
+      .catch(() => {})
+      .then(() => {
+        if (active && start === generation.current) void load();
+      });
     window.addEventListener("focus", load);
     return () => {
+      active = false;
       generation.current++;
       window.removeEventListener("focus", load);
+      void subscription.then((off) => off()).catch(() => {});
     };
-  }, [load]);
+  }, [load, origin]);
   // Disabling the fieldset on window focus drops keyboard focus. Keep the
   // controls mounted and block actions even before the pending render.
   const waiting = busy || settled === null;
   const { guard, checkbox, interruption } = useActivation();
   const blocked = () => busy || settled !== generation.current;
-  const intent = () => [blocked(), reminder?.enabled];
+  const intent = () => [
+    blocked(),
+    reminder?.enabled,
+    reminder?.revision?.toString(),
+  ];
   const run = async (
     op?: "reminder_set" | "reminder_test",
     input: Record<string, unknown> = {},
@@ -83,7 +101,16 @@ function ReminderSettings({
     setError("");
     setNotice("");
     try {
-      if (op) await call(op, { ...input, expected_workspace_id: workspaceId });
+      if (op)
+        await call(
+          op,
+          {
+            ...input,
+            expected_workspace_id: workspaceId,
+            expected_revision: reminder?.revision,
+          },
+          origin,
+        );
       if (op === "reminder_test")
         setNotice(t("已请求系统投递", "System delivery requested"));
     } catch (e) {
@@ -93,7 +120,14 @@ function ReminderSettings({
         setBusy(false);
         return;
       }
-      setError(message);
+      setError(
+        message === "reminder_changed"
+          ? t(
+              "提醒设置已更改，本次操作未执行。请核对后重试。",
+              "Reminder settings changed. Nothing was applied. Review and try again.",
+            )
+          : message,
+      );
     }
     await load();
     setBusy(false);

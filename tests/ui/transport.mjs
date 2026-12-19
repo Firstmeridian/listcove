@@ -115,7 +115,33 @@ export function transport(primary, execute) {
         // A host command may outlive its page. Cancelling the observer
         // stops delivery, never reverses or repeats a dispatched write.
         call.dispatched = true;
-        const command = execute(op, input);
+        let command = execute(op, input);
+        // As in dispatch, other views learn of committed local settings
+        // changes independently of this caller receiving its reply.
+        const event =
+          op === "reminder_set"
+            ? "reminders-changed"
+            : ["ai_create", "ai_revoke", "ai_grant"].includes(op)
+              ? "access-changed"
+              : null;
+        if (event)
+          command = command.then(async (result) => {
+            await Promise.all(
+              page
+                .context()
+                .pages()
+                .filter((p) => calls.has(p))
+                .map((p) =>
+                  p
+                    .evaluate(
+                      ([name, origin]) => window.listcoveNotify(name, origin),
+                      [event, args.origin],
+                    )
+                    .catch(() => {}),
+                ),
+            );
+            return result;
+          });
         const result = gate
           ? await Promise.race([command, gate.cancelled])
           : await command;

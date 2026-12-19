@@ -948,7 +948,7 @@ fn reminder_permission_does_not_cross_a_workspace_change() -> Result<()> {
     reminders::init(local.connection())?;
     let before = local.workspace_id()?;
     let db = std::sync::Mutex::new(local);
-    let request = json!({"enabled":true, "expected_workspace_id":before});
+    let request = json!({"enabled":true, "expected_workspace_id":before,"expected_revision":0});
 
     // Simulate joining a peer while the OS is waiting for the user. The
     // permission dialog must not keep the workspace locked or change either preference.
@@ -989,7 +989,7 @@ fn reminder_permission_does_not_cross_a_workspace_change() -> Result<()> {
     reminders::settings(
         &db,
         "reminder_test",
-        &json!({"expected_workspace_id":after}),
+        &json!({"expected_workspace_id":after,"expected_revision":1}),
         || panic!("unexpected prompt"),
         || "authorized",
         || {
@@ -998,5 +998,68 @@ fn reminder_permission_does_not_cross_a_workspace_change() -> Result<()> {
         },
     )?;
     assert_eq!(sent.get(), 1);
+    Ok(())
+}
+
+#[test]
+fn reminder_actions_require_the_reviewed_decision_before_and_after_permission() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let local = Workspace::open(tmp.path())?;
+    reminders::init(local.connection())?;
+    let wid = local.workspace_id()?;
+    let db = std::sync::Mutex::new(local);
+    let read = || {
+        let ws = db.lock().unwrap();
+        reminders::state(ws.connection(), &wid, "authorized")
+    };
+    let request = json!({"enabled":true, "expected_workspace_id":wid,"expected_revision":read()?["revision"]});
+    let result = reminders::settings(
+        &db,
+        "reminder_set",
+        &request,
+        || {
+            let ws = db
+                .try_lock()
+                .expect("prompt must not hold the workspace lock");
+            reminders::set(ws.connection(), &wid, true)?;
+            reminders::set(ws.connection(), &wid, false)
+        },
+        || "authorized",
+        || panic!("unexpected test notification"),
+    );
+    assert_eq!(result.unwrap_err().to_string(), "reminder_changed");
+    let off = read()?;
+    assert_eq!(off["enabled"], false);
+    assert_ne!(off["revision"], request["expected_revision"]);
+
+    let fresh =
+        json!({"expected_workspace_id":wid,"enabled":true,"expected_revision":off["revision"]});
+    let on = reminders::settings(
+        &db,
+        "reminder_set",
+        &fresh,
+        || {
+            let mut ws = db.try_lock().unwrap();
+            ws.command("save_task", json!({"task":{"title":"independent"}}))?;
+            Ok(())
+        },
+        || "authorized",
+        || panic!("unexpected test notification"),
+    )?;
+    assert_eq!(on["enabled"], true);
+    for op in ["reminder_set", "reminder_test"] {
+        for old in [&fresh, &json!({"enabled":true})] {
+            let stale = reminders::settings(
+                &db,
+                op,
+                old,
+                || panic!("stale permission prompt"),
+                || panic!("stale permission check"),
+                || panic!("stale test notification"),
+            );
+            assert_eq!(stale.unwrap_err().to_string(), "reminder_changed");
+        }
+    }
+    assert_eq!(read()?["revision"], on["revision"]);
     Ok(())
 }

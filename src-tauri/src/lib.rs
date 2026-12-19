@@ -126,10 +126,19 @@ async fn dispatch(
     state: State<'_, Arc<Desktop>>,
     op: String,
     input: Value,
+    origin: Option<String>,
 ) -> Result<Value, String> {
     let desktop = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        handle(&desktop, &op, input).map_err(|e| format!("{e:#}"))
+        let result = handle(&desktop, &op, input).map_err(|e| format!("{e:#}"))?;
+        if matches!(op.as_str(), "ai_create" | "ai_grant" | "ai_revoke") {
+            // Invalidate other views after commit, even if the issuing
+            // view never receives its reply. Never broadcast credentials.
+            let _ = desktop.local.app.emit("access-changed", origin);
+        } else if op == "reminder_set" {
+            let _ = desktop.local.app.emit("reminders-changed", origin);
+        }
+        Ok(result)
     })
     .await
     .map_err(|e| e.to_string())?

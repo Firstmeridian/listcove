@@ -80,7 +80,7 @@ npm run tauri -- dev
 | 同步 | 离线合并与大附件传输用 `cargo test --locked -p listcove-lan --test workspaces`。混合版本用 `cargo test --locked -p listcove-lan --lib mixed_version_tls`。 |
 | JSON 导入与导出 | `npm run test:ui -- exchange`、`cargo test --locked -p listcove-core -p listcove-host --test exchange`、`cargo test --locked -p listcove-core --test scoped_exchange` |
 | 备份与字段恢复 | 旧备份、大附件与初始字段用 `cargo test --locked -p listcove-core --test archive --test initial_history`。旧历史兼容性用 `cargo test --locked -p listcove-core --lib history::tests`。详情历史与恢复用 `npm run test:ui -- task-history`。 |
-| MCP 与访问控制 | 授权、幂等与分页用 `cargo test --locked -p listcove-host --test contract`。传输与异常输入用 `cargo test --locked -p listcove-host --lib stdio_`。 |
+| MCP 与访问控制 | 授权、签发与分页用 `cargo test --locked -p listcove-host --test contract --test issuance`。传输与异常输入用 `cargo test --locked -p listcove-host --lib stdio_`。[签发重试、跨库与版本核对](verification/reliability-follow-up.md) |
 | 时区与提醒 | `npm run test:ui -- time-zones`、`cargo test --locked -p listcove-core --test editor_time`。系统通知见 [macOS 提醒复验](verification/mac-reminders.md#复验命令)。 |
 | 重复任务与步骤 | 长系列和部分导入用 `cargo test --locked -p listcove-core --test workspace series`。步骤编辑与冲突用 `npm run test:ui -- steps` 和 `cargo test --locked -p listcove-core --test step_conflicts`。 |
 

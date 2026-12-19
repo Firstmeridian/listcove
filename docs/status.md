@@ -16,6 +16,8 @@
 
 ## 当前交接
 
+- **2026-12-19 签发、跨库与版本识别**　修复 [BUG-0087、0088](bugs.md#bug-0087)，PR 报告逐项检查六个关键场景。设置页和 macOS 应用菜单可核对当前构建。见[复验与边界](verification/reliability-follow-up.md)及 [PR #1 的候选、CI 和安装包](https://github.com/Firstmeridian/listcove/pull/1)。
+
 - **2026-12-19 交互与同步复审**　基线 `cd2bdbf`，核心与宿主 `d2d2073`，产品与回归截至 `de4e3b1`。处理 [BUG-0078～0086](bugs.md#bug-0078)。同组反例和对照从 26/61 到 61/61，常规和扩展 Rust 合计 78 项、WKWebView 原生按键 9 项通过。详情与日历专项的历史范围不变。[本轮结果与复跑](verification/interaction-safety.md) · [提交、CI 与安装包](https://github.com/Firstmeridian/listcove/pull/1)
 
 - **首轮基线**　原开发分支 `codex/listcove-desktop`，初始主分支 `146de0e`。分发包取自 `6d3e219767c67cf524907665da01825c0e62605b` 干净检出，当时的旧版安装夹具取自 `d341568`。[分发构建与 CI](https://github.com/Firstmeridian/listcove/actions/runs/47813753996)

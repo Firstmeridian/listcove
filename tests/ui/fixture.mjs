@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { transport } from "./transport.mjs";
 
+const quickDiagnostics = new WeakMap();
+
 // The test substitutes only the WebView transport and the OS file picker.
 // Every business operation runs the same Rust local_command as the desktop.
 function startHost(directory) {
@@ -50,14 +52,26 @@ function startHost(directory) {
   };
 }
 const test = base.extend({
-  app: async ({ page }, use) => {
+  app: async ({ page }, use, testInfo) => {
     const directory = await mkdtemp(path.join(tmpdir(), "listcove-form-"));
     let workspace = path.join(directory, "工作区 A");
     let host = startHost(workspace);
     const files = { open: null, save: null };
-    const channel = transport(page, (...args) => host.command(...args));
+    let sensitive = false;
+    const channel = transport(page, (op, input) => {
+      if (op === "ai_create") sensitive = true;
+      return host.command(op, input);
+    });
     async function attachPage(page) {
       await channel.attach(page, files);
+      quickDiagnostics.set(page, () => {
+        const changes = channel.checkpoint(page);
+        const origin = host;
+        return (title) => {
+          sensitive = true;
+          return diagnoseQuickAdd(page, title, changes(), origin);
+        };
+      });
       await page.goto("/");
       await expect(page.locator("#quick-title")).toBeVisible();
     }
@@ -86,6 +100,10 @@ const test = base.extend({
         },
       });
     } finally {
+      // Do not append a whole page (potentially containing a one-time
+      // credential or a draft) to the failure report in this worker.
+      if (sensitive && testInfo.errors.length)
+        process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
       channel.cancel();
       await host.stop();
       await rm(directory, { recursive: true, force: true });
@@ -106,12 +124,69 @@ async function jump(page, id) {
   // the destination. Wait for the route change, not for a particular read.
   await page.locator("main:not([inert])").waitFor({ state: "attached" });
 }
+async function diagnoseQuickAdd(page, title, changes, host) {
+  const saves = changes.filter((c) => c.op === "save_task");
+  const reads = changes.filter((c) => c.op === "search_tasks");
+  const dispatched = saves.filter((c) => c.dispatched);
+  // Read by the actual receipt ID, never by a potentially duplicate title.
+  // Unavailable readback or an ambiguous outcome stays unknown.
+  let stored = saves.every((c) => c.failed && !c.dispatched) ? false : null;
+  let storedMatches = null;
+  if (dispatched.length === 1 && dispatched[0].taskId) {
+    const id = dispatched[0].taskId;
+    const task = await host.command("get_task", { id }).catch(() => null);
+    if (task?.id === id) {
+      stored = true;
+      storedMatches = task.title === title;
+    }
+  }
+  const view = await page
+    .evaluate((title) => {
+      const field = document.querySelector("#quick-title");
+      return {
+        fieldMatches: field ? field.value === title : null,
+        alert: document.querySelector('.composer [role="alert"]')
+          ? "form"
+          : document.querySelector('[role="alert"]')
+            ? "page"
+            : "none",
+      };
+    }, title)
+    .catch(() => null);
+  return {
+    view,
+    saves: saves.length,
+    submittedMatches:
+      saves.length === 1 ? saves[0].input.task?.title === title : null,
+    dispatched: dispatched.length,
+    stored,
+    storedMatches,
+    queries: reads.length,
+    queryErrors: reads.filter((c) => c.failed).length,
+  };
+}
+export function watchQuickAdd(page) {
+  return quickDiagnostics.get(page)();
+}
 async function newTask(page, title) {
-  await page.locator("#quick-title").fill(title);
-  await page.locator("#quick-title").press("Enter");
-  await expect(
-    page.locator(".task-content").filter({ hasText: title }),
-  ).toBeVisible();
+  const diagnose = watchQuickAdd(page);
+  let phase = "fill";
+  try {
+    await page.locator("#quick-title").fill(title);
+    phase = "submit";
+    await page.locator("#quick-title").press("Enter");
+    phase = "list";
+    await expect(
+      page.locator(".task-content").filter({ hasText: title }),
+    ).toBeVisible();
+  } catch {
+    // Playwright's locator errors include the supplied title. Keep only
+    // the failing action and non-content observations in the PR report.
+    const evidence = await diagnose(title);
+    throw new Error(
+      "Quick add failed " + JSON.stringify({ phase, ...evidence }),
+    );
+  }
 }
 const quick = (p) => p.locator(".composer");
 

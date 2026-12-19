@@ -86,7 +86,8 @@ export function transport(primary, execute) {
       if (cmd !== "dispatch")
         throw Error("Unexpected native invocation " + cmd);
       const { op, input } = args;
-      requests.push({ op, input });
+      const call = { op, input };
+      requests.push(call);
       const gate = [...gates].find((g) => {
         if (g.started || g.page !== page || g.op !== op) return false;
         try {
@@ -96,18 +97,23 @@ export function transport(primary, execute) {
           throw error;
         }
       });
-      if (!gate) return { result: await execute(op, input) };
-      gate.started = true;
       try {
-        if (gate.mode === "fail") throw Error("模拟读取失败 " + op);
-        if (gate.mode === "before") {
+        if (gate) gate.started = true;
+        if (gate?.mode === "fail") throw Error("模拟读取失败 " + op);
+        if (gate?.mode === "before") {
           gate.signal.resolve(input);
           await gate.resume.promise;
           if (!gates.has(gate)) return gate.cancelled;
         }
         // A host command may outlive its page. Cancelling the observer
         // stops delivery, never reverses or repeats a dispatched write.
-        const result = await Promise.race([execute(op, input), gate.cancelled]);
+        call.dispatched = true;
+        const command = execute(op, input);
+        const result = gate
+          ? await Promise.race([command, gate.cancelled])
+          : await command;
+        if (op === "save_task") call.taskId = result?.id;
+        if (!gate) return { result };
         if (gate.mode !== "observe") gate.signal.resolve(result);
         if (gate.mode === "hold") {
           await gate.resume.promise;
@@ -117,7 +123,8 @@ export function transport(primary, execute) {
         gate.result = result;
         return { result, observe: gate.id };
       } catch (error) {
-        gate.finish(error);
+        call.failed = true;
+        gate?.finish(error);
         throw error;
       }
     });
@@ -174,6 +181,13 @@ export function transport(primary, execute) {
   return {
     attach,
     cancel,
+    // Capture only an offset on success. Inspect just this page and this
+    // action on failure, even if the same page already created other tasks.
+    checkpoint(page) {
+      const entries = calls.get(page);
+      const start = entries.length;
+      return () => entries.slice(start);
+    },
     controls: {
       requests: (op, page = primary) =>
         calls

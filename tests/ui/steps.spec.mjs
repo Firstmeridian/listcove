@@ -448,6 +448,7 @@ for (const confirmB of [true, false]) {
     confirmB
       ? "确认 B 后移回 A，须重新核对 A，保留步骤与清单草稿 C"
       : "看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C",
+    confirmB ? {} : { tag: "@required-review-pending" },
     async ({ app }) => {
       const b = await app.call("create_list", { name: "外部清单 B" });
       const ui = await openTarget(app, { chooseC: true });
@@ -549,33 +550,37 @@ test("草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名
   await saveAndReopen(app, ui, duplicate);
 });
 
-test("打开时已未归属，仅保存备注后可直接添加原步骤", async ({ app }) => {
-  const ui = await openTarget(app, { deleted: true });
-  const { id, a } = ui;
-  await ui.step.fill(stepTitle);
-  await checkGate(ui, false);
-  const notes = "只改了备注";
-  await ui.dialog.getByLabel("备注").fill(notes);
-  const receipt = app.observeReply("save_task", (input) => input.id === id);
-  const current = await refreshTarget(app, id, () => ui.save.click());
-  const saved = await receipt;
-  expect(app.requests("save_task")).toMatchObject([
-    { id, expected_version: ui.task.version, task: { notes } },
-  ]);
-  expect(app.requests("save_task")[0].task).not.toHaveProperty("list_id");
-  expect(saved.version).not.toBe(ui.task.version);
-  expect(current.task).toMatchObject({
-    id,
-    version: saved.version,
-    list_id: a.id,
-    unassigned: true,
-    notes,
-    steps: [],
-    attachments: [],
-  });
-  await expect(ui.dialog).toContainText("任务已保存");
-  await saveAndReopen(app, ui, current);
-});
+test(
+  "打开时已未归属，仅保存备注后可直接添加原步骤",
+  { tag: "@required-unassigned-write" },
+  async ({ app }) => {
+    const ui = await openTarget(app, { deleted: true });
+    const { id, a } = ui;
+    await ui.step.fill(stepTitle);
+    await checkGate(ui, false);
+    const notes = "只改了备注";
+    await ui.dialog.getByLabel("备注").fill(notes);
+    const receipt = app.observeReply("save_task", (input) => input.id === id);
+    const current = await refreshTarget(app, id, () => ui.save.click());
+    const saved = await receipt;
+    expect(app.requests("save_task")).toMatchObject([
+      { id, expected_version: ui.task.version, task: { notes } },
+    ]);
+    expect(app.requests("save_task")[0].task).not.toHaveProperty("list_id");
+    expect(saved.version).not.toBe(ui.task.version);
+    expect(current.task).toMatchObject({
+      id,
+      version: saved.version,
+      list_id: a.id,
+      unassigned: true,
+      notes,
+      steps: [],
+      attachments: [],
+    });
+    await expect(ui.dialog).toContainText("任务已保存");
+    await saveAndReopen(app, ui, current);
+  },
+);
 
 test("归属对照：打开后才删除清单，核对未归属前不能提交", async ({ app }) => {
   const ui = await openTarget(app);

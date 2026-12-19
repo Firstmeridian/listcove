@@ -8,6 +8,15 @@ import sys
 import time
 
 
+# The JSON reporter strips the leading '@'. Keep these six obligations
+# independent of collection, filenames, titles and the total suite size.
+REQUIRED_UI = (
+    "required-review-pending", "required-unassigned-write",
+    "required-client-retry", "required-client-namesake",
+    "required-workspace-reject", "required-workspace-allow",
+)
+
+
 def parse_text(suite, log):
     if suite == "python":
         total = int(re.search(r"^Ran (\d+) tests? in ", log, re.M)[1])
@@ -35,23 +44,62 @@ def browser_cases(groups):
         yield from browser_cases(group.get("suites", []))
         for spec in group["specs"]:
             for test in spec["tests"]:
-                yield f"{spec['file']}:{spec['line']} {spec['title']}", test
+                yield f"{spec['file']}:{spec['line']} {spec['title']}", spec.get("tags", []), test
+
+
+def check_required(cases):
+    found = {tag: [] for tag in REQUIRED_UI}
+    errors = {}
+    for name, tags, test in cases:
+        required = [tag for tag in tags if tag in found]
+        for tag in required:
+            found[tag].append(name)
+            attempts = test["results"]
+            if len(required) != 1:
+                errors[tag] = "each required scenario needs a separate test"
+            elif test["status"] == "skipped":
+                errors[tag] = "skipped"
+            elif test.get("expectedStatus") != "passed":
+                errors[tag] = "not expected to pass"
+            elif len(attempts) != 1 or attempts[0].get("retry") != 0:
+                errors[tag] = "expected one initial attempt without retries"
+            elif test["status"] != "expected" or attempts[0].get("status") != "passed":
+                errors[tag] = "did not pass"
+    for tag, names in found.items():
+        if not names:
+            errors[tag] = "missing"
+        elif len(names) > 1:
+            errors[tag] = f"collected {len(names)} times"
+    return dict(required=found, required_errors=errors)
 
 
 def report(suite, log, browser):
     retries = 0
+    checks = {}
     if suite == "ui":
         cases = list(browser_cases(browser["suites"]))
         total = len(cases)
-        for name, test in cases:
+        for name, _, test in cases:
             status = test["status"]
             if status not in ("expected", "unexpected", "flaky", "skipped"):
                 raise ValueError(f"Unrecognized Playwright status for {name}")
             if not isinstance(test["results"], list) or (status != "skipped" and not test["results"]):
                 raise ValueError(f"Missing Playwright results for {name}")
-        retries = sum(max(0, len(test["results"]) - 1) for _, test in cases)
-        skipped = sum(test["status"] == "skipped" for _, test in cases)
-        names = [name for name, test in cases if test["status"] in ("unexpected", "flaky")]
+            if not all(isinstance(attempt, dict) for attempt in test["results"]):
+                raise ValueError(f"Malformed Playwright attempt for {name}")
+        checks = check_required(cases)
+        retries = sum(max(0, len(test["results"]) - 1) for _, _, test in cases)
+        skipped = sum(test["status"] == "skipped" for _, _, test in cases)
+        # A missing or duplicate tag fails the gate separately; do not
+        # report clean executions as failed assertions. A required xfail
+        # with an actual failure must not inflate the pass count either.
+        names = [
+            name for name, tags, test in cases
+            if test["status"] in ("unexpected", "flaky")
+            or (test["status"] == "expected"
+                and any(tag in checks["required_errors"] for tag in tags)
+                and test["results"][-1].get("status") != "passed")
+        ]
         failed = len(names)
         passed = total - failed - skipped
     else:
@@ -59,7 +107,7 @@ def report(suite, log, browser):
     if total < 1 or min(passed, failed, skipped) < 0 or total != passed + failed + skipped:
         raise ValueError(f"Incomplete {suite} test counts")
     return dict(collected=total, passed=passed, failed=failed, skipped=skipped,
-                retries=retries, failures=names)
+                retries=retries, failures=names, **checks)
 
 
 def main(suite, *command):
@@ -107,10 +155,12 @@ def main(suite, *command):
                 print("| {collected} | {passed} | {failed} | {skipped} | {retries} |".format(**result), file=file)
                 for name in result["failures"][:20]:
                     print(f"\n- `{name}`", file=file)
+                for tag, reason in result.get("required_errors", {}).items():
+                    print(f"\n- `@{tag}` {reason}", file=file)
             if "report_error" in result:
                 print(f"\nIncomplete run. See `{suite}.json` and `{suite}.log`.", file=file)
     # Never turn a failing process or an empty suite into a green check.
-    if process.returncode or "report_error" in result or result.get("failed"):
+    if process.returncode or "report_error" in result or result.get("failed") or result.get("required_errors"):
         sys.exit(1)
 
 

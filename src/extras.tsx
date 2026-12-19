@@ -28,6 +28,96 @@ import { TaskHistory, displayValue } from "./task-history";
 
 export type PendingExtra = "edit" | "close" | null;
 type Rule = NonNullable<Task["recurrence"]>;
+
+// The host reports domain errors as strings. Only recognize rejections
+// before commit. A lost or malformed reply still needs a fresh task read.
+function editRefusal(
+  op: keyof Edits,
+  message: string,
+  t: ReturnType<typeof useText>,
+) {
+  if (op === "set_recurrence") {
+    if (message === "invalid until")
+      return t(
+        "结束日期不能早于起始日期。",
+        "The end date cannot precede the start date.",
+      );
+    if (/^invalid_date(?:: |$)/.test(message))
+      return t(
+        "请检查重复规则的起始日期和结束日期。",
+        "Check the start and end dates of the recurrence rule.",
+      );
+    if (
+      [
+        "invalid interval",
+        "invalid timezone",
+        "unsupported_frequency",
+        "occurrence_cannot_be_series",
+      ].includes(message)
+    )
+      return t(
+        "重复规则无效，请检查后再保存。",
+        "Check the recurrence rule before saving again.",
+      );
+  }
+  if (op === "add_attachment") {
+    if (message === "size_limit")
+      return t(
+        "单个附件不能超过 16 MiB。请另选文件。",
+        "Choose a file no larger than 16 MiB.",
+      );
+    if (
+      message === "invalid_attachment_name" ||
+      message === "invalid attachment filename"
+    )
+      return t(
+        "附件文件名无效。请重命名后再添加。",
+        "Rename the file before attaching it.",
+      );
+    if (message === "choose a file outside the active workspace")
+      return t(
+        "请选择当前工作区以外的文件。",
+        "Choose a file outside the active workspace.",
+      );
+    if (
+      message === "expected_regular_file" ||
+      message === "No such file or directory (os error 2)"
+    )
+      return t("请选择可读取的普通文件。", "Choose a readable file.");
+  }
+  if (message === "invalid_field: title")
+    return t(
+      "请检查步骤名称，长度不能超过 2048 字节。",
+      "Check the step title. It cannot exceed 2048 bytes.",
+    );
+  if (
+    [
+      "stale_version",
+      "deleted_task",
+      "not_found",
+      "step_not_found",
+      "step_conflict",
+      "no_step_conflict",
+      "unknown_step_candidate",
+      "attachment_not_found",
+    ].includes(message)
+  )
+    return op === "set_recurrence"
+      ? t(
+          "任务已更新，重复规则未保存。",
+          "The task changed before the rule could be saved.",
+        )
+      : op.endsWith("_attachment")
+        ? t(
+            "任务已更新，附件操作未执行。请核对最新内容。",
+            "The task changed. Review the latest attachments before trying again.",
+          )
+        : t(
+            "任务已更新，步骤未保存。请核对最新内容。",
+            "The task changed. Review the latest steps before trying again.",
+          );
+}
+
 export function useExtraDrafts() {
   const [step, setStep] = useState("");
   const [draft, setDraft] = useState<{ basis: string; rule: Rule } | null>(
@@ -166,35 +256,14 @@ export function TaskExtras({
       refresh(await editTask(op, writeTarget, input));
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
-      const message = errorMessage(error);
-      if (!message.includes("stale_version")) {
-        if (
-          !/invalid_field|invalid_date|invalid_rule|not_found|too_large|outside_workspace|cannot open|No such file/i.test(
-            message,
-          )
-        ) {
-          setUncertain(true);
-          refresh("verify");
-        }
-        throw error;
+      const refusal = editRefusal(op, errorMessage(error), t);
+      if (refusal) {
+        refresh();
+        throw new Error(refusal);
       }
-      refresh();
-      throw new Error(
-        op === "set_recurrence"
-          ? t(
-              "任务已更新，重复规则未保存。",
-              "The task changed before the rule could be saved.",
-            )
-          : op.endsWith("_attachment")
-            ? t(
-                "任务已更新，附件操作未执行。请核对最新内容。",
-                "The task changed. Review the latest attachments before trying again.",
-              )
-            : t(
-                "任务已更新，步骤未保存。请核对最新内容。",
-                "The task changed. Review the latest steps before trying again.",
-              ),
-      );
+      setUncertain(true);
+      refresh("verify");
+      throw error;
     }
   };
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {

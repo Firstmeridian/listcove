@@ -4,6 +4,8 @@
 
 常规 Rust 78 项与单独执行的 3 项扩展测试通过，Python 12 项、详情 16 项和两项定向变异通过。WKWebView 21622.2.11.11.9 的 [9 项原生按键](receipts/reliability-keys-macos.json)通过，生产资源摘要与宿主摘要可在回执中核对。
 
+本页保留原专项验收范围。后续独立复审及对同库后续决定的保护见[生效授权、配对和设置](reliability-decisions.md)。
+
 ## 签发与撤销
 
 下表为每个独立工作区重启后按 ID 统计的有效客户端数。旧版用各自的生产界面与 Rust 宿主，在发送前或宿主提交后分别中断一次。本次用[正式窗口用例](../../tests/ui/issuance.spec.mjs)复跑，配合[真实授权及事务测试](../../crates/host/tests/issuance.rs)。

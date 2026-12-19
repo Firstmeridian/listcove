@@ -10,7 +10,9 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
+        mpsc,
     },
+    time::Duration,
 };
 use tempfile::TempDir;
 
@@ -18,6 +20,7 @@ struct Core {
     db: Mutex<Workspace>,
     snapshots: AtomicUsize,
     bytes: AtomicUsize,
+    pause_snapshot: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
 }
 
 impl Core {
@@ -26,6 +29,7 @@ impl Core {
             db: Mutex::new(Workspace::open(dir)?),
             snapshots: AtomicUsize::new(0),
             bytes: AtomicUsize::new(0),
+            pause_snapshot: Mutex::new(None),
         }))
     }
     fn command(&self, op: &str, v: Value) -> Result<Value> {
@@ -49,6 +53,10 @@ impl Replica for Core {
         self.snapshots.fetch_add(1, Ordering::Relaxed);
         self.bytes
             .fetch_add(out.metadata()?.len() as usize, Ordering::Relaxed);
+        if let Some((ready, resume)) = self.pause_snapshot.lock().unwrap().take() {
+            ready.send(())?;
+            resume.recv_timeout(Duration::from_secs(5))?;
+        }
         ws.sync_heads()
     }
     fn merge(&self, input: &mut dyn Read) -> Result<()> {
@@ -64,11 +72,135 @@ fn pair(a: &Lan, b: &Lan) -> Result<()> {
         service.command("sync_auto", json!({"enabled":false}))?;
     }
     let ticket = a.command("sync_invite", json!({}))?;
-    let args = json!({"invitation":ticket["invitation"]});
+    let args = json!({"invitation":ticket["invitation"],"expected_workspace_id":b.command("sync_status", json!({}))?["workspace_id"]});
     assert_eq!(b.command("sync_join", args.clone())?["status"], "pending");
     let pending = a.command("sync_status", json!({}))?["pending"][0].clone();
     a.command("sync_confirm", pending)?;
     b.command("sync_join", args)?;
+    Ok(())
+}
+
+#[test]
+fn join_checks_the_origin_before_registration_and_again_after_receiving_the_snapshot() -> Result<()>
+{
+    let tmp = TempDir::new()?;
+    let bind = "127.0.0.1:0".parse()?;
+    let first = Core::new(&tmp.path().join("first"))?;
+    let second = Core::new(&tmp.path().join("second"))?;
+    let a = Lan::start(&tmp.path().join("a-keys"), bind, first.clone())?;
+    let b = Lan::start(&tmp.path().join("b-keys"), bind, second.clone())?;
+    for service in [&a, &b] {
+        service.command("sync_auto", json!({"enabled":false}))?;
+    }
+    let file = json!({"path":tmp.path().join("before.lcb")});
+    first.command("backup", file.clone())?;
+    first.command("create_tasks", json!({"tasks":[{"title":"not in backup"}]}))?;
+    let origin = second.workspace_id()?;
+    let target = first.workspace_id()?;
+    let mut args = a.command("sync_invite", json!({}))?;
+    assert!(b.command("sync_join", args.clone()).is_err());
+    args["expected_workspace_id"] = json!(target);
+    assert_eq!(
+        b.command("sync_join", args.clone())
+            .unwrap_err()
+            .to_string(),
+        "workspace_changed"
+    );
+    assert_eq!(a.command("sync_status", json!({}))?["pending"], json!([]));
+    args["expected_workspace_id"] = json!(origin);
+    assert_eq!(b.command("sync_join", args.clone())?["status"], "pending");
+    a.command(
+        "sync_confirm",
+        a.command("sync_status", json!({}))?["pending"][0].clone(),
+    )?;
+
+    // The receiver has begun the TLS claim. Restore while waiting for the
+    // snapshot and check both committed heads and trust after delivery.
+    let (ready, wait) = mpsc::channel();
+    let (resume, wait_resume) = mpsc::channel();
+    *first.pause_snapshot.lock().unwrap() = Some((ready, wait_resume));
+    let local_heads = std::thread::scope(|scope| -> Result<_> {
+        let join = scope.spawn(|| b.command("sync_join", args.clone()));
+        wait.recv_timeout(Duration::from_secs(5))?;
+        {
+            let _restore = b.guard_restore();
+            second.command("restore_backup", file)?;
+        }
+        second.command("create_tasks", json!({"tasks":[{"title":"local only"}]}))?;
+        let before = second.heads()?;
+        resume.send(())?;
+        let error = join.join().unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "workspace_changed");
+        Ok(before)
+    })?;
+    assert_eq!(second.heads()?, local_heads);
+    assert_eq!(b.command("sync_status", json!({}))?["peers"], json!([]));
+    assert!(b.command("sync_now", json!({})).is_err());
+    assert!(a.command("sync_now", json!({})).is_err());
+    assert_eq!(first.snapshots.load(Ordering::Relaxed), 1);
+    assert_eq!(second.snapshots.load(Ordering::Relaxed), 0);
+
+    // A new, explicit action on this same identity is still valid. A local
+    // edit in the current workspace must be merged, never overwritten.
+    args["expected_workspace_id"] = json!(target);
+    assert_eq!(b.command("sync_join", args)?["status"], "paired");
+    b.command("sync_now", json!({}))?;
+    assert_eq!(first.heads()?, second.heads()?);
+    assert_eq!(
+        first.command("snapshot", json!({}))?["tasks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_paired_hosts_cannot_restore_same_id_or_publish_a_different_workspace() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let bind = "127.0.0.1:0".parse()?;
+    let first = Core::new(&tmp.path().join("first"))?;
+    let second = Core::new(&tmp.path().join("second"))?;
+    let other = Core::new(&tmp.path().join("other"))?;
+    let a = Lan::start(&tmp.path().join("a-keys"), bind, first.clone())?;
+    let b = Lan::start(&tmp.path().join("b-keys"), bind, second.clone())?;
+    let same = json!({"path":tmp.path().join("empty.lcb")});
+    let different = json!({"path":tmp.path().join("other.lcb")});
+    first.command("backup", same.clone())?;
+    other.command("create_tasks", json!({"tasks":[{"title":"unrelated"}]}))?;
+    other.command("backup", different.clone())?;
+    pair(&a, &b)?;
+    let origin = first.workspace_id()?;
+    for (service, core) in [(&a, &first), (&b, &second)] {
+        let _restore = service.guard_restore();
+        let error = core.command("restore_backup", same.clone()).unwrap_err();
+        assert_eq!(error.to_string(), "restore_requires_fresh_workspace");
+    }
+    // The joiner already consumed its one adoption. The empty inviter
+    // remains eligible for an unrelated backup, invalidating old trust.
+    {
+        let _restore = b.guard_restore();
+        assert!(second.command("restore_backup", different.clone()).is_err());
+    }
+    {
+        let _restore = a.guard_restore();
+        first.command("restore_backup", different)?;
+    }
+    let status = a.command("sync_status", json!({}))?;
+    assert_eq!(status["peers"], json!([]));
+    assert_eq!(status["workspace_id"], other.workspace_id()?);
+    let stale = json!({"expected_workspace_id":origin,"enabled":true});
+    for op in ["sync_auto", "sync_invite", "sync_now"] {
+        assert_eq!(
+            a.command(op, stale.clone()).unwrap_err().to_string(),
+            "workspace_changed"
+        );
+    }
+    assert_eq!(a.command("sync_status", json!({}))?["auto_sync"], false);
+    assert!(b.command("sync_now", json!({})).is_err());
+    assert_eq!(first.snapshots.load(Ordering::Relaxed), 1);
+    assert_eq!(second.command("snapshot", json!({}))?["tasks"], json!([]));
     Ok(())
 }
 

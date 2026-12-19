@@ -901,7 +901,11 @@ function Workspace({
                   <Statistics scope={activeScope} revision={revision} />
                 )}
                 {page === "devices" && (
-                  <Devices quickDraft={quickDraft} refresh={refresh} />
+                  <Devices
+                    workspaceId={data.workspace_id}
+                    quickDraft={quickDraft}
+                    refresh={refresh}
+                  />
                 )}
                 {page === "data" && (
                   <DataSettings

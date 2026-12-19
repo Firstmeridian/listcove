@@ -58,10 +58,15 @@ fn main() -> Result<()> {
         let request: Value = serde_json::from_str(&line?)?;
         let op = request["op"].as_str().context("missing op")?;
         let input = request["input"].clone();
+        let restore = lan
+            .as_ref()
+            .filter(|_| op == "restore_backup")
+            .map(Lan::guard_restore);
         let mut ws = state.lock().unwrap();
         let result = match op {
             _ if op.starts_with("sync_") => {
                 drop(ws);
+                drop(restore);
                 if lan.is_none() {
                     lan = Some(Lan::start(
                         &root.join("device"),

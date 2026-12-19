@@ -85,6 +85,12 @@ impl Drop for Connection<'_> {
 }
 
 impl Inner {
+    fn workspace(&self, expected: Option<&str>) -> Result<String> {
+        let current = self.replica.workspace_id()?;
+        ensure!(expected.is_none_or(|id| id == current), "workspace_changed");
+        Ok(current)
+    }
+
     // The core serializes sorted heads. Keep control frames bounded even after
     // forwarding history from many prior installations.
     fn committed_heads(&self) -> Result<String> {
@@ -155,23 +161,24 @@ impl Inner {
         Ok(())
     }
 
-    fn synchronize(&self, id: &str, endpoint: Option<SocketAddr>) -> Result<()> {
-        let result = self.exchange(id, endpoint);
+    fn synchronize(&self, id: &str, endpoint: Option<SocketAddr>, workspace: &str) -> Result<()> {
+        let result = self.exchange(id, endpoint, workspace);
         if let Err(e) = &result {
-            self.progress
-                .lock()
-                .unwrap()
-                .entry(id.to_owned())
-                .or_default()
-                .error = Some(format!("{e:#}"));
+            let state = self.state.lock().unwrap();
+            if state.trusted(workspace, id).is_ok() {
+                self.progress
+                    .lock()
+                    .unwrap()
+                    .entry(id.to_owned())
+                    .or_default()
+                    .error = Some(format!("{e:#}"));
+            }
         }
         result
     }
 
-    fn peer_ids(&self) -> Result<Vec<String>> {
-        let ws = self.replica.workspace_id()?;
-        Ok(self
-            .state
+    fn peer_ids(&self, ws: &str) -> Vec<String> {
+        self.state
             .lock()
             .unwrap()
             .settings
@@ -179,13 +186,13 @@ impl Inner {
             .iter()
             .filter(|(_, p)| p.workspace == ws)
             .map(|(id, _)| id.clone())
-            .collect())
+            .collect()
     }
 
     fn status(&self) -> Result<Value> {
+        let state = self.state.lock().unwrap();
         let workspace = self.replica.workspace_id()?;
         let heads = self.committed_heads()?;
-        let state = self.state.lock().unwrap();
         let progress = self.progress.lock().unwrap();
         let connected = self.connections.lock().unwrap();
         let peers: Vec<_> = state
@@ -236,13 +243,20 @@ impl Inner {
             .map(|(id,endpoints)| json!({"id":id,"endpoint":endpoints.first(),"endpoints":endpoints}))
             .collect();
         Ok(
-            json!({"device_id":self.id,"name":self.name,"workspace_id":workspace,"endpoint":self.endpoint,"port":self.endpoint.port(),"auto_sync":state.settings.auto_sync,"peers":peers,"pending":pending,"discovered":discovered,"discovery_error":*self.discovery_error.lock().unwrap()}),
+            json!({"device_id":self.id,"name":self.name,"workspace_id":workspace,"endpoint":self.endpoint,"port":self.endpoint.port(),"auto_sync":state.settings.auto_sync,"auto_revision":state.auto_revision,"trust_revision":state.trust_revision,"peers":peers,"pending":pending,"discovered":discovered,"discovery_error":*self.discovery_error.lock().unwrap()}),
         )
     }
 
-    fn confirm(&self, session: &str, id: &str) -> Result<()> {
-        let ws = self.replica.workspace_id()?;
+    fn confirm(
+        &self,
+        session: &str,
+        id: &str,
+        expected: Option<&str>,
+        revision: Option<u64>,
+    ) -> Result<()> {
         let mut state = self.state.lock().unwrap();
+        let ws = self.workspace(expected)?;
+        state.check_trust_revision(id, revision)?;
         if state
             .trusted(&ws, id)
             .is_ok_and(|p| p.accepted.as_ref().is_some_and(|(s, _)| s == session))
@@ -275,17 +289,21 @@ impl Inner {
         state.edit(&self.dir, |s| {
             s.peers.insert(id.to_owned(), peer);
         })?;
+        state.trust_changed(id);
+        self.progress.lock().unwrap().remove(id);
         state.offer = None;
         Ok(())
     }
 
-    fn remove(&self, id: &str) -> Result<()> {
-        let ws = self.replica.workspace_id()?;
+    fn remove(&self, id: &str, expected: Option<&str>, revision: Option<u64>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
+        let ws = self.workspace(expected)?;
+        state.check_trust_revision(id, revision)?;
         state.trusted(&ws, id)?;
         state.edit(&self.dir, |s| {
             s.peers.remove(id);
         })?;
+        state.trust_changed(id);
         if state
             .offer
             .as_ref()
@@ -435,12 +453,14 @@ impl Lan {
                     break;
                 }
                 let enabled = automatic.state.lock().unwrap().settings.auto_sync;
-                if enabled && let Ok(ids) = automatic.peer_ids() {
-                    for id in ids {
-                        if automatic.stop.load(Ordering::Acquire) {
+                if enabled && let Ok(ws) = automatic.replica.workspace_id() {
+                    for id in automatic.peer_ids(&ws) {
+                        if automatic.stop.load(Ordering::Acquire)
+                            || !automatic.state.lock().unwrap().settings.auto_sync
+                        {
                             break;
                         }
-                        let _ = automatic.synchronize(&id, None);
+                        let _ = automatic.synchronize(&id, None, &ws);
                     }
                 }
             }
@@ -453,12 +473,29 @@ impl Lan {
         })
     }
 
+    /// Serialize a local backup restore with the commit phase of pairing
+    /// (including its trust write) and trusted reads. Always acquire before
+    /// the workspace lock. No socket I/O runs under this lock.
+    pub fn guard_restore(&self) -> impl Drop + '_ {
+        self.inner.state.lock().unwrap()
+    }
+
     pub fn command(&self, op: &str, input: Value) -> Result<Value> {
         fn string<'a>(v: &'a Value, name: &str) -> Result<&'a str> {
             v.get(name)
                 .and_then(Value::as_str)
                 .with_context(|| format!("missing {name}"))
         }
+        let expected = input
+            .get("expected_workspace_id")
+            .map(|v| v.as_str().context("invalid expected_workspace_id"))
+            .transpose()?;
+        let revision = |name: &str| {
+            input
+                .get(name)
+                .map(|v| v.as_u64().context("invalid revision"))
+                .transpose()
+        };
         let endpoint = input
             .get("endpoint")
             .map(|v| {
@@ -471,27 +508,41 @@ impl Lan {
         match op {
             "sync_status" => self.inner.status(),
             "sync_invite" => {
-                let (invitation, expires) = self.inner.invite()?;
+                let (invitation, expires) = self.inner.invite(expected)?;
                 Ok(json!({"invitation":invitation,"expires_at":expires}))
             }
             "sync_join" => {
-                let (status, id) = self.inner.join(string(&input, "invitation")?, endpoint)?;
-                Ok(json!({"status":status,"id":id}))
+                let (status, id, workspace) = self.inner.join(
+                    expected.context("missing expected_workspace_id")?,
+                    revision("expected_trust_revision")?,
+                    string(&input, "invitation")?,
+                    endpoint,
+                )?;
+                Ok(json!({"status":status,"id":id,"workspace_id":workspace}))
             }
             "sync_confirm" => {
-                self.inner
-                    .confirm(string(&input, "session")?, string(&input, "id")?)?;
+                self.inner.confirm(
+                    string(&input, "session")?,
+                    string(&input, "id")?,
+                    expected,
+                    revision("expected_trust_revision")?,
+                )?;
                 Ok(json!({"status":"accepted"}))
             }
             "sync_remove" => {
-                self.inner.remove(string(&input, "id")?)?;
+                self.inner.remove(
+                    string(&input, "id")?,
+                    expected,
+                    revision("expected_trust_revision")?,
+                )?;
                 Ok(json!({"status":"removed"}))
             }
             "sync_now" => {
+                let workspace = self.inner.workspace(expected)?;
                 let ids = if let Some(id) = input.get("id") {
                     vec![id.as_str().context("invalid device id")?.to_owned()]
                 } else {
-                    self.inner.peer_ids()?
+                    self.inner.peer_ids(&workspace)
                 };
                 ensure!(!ids.is_empty(), "no paired device");
                 ensure!(
@@ -500,7 +551,7 @@ impl Lan {
                 );
                 let mut failures = Vec::new();
                 for id in ids {
-                    if let Err(e) = self.inner.synchronize(&id, endpoint) {
+                    if let Err(e) = self.inner.synchronize(&id, endpoint, &workspace) {
                         failures.push(format!("{id}: {e:#}"));
                     }
                 }
@@ -512,11 +563,17 @@ impl Lan {
                     .get("enabled")
                     .and_then(Value::as_bool)
                     .context("expected enabled boolean")?;
-                self.inner
-                    .state
-                    .lock()
-                    .unwrap()
-                    .edit(&self.inner.dir, |s| s.auto_sync = enabled)?;
+                {
+                    let mut state = self.inner.state.lock().unwrap();
+                    self.inner.workspace(expected)?;
+                    ensure!(
+                        revision("expected_auto_revision")?
+                            .is_none_or(|rev| state.auto_revision == rev),
+                        "stale_auto_sync"
+                    );
+                    state.edit(&self.inner.dir, |s| s.auto_sync = enabled)?;
+                    state.auto_revision += 1;
+                }
                 if enabled {
                     self.workers.last().expect("retry worker").thread().unpark();
                 }

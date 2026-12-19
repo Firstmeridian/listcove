@@ -1,8 +1,8 @@
 use crate::identity::{device_id, hash, save};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs,
     io::ErrorKind,
     net::SocketAddr,
@@ -79,6 +79,11 @@ pub struct Settings {
 pub struct State {
     pub settings: Settings,
     pub offer: Option<Offer>,
+    // UI commands cannot outlive their host. Keep these generations out
+    // of peers.json and separate from endpoint and progress updates.
+    pub auto_revision: u64,
+    pub trust_revision: u64,
+    trust_changes: VecDeque<String>,
 }
 
 impl State {
@@ -101,7 +106,42 @@ impl State {
         Ok(Self {
             settings,
             offer: None,
+            auto_revision: 0,
+            trust_revision: 0,
+            trust_changes: VecDeque::new(),
         })
+    }
+
+    pub fn trust_changed(&mut self, id: &str) {
+        // Only the host can identify the peer in a pasted invitation.
+        // Track recent changes by peer, including removal and re-pairing.
+        if self.trust_changes.len() == 64 {
+            self.trust_changes.pop_front();
+        }
+        self.trust_changes.push_back(id.to_owned());
+        self.trust_revision += 1;
+    }
+
+    pub fn check_trust_revision(&self, id: &str, expected: Option<u64>) -> Result<()> {
+        let Some(expected) = expected else {
+            return Ok(());
+        };
+        let distance = self
+            .trust_revision
+            .checked_sub(expected)
+            .context("stale_pairing")?;
+        // Beyond the bounded history the user has to check again.
+        ensure!(
+            distance <= self.trust_changes.len() as u64
+                && !self
+                    .trust_changes
+                    .iter()
+                    .rev()
+                    .take(distance as usize)
+                    .any(|peer| peer == id),
+            "stale_pairing"
+        );
+        Ok(())
     }
 
     pub fn edit(&mut self, dir: &Path, f: impl FnOnce(&mut Settings)) -> Result<()> {
@@ -237,6 +277,24 @@ mod tests {
                 .is_err()
         );
         assert!(state.eligible_cert("original", &expired_id).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn pairing_versions_ignore_other_devices_but_never_guess_past_the_window() -> Result<()> {
+        let tmp = TempDir::new()?;
+        let mut state = State::open(tmp.path(), "local")?;
+        for _ in 0..64 {
+            state.trust_changed("other");
+        }
+        state.check_trust_revision("target", Some(0))?;
+        assert!(state.check_trust_revision("other", Some(0)).is_err());
+        state.trust_changed("other");
+        assert!(state.check_trust_revision("target", Some(0)).is_err());
+        state.check_trust_revision("target", Some(1))?;
+        state.trust_changed("target");
+        assert!(state.check_trust_revision("target", Some(65)).is_err());
+        state.check_trust_revision("target", Some(66))?;
         Ok(())
     }
 }

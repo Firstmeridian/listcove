@@ -318,11 +318,20 @@ impl Inner {
         }
     }
 
+    fn pairing_revision(&self, origin: &str, id: &str, observed: Option<u64>) -> Result<u64> {
+        let state = self.state.lock().unwrap();
+        self.workspace(Some(origin))?;
+        state.check_trust_revision(id, observed)?;
+        Ok(state.trust_revision)
+    }
+
     pub fn join(
         &self,
+        origin: &str,
+        observed: Option<u64>,
         invitation: &str,
         endpoint: Option<SocketAddr>,
-    ) -> Result<(&'static str, String)> {
+    ) -> Result<(&'static str, String, String)> {
         ensure!(invitation.len() <= 16384, "invalid invitation length");
         let data = invitation
             .strip_prefix("listcove:1:")
@@ -333,11 +342,13 @@ impl Inner {
             "invalid invitation"
         );
         let id = device_id(&ticket.cert)?;
+        let revision = Some(self.pairing_revision(origin, &id, observed)?);
         let endpoint = {
             // One-way authenticated TLS accepts only registration of a prospective
             // public certificate. It never exposes a snapshot or trust grant.
             let (address, mut registration) =
                 self.connect_peer(&id, &ticket.cert, ticket.endpoint, endpoint, false)?;
+            self.pairing_revision(origin, &id, revision)?;
             wire::send(
                 &mut registration,
                 &self.hello(
@@ -357,6 +368,7 @@ impl Inner {
         };
         let mut c = connect(self, endpoint, &ticket.cert, true)?;
         let _conn = self.track(&id, &c.sock)?;
+        self.pairing_revision(origin, &id, revision)?;
         wire::send(
             &mut c,
             &self.hello(
@@ -370,12 +382,20 @@ impl Inner {
         let format = SnapshotFormat::negotiated(c.conn.alpn_protocol());
         c.sock.set_read_timeout(Some(Duration::from_secs(120)))?;
         match read_reply(&mut c)? {
-            Reply::Pending => Ok(("pending", id)),
+            Reply::Pending => {
+                self.pairing_revision(origin, &id, revision)?;
+                Ok(("pending", id, origin.to_owned()))
+            }
             Reply::Accepted(heads) => {
                 let mut snapshot = format.receive(&mut c, &self.dir)?;
                 {
                     let mut state = self.state.lock().unwrap();
-                    if self.replica.workspace_id()? != ticket.workspace {
+                    // A restore can adopt the *same* workspace as the ticket
+                    // while the snapshot is in flight. Check the initiator
+                    // under the same lock as guard_restore and the trust write.
+                    self.workspace(Some(origin))?;
+                    state.check_trust_revision(&id, revision)?;
+                    if origin != ticket.workspace {
                         self.replica.join(&ticket.workspace, &mut snapshot)?;
                     } else {
                         self.replica.merge(&mut snapshot)?;
@@ -395,10 +415,12 @@ impl Inner {
                             },
                         );
                     })?;
+                    state.trust_changed(&id);
+                    self.progress.lock().unwrap().remove(&id);
                 }
                 self.ack(&mut c, &heads)?;
                 self.note_success(&ticket.workspace, &id, endpoint, &heads)?;
-                Ok(("paired", id))
+                Ok(("paired", id, ticket.workspace))
             }
             _ => bail!("unexpected invitation response"),
         }
@@ -413,12 +435,15 @@ impl Inner {
         Ok(())
     }
 
-    pub fn exchange(&self, id: &str, endpoint_override: Option<SocketAddr>) -> Result<()> {
-        let workspace = self.replica.workspace_id()?;
-        let peer = self.state.lock().unwrap().trusted(&workspace, id)?.clone();
+    pub fn exchange(
+        &self,
+        id: &str,
+        endpoint_override: Option<SocketAddr>,
+        workspace: &str,
+    ) -> Result<()> {
+        let peer = self.state.lock().unwrap().trusted(workspace, id)?.clone();
         let (endpoint, mut c) =
             self.connect_peer(id, &peer.cert, peer.endpoint, endpoint_override, true)?;
-        let workspace = workspace.as_str();
         let _conn = self.track(id, &c.sock)?;
         let ours = self.with_trust(workspace, id, || self.committed_heads())?;
         wire::send(
@@ -454,10 +479,11 @@ impl Inner {
         self.note_success(workspace, id, endpoint, &ack)
     }
 
-    pub fn invite(&self) -> Result<(String, u64)> {
+    pub fn invite(&self, expected: Option<&str>) -> Result<(String, u64)> {
         use crate::identity::random_id;
         use crate::state::{Offer, now};
-        let workspace = self.replica.workspace_id()?;
+        let mut state = self.state.lock().unwrap();
+        let workspace = self.workspace(expected)?;
         let ticket = Ticket {
             name: self.name.clone(),
             version: VERSION,
@@ -469,7 +495,7 @@ impl Inner {
             expires_at: now() + 300,
         };
         let invitation = format!("listcove:1:{}", encode(&serde_json::to_vec(&ticket)?));
-        self.state.lock().unwrap().offer = Some(Offer {
+        state.offer = Some(Offer {
             deadline: std::time::Instant::now() + Duration::from_secs(300),
             workspace,
             session: ticket.session,
@@ -535,7 +561,7 @@ mod tests {
     }
 
     fn invitation(lan: &Lan) -> Result<Ticket> {
-        let (value, _) = lan.inner.invite()?;
+        let (value, _) = lan.inner.invite(None)?;
         Ok(serde_json::from_slice(&decode(
             value.strip_prefix("listcove:1:").unwrap(),
         )?)?)
@@ -576,7 +602,8 @@ mod tests {
         a.command("sync_auto", json!({"enabled":false}))?;
         let b = device(&tmp, "b")?;
         let ticket = invitation(&a)?;
-        let args = json!({"invitation":invitation_text(&ticket)?});
+        let args =
+            json!({"invitation":invitation_text(&ticket)?,"expected_workspace_id":"workspace"});
         assert_eq!(b.command("sync_join", args.clone())?["status"], "pending");
         a.command(
             "sync_confirm",
@@ -644,7 +671,7 @@ mod tests {
             assert!(matches!(read_reply(&mut stream)?, Reply::Ack(h) if h == heads));
             wire::send(&mut stream, &Reply::Ack(heads))
         });
-        let result = b.inner.exchange(&a.inner.id, Some(endpoint));
+        let result = b.inner.exchange(&a.inner.id, Some(endpoint), "workspace");
         server.join().unwrap()?;
         result
     }
@@ -662,7 +689,7 @@ mod tests {
         map.lock()
             .unwrap()
             .insert(other.inner.id.clone(), vec![a.inner.endpoint]);
-        assert!(b.inner.join(&text, None).is_err());
+        assert!(b.inner.join("workspace", None, &text, None).is_err());
         assert!(
             a.inner
                 .state
@@ -679,7 +706,11 @@ mod tests {
             a.inner.id.clone(),
             vec![other.inner.endpoint, a.inner.endpoint, a.inner.endpoint],
         );
-        assert!(b.inner.join(&text, Some(other.inner.endpoint)).is_err());
+        assert!(
+            b.inner
+                .join("workspace", None, &text, Some(other.inner.endpoint))
+                .is_err()
+        );
         assert!(
             a.inner
                 .state
@@ -693,12 +724,18 @@ mod tests {
         );
 
         let before = other.inner.counter.load(Ordering::SeqCst);
-        assert_eq!(b.inner.join(&text, None)?, ("pending", a.inner.id.clone()));
+        assert_eq!(
+            b.inner.join("workspace", None, &text, None)?,
+            ("pending", a.inner.id.clone(), "workspace".into())
+        );
         assert_eq!(other.inner.counter.load(Ordering::SeqCst), before + 1);
         let pending = a.command("sync_status", json!({}))?["pending"][0].clone();
         assert_eq!(pending["id"], b.inner.id);
         a.command("sync_confirm", pending)?;
-        assert_eq!(b.inner.join(&text, None)?, ("paired", a.inner.id.clone()));
+        assert_eq!(
+            b.inner.join("workspace", None, &text, None)?,
+            ("paired", a.inner.id.clone(), "workspace".into())
+        );
         let peer = b.command("sync_status", json!({}))?["peers"][0].clone();
         assert_eq!(peer["endpoint"], a.inner.endpoint.to_string());
         assert_eq!(peer["state"], "synced");
@@ -716,7 +753,12 @@ mod tests {
         mismatch.cert = a.inner.identity.cert.clone();
         assert!(
             b.inner
-                .join(&invitation_text(&mismatch)?, Some(other.inner.endpoint))
+                .join(
+                    "workspace",
+                    None,
+                    &invitation_text(&mismatch)?,
+                    Some(other.inner.endpoint)
+                )
                 .is_err()
         );
         // This endpoint has the matching active session and secret, but a different
@@ -742,7 +784,10 @@ mod tests {
             .unwrap()
             .insert(a.inner.id.clone(), vec![other.inner.endpoint]);
         let before = other.inner.counter.load(Ordering::SeqCst);
-        let error = b.inner.join(&invitation_text(&expired)?, None).unwrap_err();
+        let error = b
+            .inner
+            .join("workspace", None, &invitation_text(&expired)?, None)
+            .unwrap_err();
         assert!(error.to_string().contains("request not accepted"));
         assert_eq!(other.inner.counter.load(Ordering::SeqCst), before);
         Ok(())
@@ -784,7 +829,8 @@ mod tests {
             first.clone(),
         )?;
         let b = Lan::start(&temp.path().join("b"), "127.0.0.1:0".parse()?, second)?;
-        let args = a.command("sync_invite", json!({}))?;
+        let mut args = a.command("sync_invite", json!({}))?;
+        args["expected_workspace_id"] = json!("workspace");
         b.command("sync_join", args.clone())?;
         let pending = a.command("sync_status", json!({}))?["pending"][0].clone();
         a.command("sync_confirm", pending)?;

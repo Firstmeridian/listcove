@@ -103,9 +103,14 @@ fn interrupted_confirm_offline_commits_restart_replay_and_revocation() -> Result
     let b = start(&b_dir, &bd, None)?;
     let c = start(&tmp.path().join("c-keys"), &cd, None)?;
     let invite = a.command("sync_invite", json!({}))?;
-    let mut args = json!({"invitation":invite["invitation"]});
+    let mut args =
+        json!({"invitation":invite["invitation"],"expected_workspace_id":bd.workspace_id()?});
     assert_eq!(b.command("sync_join", args.clone())?["status"], "pending");
-    assert!(c.command("sync_join", args.clone()).is_err());
+    {
+        let mut stolen = args.clone();
+        stolen["expected_workspace_id"] = json!(cd.workspace_id()?);
+        assert!(c.command("sync_join", stolen).is_err());
+    }
     let pending = &status(&a)?["pending"][0];
     a.command(
         "sync_confirm",
@@ -117,7 +122,11 @@ fn interrupted_confirm_offline_commits_restart_replay_and_revocation() -> Result
     args["endpoint"] = status(&a)?["endpoint"].clone();
     assert_eq!(b.command("sync_join", args.clone())?["status"], "paired");
     assert_eq!(bd.read_disk(), ad.read_disk());
-    assert!(c.command("sync_join", args.clone()).is_err());
+    {
+        let mut stolen = args.clone();
+        stolen["expected_workspace_id"] = json!(cd.workspace_id()?);
+        assert!(c.command("sync_join", stolen).is_err());
+    }
     let aid = status(&a)?["device_id"].clone();
     let bid = status(&b)?["device_id"].clone();
     ad.insert("offline-A");
@@ -158,7 +167,8 @@ fn interrupted_confirm_offline_commits_restart_replay_and_revocation() -> Result
     a.command("sync_auto", json!({"enabled":false}))?;
     // C now genuinely trusts A too. Connecting to a live, eligible TLS server
     // under B's saved identity must still fail; connecting to C as C must work.
-    let second_invite = a.command("sync_invite", json!({}))?;
+    let mut second_invite = a.command("sync_invite", json!({}))?;
+    second_invite["expected_workspace_id"] = json!(cd.workspace_id()?);
     c.command("sync_join", second_invite.clone())?;
     a.command("sync_confirm", status(&a)?["pending"][0].clone())?;
     c.command("sync_join", second_invite)?;
@@ -176,6 +186,7 @@ fn interrupted_confirm_offline_commits_restart_replay_and_revocation() -> Result
     )?;
     a.command("sync_remove", json!({"id":bid}))?;
     assert!(b.command("sync_now", json!({"id":aid})).is_err());
+    args["expected_workspace_id"] = json!(bd.workspace_id()?);
     assert!(b.command("sync_join", args).is_err());
     assert_eq!(ad.read_disk(), bd.read_disk());
     drop(b);
@@ -204,7 +215,8 @@ fn nonempty_independent_workspace_survives_attempted_join() -> Result<()> {
     let a = start(&tmp.path().join("a"), &ad, None)?;
     let b = start(&tmp.path().join("b"), &bd, None)?;
     let invite = a.command("sync_invite", json!({}))?;
-    let args = json!({"invitation":invite["invitation"]});
+    let args =
+        json!({"invitation":invite["invitation"],"expected_workspace_id":bd.workspace_id()?});
     b.command("sync_join", args.clone())?;
     let pending = &status(&a)?["pending"][0];
     a.command("sync_confirm", pending.clone())?;

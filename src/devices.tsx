@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Link2, Monitor } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { call, errorMessage, useText, useClock, useLanguage } from "./model";
+import { useActivation } from "./activation";
 
 type Device = {
   id: string;
@@ -19,67 +20,148 @@ type Status = {
   endpoint: string;
   port: number;
   auto_sync: boolean;
+  auto_revision: number;
+  trust_revision: number;
   discovery_error?: string;
   discovered: Device[];
   peers: Device[];
   pending: Device[];
 };
-export function Devices({
-  refresh,
-  quickDraft,
-}: {
+type DeviceProps = {
+  workspaceId: string;
   refresh: () => void;
   quickDraft: boolean;
+};
+type PairResult = { workspace_id: string; id: string; status: string };
+
+export function Devices(props: DeviceProps) {
+  // Pairing can change the workspace before the acknowledgement arrives.
+  // Keep only its receipt across the switch, never an invitation or intent.
+  const [paired, setPaired] = useState<PairResult | null>(null);
+  return (
+    <WorkspaceDevices
+      key={props.workspaceId}
+      {...props}
+      paired={paired}
+      setPaired={setPaired}
+    />
+  );
+}
+
+function WorkspaceDevices({
+  workspaceId,
+  refresh,
+  quickDraft,
+  paired,
+  setPaired,
+}: DeviceProps & {
+  paired: PairResult | null;
+  setPaired: (value: PairResult | null) => void;
 }) {
   const t = useText();
   const { zone } = useClock();
   const lang = useLanguage();
+  const { checkbox, interruption } = useActivation();
+  const target = { expected_workspace_id: workspaceId };
   const [status, setStatus] = useState<Status | null>(null),
     [invite, setInvite] = useState(""),
     [until, setUntil] = useState(0);
   const [join, setJoin] = useState(""),
     [endpoint, setEndpoint] = useState(""),
-    [busy, setBusy] = useState(false),
+    [operation, setOperation] = useState<"auto" | "other" | null>(null),
     [error, setError] = useState(""),
+    [readError, setReadError] = useState(""),
     [message, setMessage] = useState("");
-  const [removing, setRemoving] = useState(""),
-    [waiting, setWaiting] = useState(false);
-  const load = useCallback(
-    () => call<Status>("sync_status").then(setStatus),
-    [],
-  );
+  const [removing, setRemoving] = useState<{
+      id: string;
+      revision: number;
+    } | null>(null),
+    [pendingSince, setPendingSince] = useState<number | null>(null);
+  const busy = operation !== null;
+  const generation = useRef(0);
+  const writing = useRef(false);
+  const reading = useRef(false);
+  const autoIntent = useRef<boolean | undefined>(undefined);
+  const load = useCallback(async () => {
+    const request = ++generation.current;
+    reading.current = true;
+    try {
+      const result = await call<Status>("sync_status");
+      if (request !== generation.current) return;
+      if (result.workspace_id !== workspaceId) {
+        setStatus(null);
+        refresh();
+        return;
+      }
+      setStatus(result);
+      setReadError("");
+      // A lost write receipt doesn't imply a failed write. Only a fresh
+      // observation can establish that the requested setting took effect.
+      if (autoIntent.current === result.auto_sync) {
+        autoIntent.current = undefined;
+        setError("");
+      }
+    } catch (e) {
+      if (request !== generation.current) return;
+      setStatus(null);
+      setReadError(errorMessage(e));
+    } finally {
+      if (request === generation.current) reading.current = false;
+    }
+  }, [workspaceId, refresh]);
   useEffect(() => {
-    let active = true;
     const tick = () => {
-      if (active)
-        void load().catch((e) => {
-          if (active) setError(errorMessage(e));
-        });
+      if (!writing.current && !reading.current) void load();
     };
-    tick();
+    void load();
     const timer = setInterval(tick, 5000);
     return () => {
-      active = false;
+      generation.current++;
       clearInterval(timer);
     };
   }, [load]);
-  const run = async (fn: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
+  const run = async (fn: () => Promise<void>, auto?: boolean) => {
+    if (writing.current || !status) return;
+    writing.current = true;
+    const request = ++generation.current;
+    autoIntent.current = auto;
+    setOperation(auto === undefined ? "other" : "auto");
+    setPaired(null);
     setError("");
     setMessage("");
     try {
       await fn();
-      await load();
     } catch (e) {
-      setError(errorMessage(e));
+      const detail = errorMessage(e);
+      if (detail === "workspace_changed") refresh();
+      if (detail === "stale_pairing") {
+        setRemoving(null);
+        setPendingSince(null);
+      }
+      setError(detail);
     } finally {
-      setBusy(false);
+      if (request === generation.current) await load();
+      writing.current = false;
+      setOperation(null);
     }
   };
+  const { onChange, ...press } = checkbox(
+    () => [workspaceId, status?.auto_sync, String(status?.auto_revision), busy],
+    () => {
+      const enabled = !status?.auto_sync;
+      void run(async () => {
+        await call("sync_auto", {
+          ...target,
+          enabled,
+          expected_auto_revision: status?.auto_revision,
+        });
+      }, enabled);
+    },
+  );
   const sync = (id?: string) =>
     run(async () => {
       await call("sync_now", {
+        ...target,
         ...(id ? { id } : {}),
         ...(endpoint.trim() ? { endpoint: endpoint.trim() } : {}),
       });
@@ -114,22 +196,41 @@ export function Devices({
             <p className="meta">
               {t("本机端点", "Local endpoint")} · {status.endpoint}
             </p>
-            <label className="check">
+            <label className="check" {...press}>
               <input
                 type="checkbox"
                 checked={status.auto_sync}
-                disabled={busy}
-                onChange={(e) =>
-                  void run(async () => {
-                    await call("sync_auto", { enabled: e.target.checked });
-                  })
-                }
+                aria-disabled={busy}
+                onChange={onChange}
               />
               {t("自动同步", "Automatic sync")}
             </label>
+            <p
+              className="meta"
+              role={operation === "auto" ? "status" : undefined}
+            >
+              {operation === "auto"
+                ? t("正在核对自动同步设置…", "Checking automatic sync…")
+                : t(
+                    "关闭后，本机不再定时发起同步，仍可接收已配对设备发起的同步。",
+                    "When off, this device stops initiating automatic sync. Paired devices can still start a sync.",
+                  )}
+            </p>
+            {interruption}
           </>
         )}
-        <button disabled={busy} onClick={() => void sync()}>
+        {readError && (
+          <div className="error line" role="alert">
+            <span>
+              {t("尚未核对同步状态。", "Sync status is unverified.")}{" "}
+              {readError}
+            </span>
+            <button disabled={busy} onClick={() => void load()}>
+              {t("重试", "Retry")}
+            </button>
+          </div>
+        )}
+        <button disabled={busy || !status} onClick={() => void sync()}>
           <RefreshCw size={15} />
           {t("立即同步", "Sync now")}
         </button>
@@ -140,11 +241,12 @@ export function Devices({
           {t("配对设备", "Pair devices")}
         </h2>
         <button
-          disabled={busy}
+          disabled={busy || !status}
           onClick={() =>
             void run(async () => {
               const r = await call<{ invitation: string; expires_at: number }>(
                 "sync_invite",
+                target,
               );
               setInvite(r.invitation);
               setUntil(r.expires_at);
@@ -153,7 +255,7 @@ export function Devices({
         >
           {t("创建限时邀请", "Create temporary invitation")}
         </button>
-        {invite && Date.now() / 1000 < until && (
+        {status && invite && Date.now() / 1000 < until && (
           <div className="section-body">
             <QRCodeSVG
               value={invite}
@@ -187,10 +289,12 @@ export function Devices({
         <label>
           {t("在新设备粘贴邀请", "Paste invitation on the new device")}
           <textarea
+            disabled={busy}
             value={join}
             onChange={(e) => {
               setJoin(e.target.value);
-              setWaiting(false);
+              if (pendingSince !== null) setMessage("");
+              setPendingSince(null);
             }}
           />
         </label>
@@ -198,6 +302,7 @@ export function Devices({
           {t("手工端点（可选）", "Manual endpoint (optional)")}
           <input
             list="discovered"
+            disabled={busy}
             value={endpoint}
             placeholder="192.168.1.10:4567"
             onChange={(e) => setEndpoint(e.target.value)}
@@ -217,30 +322,34 @@ export function Devices({
           </p>
         )}
         <button
-          disabled={!join.trim() || busy}
+          disabled={!join.trim() || busy || !status}
           onClick={() =>
             void run(async () => {
-              const r = await call<{ status: string }>("sync_join", {
+              if (!status) return;
+              const revision = pendingSince ?? status.trust_revision;
+              const r = await call<PairResult>("sync_join", {
+                ...target,
+                expected_trust_revision: revision,
                 invitation: join.trim(),
                 ...(endpoint.trim() ? { endpoint: endpoint.trim() } : {}),
               });
-              setWaiting(r.status === "pending");
-              setMessage(
-                r.status === "pending"
-                  ? t(
-                      "请在发起设备上确认，然后在此完成配对。",
-                      "Confirm on the inviting device, then finish pairing here.",
-                    )
-                  : t("已配对", "Paired"),
-              );
+              setPendingSince(r.status === "pending" ? revision : null);
+              if (r.status === "pending")
+                setMessage(
+                  t(
+                    "请在发起设备上确认，然后在此完成配对。",
+                    "Confirm on the inviting device, then finish pairing here.",
+                  ),
+                );
               if (r.status === "paired") {
+                setPaired(r);
                 setJoin("");
                 refresh();
               }
             })
           }
         >
-          {waiting
+          {pendingSince !== null
             ? t("完成配对", "Finish pairing")
             : t("请求加入", "Request to join")}
         </button>
@@ -252,7 +361,12 @@ export function Devices({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  await call("sync_confirm", { id: d.id, session: d.session });
+                  await call("sync_confirm", {
+                    ...target,
+                    expected_trust_revision: status.trust_revision,
+                    id: d.id,
+                    session: d.session,
+                  });
                 })
               }
             >
@@ -295,9 +409,9 @@ export function Devices({
               <button disabled={busy} onClick={() => void sync(d.id)}>
                 {t("连接并同步", "Connect and sync")}
               </button>
-              {removing === d.id ? (
+              {removing?.id === d.id ? (
                 <>
-                  <button onClick={() => setRemoving("")}>
+                  <button onClick={() => setRemoving(null)}>
                     {t("取消", "Cancel")}
                   </button>
                   <button
@@ -305,8 +419,12 @@ export function Devices({
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
-                        await call("sync_remove", { id: d.id });
-                        setRemoving("");
+                        await call("sync_remove", {
+                          ...target,
+                          id: d.id,
+                          expected_trust_revision: removing.revision,
+                        });
+                        setRemoving(null);
                       })
                     }
                   >
@@ -314,7 +432,11 @@ export function Devices({
                   </button>
                 </>
               ) : (
-                <button onClick={() => setRemoving(d.id)}>
+                <button
+                  onClick={() =>
+                    setRemoving({ id: d.id, revision: status.trust_revision })
+                  }
+                >
                   {t("移除", "Remove")}
                 </button>
               )}
@@ -323,9 +445,23 @@ export function Devices({
         ))}
       </section>
       {message && <p role="status">{message}</p>}
+      {paired?.workspace_id === workspaceId &&
+        status?.peers.some((p) => p.id === paired.id) && (
+          <p role="status">{t("已配对", "Paired")}</p>
+        )}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {error === "stale_pairing"
+            ? t(
+                "配对信息已变化，请核对设备后重试。",
+                "Pairing changed. Review the device and try again.",
+              )
+            : error === "stale_auto_sync"
+              ? t(
+                  "自动同步设置已变化，请核对当前开关后重试。",
+                  "Automatic sync changed. Review the current setting and try again.",
+                )
+              : error}
         </p>
       )}
     </div>

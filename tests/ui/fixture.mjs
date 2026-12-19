@@ -59,7 +59,8 @@ const test = base.extend({
     const files = { open: null, save: null };
     let sensitive = false;
     const channel = transport(page, (op, input) => {
-      if (op === "ai_create") sensitive = true;
+      if (op === "ai_create" || op === "sync_join" || op === "sync_invite")
+        sensitive = true;
       return host.command(op, input);
     });
     async function attachPage(page) {

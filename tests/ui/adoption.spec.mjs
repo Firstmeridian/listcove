@@ -31,6 +31,10 @@ async function invite(app, peer, viaUI = false) {
   for (const call of [peer.call, app.call])
     await call("sync_auto", { enabled: false });
   const { invitation } = await peer.call("sync_invite");
+  const args = {
+    invitation,
+    expected_workspace_id: (await app.call("workspace_meta")).workspace_id,
+  };
   if (viaUI) {
     await jump(app.page, "devices");
     await app.page.getByLabel("在新设备粘贴邀请").fill(invitation);
@@ -40,14 +44,12 @@ async function invite(app, peer, viaUI = false) {
     await button(app.page, "请求加入").click();
     await expect(button(app.page, "完成配对")).toBeEnabled();
   } else {
-    expect((await app.call("sync_join", { invitation })).status).toBe(
-      "pending",
-    );
+    expect((await app.call("sync_join", args)).status).toBe("pending");
   }
   const { pending } = await peer.call("sync_status");
   expect(pending).toHaveLength(1);
   await peer.call("sync_confirm", pending[0]);
-  return { invitation };
+  return args;
 }
 
 async function adopt(app, peer, mode) {

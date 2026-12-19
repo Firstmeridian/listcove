@@ -101,6 +101,12 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
         }
         return Ok(result);
     }
+    let restore = state
+        .lan
+        .as_ref()
+        .ok()
+        .filter(|_| op == "restore_backup")
+        .map(Lan::guard_restore);
     let mut db = state.local.lock()?;
     if op.starts_with("ai_") {
         return access::settings(&mut db, op, input);
@@ -109,6 +115,7 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
     let result = listcove_host::local_command(&mut db, &state.local.root, op, input)?;
     let changed = db.sync_heads()? != before;
     drop(db);
+    drop(restore);
     if changed {
         state.local.changed();
     }

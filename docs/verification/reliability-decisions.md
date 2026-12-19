@@ -62,3 +62,5 @@ LISTCOVE_FORM_DRIVER="${old_checkout:?}/target/debug/examples/form_driver" \
 ```
 
 核对原地升级时，两个版本的 `form_driver` 依次以同一空目录为唯一参数，标准输入每行一个 `{"op":"ai_state","input":{}}` 形式的请求。旧版依次读取 `workspace_meta`、`ai_create`、`ai_grant`（仅 `inbox` 和 `update_task`）、`reminder_set`（开启）和 `ai_state`。新版比较 `ai_state` 和 `reminder_state`，以刚读回的客户端为 `expected`、工作区 ID 为 `expected_workspace_id` 保存空清单和工具数组，重启后重发同一请求，预期 `stale_permissions`。最后撤销并复查无客户端。勿保存签发响应中的凭据。
+
+后续相近改动中，已有检查发现了什么、还漏掉了什么以及检查成本如何变化，见[可靠性改进效果观察](reliability-observation.md)。

@@ -45,7 +45,7 @@ type Props = {
   planned?: string;
   due?: string;
   close: () => void;
-  saved: () => void;
+  saved: (version: string) => void;
   refresh: Refresh;
 };
 export function Editor({
@@ -334,7 +334,7 @@ export function Editor({
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
       if (!original || (!unsaved && !changed)) {
-        saved();
+        saved(receipt.task.version);
         return;
       }
       const next = refresh({ ...receipt, times: attempt.times });

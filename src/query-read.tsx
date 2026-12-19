@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, errorMessage, useText, type Query, type Task } from "./model";
 
 type Reply<T> = {
@@ -20,6 +20,7 @@ export function useQueryRead<T>(
   const t = useText();
   const [reply, setReply] = useState<Reply<T>>();
   const [attempt, setAttempt] = useState(0);
+  const retry = useRef<HTMLButtonElement>(null);
   const key = JSON.stringify([
     workspace,
     typeof operation === "string" ? operation : "project",
@@ -61,6 +62,7 @@ export function useQueryRead<T>(
       <div role="alert" className="error line">
         <span>{current.error}</span>
         <button
+          ref={retry}
           type="button"
           onClick={() => {
             setReply(undefined);
@@ -76,6 +78,7 @@ export function useQueryRead<T>(
     // Only use this to maintain layout while interactions are disabled.
     previous: matching?.value,
     failure,
+    retry,
     pending: !!query && !current,
   };
 }

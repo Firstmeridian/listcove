@@ -1,5 +1,13 @@
 import { useQueryRead } from "./query-read";
-import { useContext, useState, useEffect } from "react";
+import {
+  useCallback,
+  useContext,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   dueDay,
@@ -40,26 +48,30 @@ function taskEntry(id: string, query: Query) {
   return `calendar-${query.dimension}-${query.undated ? "undated" : query.from}-${id}`;
 }
 
-export function calendarFocus(id?: string, query?: Query) {
-  // A fresh projection can replace the opener while the modal is open.
-  const row =
-    id && query ? document.getElementById(taskEntry(id, query)) : null;
-  return (
-    row ??
-    document.querySelector<HTMLElement>(
-      ".day[aria-pressed=true], #day-undated[aria-pressed=true]",
-    )
-  );
-}
-
 type Props = {
   base: Query;
   revision: number;
+  dialog: { session: number; id?: string; openedFrom?: Query } | null;
+  otherModal: boolean;
+  refreshing?: { session: number; id: string; version?: string };
+  workspaceError: boolean;
+  workspaceRetry: RefObject<HTMLButtonElement | null>;
   open: (task: Task, query: Query) => void;
   create: (planned?: string, due?: string) => void;
   scope: (query: FilterScope) => void;
 };
-export function Calendar({ base, revision, open, create, scope }: Props) {
+export function Calendar({
+  base,
+  revision,
+  open,
+  create,
+  scope,
+  dialog,
+  otherModal,
+  refreshing,
+  workspaceError,
+  workspaceRetry,
+}: Props) {
   const t = useText(),
     lang = useLanguage(),
     prefs = useContext(Preferences),
@@ -133,7 +145,6 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
   useEffect(() => {
     localWrite("calendar.dimension", dim);
   }, [dim]);
-  if (switching) return <div className="calendar" inert aria-busy="true" />;
   const counts = new Map<string, number>(),
     matching: Task[] = [];
   for (const row of rows ?? []) {
@@ -141,11 +152,112 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
     if (d) counts.set(d, (counts.get(d) || 0) + 1);
     if (d === day) matching.push(row);
   }
-  const daily = !target
+  const results = !target
     ? []
     : day === "undated"
       ? undated.value?.tasks
       : rows && matching;
+  const read = day === "undated" ? undated : monthRead;
+  // An already completed notification query can prove this save. Otherwise
+  // wait for a post-close workspace read, then for its matching query.
+  const awaiting =
+    !!refreshing &&
+    (!refreshing.version ||
+      !results?.some(
+        (row) => row.id === refreshing.id && row.version === refreshing.version,
+      ));
+  const daily = awaiting ? undefined : results;
+  const failed = (awaiting && workspaceError) || !!read.failure;
+  const pending = !failed && (awaiting || (!!target && read.pending));
+  const returning = useRef<{
+    session?: number;
+    day: string;
+    dimension: Query["dimension"];
+    entry: string;
+  } | null>(null);
+  // A later write (including Save still in transit when Esc closed the
+  // dialog) may replace an already focused row. Carry only actual focus
+  // across that new read. A user who moved elsewhere keeps their choice.
+  const keepFocusedEntry = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (button === document.activeElement && !returning.current) {
+          returning.current = { day, dimension: dim, entry: button.id };
+        }
+      };
+    },
+    [day, dim],
+  );
+  useLayoutEffect(() => {
+    if (dialog || otherModal) {
+      const query = dialog?.openedFrom;
+      returning.current =
+        !otherModal && dialog?.id && query && (query.undated || query.from)
+          ? {
+              session: dialog.session,
+              day: query.undated ? "undated" : (query.from ?? day),
+              dimension: query.dimension,
+              entry: taskEntry(dialog.id, query),
+            }
+          : null;
+      return;
+    }
+    const from = returning.current;
+    if (!from) return;
+    if (
+      from.day !== day ||
+      from.dimension !== dim ||
+      (refreshing &&
+        from.session != null &&
+        from.session !== refreshing.session)
+    ) {
+      returning.current = null;
+      return;
+    }
+    const date = document.getElementById("day-" + day);
+    const entry = document.getElementById(from.entry);
+    const retry =
+      awaiting && workspaceError ? workspaceRetry.current : read.retry.current;
+    const active = document.activeElement;
+    if (
+      active &&
+      active !== document.body &&
+      active !== entry &&
+      active !== date &&
+      active !== retry
+    ) {
+      returning.current = null;
+      return;
+    }
+    if (!switching && !failed && !pending) {
+      returning.current = null;
+      (entry ?? date)?.focus();
+      return;
+    }
+    // Park the keyboard on a stable control while old rows are inert or
+    // absent. Retrying the failed read continues the same return. Any other
+    // deliberate focus or navigation ends it, even if focus later hits body.
+    (retry ?? date)?.focus();
+    const leave = (event: Event) => {
+      if (
+        event.target !== retry ||
+        (event instanceof KeyboardEvent &&
+          event.key !== "Enter" &&
+          event.key !== " ")
+      )
+        returning.current = null;
+    };
+    const events = ["focusin", "pointerdown", "keydown"] as const;
+    for (const event of events) document.addEventListener(event, leave, true);
+    window.addEventListener("blur", leave);
+    return () => {
+      for (const event of events)
+        document.removeEventListener(event, leave, true);
+      window.removeEventListener("blur", leave);
+    };
+  });
+  if (switching) return <div className="calendar" inert aria-busy="true" />;
   const shift = (n: number) => {
     const next = new Date(origin);
     next.setUTCMonth(next.getUTCMonth() + n);
@@ -234,12 +346,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
           : t("无截止日期", "Without a due date")}
       </button>
       {undated.failure}
-      <section
-        className="panel"
-        aria-busy={
-          !!target && (day === "undated" ? undated.pending : monthRead.pending)
-        }
-      >
+      <section className="panel" aria-busy={pending}>
         <div className="section-heading">
           <div key={dim + day}>
             <div className="meta">
@@ -267,6 +374,7 @@ export function Calendar({ base, revision, open, create, scope }: Props) {
         {daily?.map((task) => (
           <button
             className="calendar-task"
+            ref={keepFocusedEntry}
             key={task.id}
             id={target ? taskEntry(task.id, target) : undefined}
             onClick={() => {

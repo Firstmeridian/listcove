@@ -31,11 +31,13 @@ export function Modal({
   close,
   children,
   fallback,
+  restoreFocus = true,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   fallback?: () => HTMLElement | null;
+  restoreFocus?: boolean;
 }) {
   const el = useRef<HTMLDialogElement>(null),
     titleId = useId(),
@@ -50,6 +52,7 @@ export function Modal({
     dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
     return () => {
       dialog.close();
+      if (!restoreFocus) return;
       requestAnimationFrame(() => {
         const focused = document.activeElement;
         if (

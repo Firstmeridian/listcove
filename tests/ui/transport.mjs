@@ -8,9 +8,11 @@ export function transport(primary, execute) {
   function next(mode, op, matches = () => true, page = primary) {
     const signal = Promise.withResolvers();
     const resume = Promise.withResolvers();
+    const delivery = Promise.withResolvers();
     // A test may fail before it gets to await its gate.
     signal.promise.catch(() => {});
     resume.promise.catch(() => {});
+    delivery.promise.catch(() => {});
     const gate = {
       id: ++serial,
       page,
@@ -25,7 +27,12 @@ export function transport(primary, execute) {
         if (error) {
           signal.reject(error);
           resume.reject(error);
-        } else resume.resolve();
+          delivery.reject(error);
+        } else {
+          signal.resolve(gate.result);
+          delivery.resolve(gate.result);
+          resume.resolve();
+        }
       },
     };
     gates.add(gate);
@@ -38,8 +45,10 @@ export function transport(primary, execute) {
     );
     return {
       received: signal.promise,
+      delivered: delivery.promise,
       release() {
-        gate.finish(gate.started ? undefined : new Error(`Cancelled ${op}`));
+        if (gate.started) resume.resolve();
+        else gate.finish(new Error(`Cancelled ${op}`));
       },
     };
   }
@@ -58,7 +67,6 @@ export function transport(primary, execute) {
     await page.exposeFunction("listcoveObserved", (id) => {
       for (const gate of gates) {
         if (gate.page === page && gate.id === id) {
-          gate.signal.resolve(gate.result);
           gate.finish();
           break;
         }
@@ -88,15 +96,11 @@ export function transport(primary, execute) {
           await gate.resume.promise;
         }
         const result = await execute(op, input);
-        if (gate.mode === "observe") {
-          gate.result = result;
-          return { result, observe: gate.id };
-        }
-        gate.signal.resolve(result);
+        if (gate.mode !== "observe") gate.signal.resolve(result);
         if (gate.mode === "hold") await gate.resume.promise;
         if (gate.mode === "drop") throw Error("Response lost after dispatch");
-        gate.finish();
-        return { result };
+        gate.result = result;
+        return { result, observe: gate.id };
       } catch (error) {
         gate.finish(error);
         throw error;

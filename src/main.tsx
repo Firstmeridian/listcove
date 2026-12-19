@@ -64,12 +64,7 @@ import {
 } from "./detail-session";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
-import {
-  Calendar,
-  calendarFocus,
-  resolveScope,
-  type FilterScope,
-} from "./calendar";
+import { Calendar, resolveScope, type FilterScope } from "./calendar";
 import { Settings } from "./settings";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
@@ -163,6 +158,13 @@ function Workspace({
   );
   const [detail, renderDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0);
+  const [calendarRefresh, setCalendarRefresh] = useState<{
+    session: number;
+    id: string;
+    version?: string;
+    after: number;
+  }>();
+  const workspaceRetry = useRef<HTMLButtonElement>(null);
   // Reads and receipts can arrive in the same React batch. Serialize them
   // against the last accepted snapshot, including before the next paint.
   const latestDetail = useRef<Draft | null>(null);
@@ -232,6 +234,9 @@ function Workspace({
       ]);
       if (n !== requested.current) return;
       setLoadError("");
+      // A notification may already have produced the matching revision.
+      // A successful post-close read also settles an unchanged workspace.
+      setCalendarRefresh((p) => (p && p.after <= n ? undefined : p));
       if (identity !== currentIdentity.current) {
         currentIdentity.current = identity;
         latestMeta.current = result;
@@ -319,6 +324,7 @@ function Workspace({
         setPage(next);
         setDrawer(false);
         setDetail(null);
+        setCalendarRefresh(undefined);
         setError("");
       },
       next === page,
@@ -388,8 +394,23 @@ function Workspace({
     setDetail({ ...draft, session: ++nextDetailSession.current });
   const session = detail?.session;
   const waitingForClock = switching && !detail?.task;
-  const closeDetail = () =>
-    setDetail((current) => (current?.session === session ? null : current));
+  function finishDetail(version?: string) {
+    const current = latestDetail.current;
+    if (!current || current.session !== session) return;
+    if (calendar && current.id) {
+      setCalendarRefresh({
+        session: current.session,
+        id: current.id,
+        after: requested.current + 1,
+        // Closing via Esc supplies no proof of a pending save, even when
+        // the old row and the visible detail still agree.
+        version,
+      });
+      refresh();
+    }
+    setDetail(null);
+  }
+  const closeDetail = () => finishDetail();
   const refreshDetail: Refresh = (commit) => {
     if (commit === "verify") {
       if (latestDetail.current?.session !== session) {
@@ -464,7 +485,7 @@ function Workspace({
       .catch((e) => {
         if (identity !== currentIdentity.current) return;
         if (active && errorMessage(e).includes("task_left_query")) {
-          setDetail((d) => (d?.session === session ? null : d));
+          closeDetail();
           setError(
             t(
               "任务已移出当前范围，请重新选择。",
@@ -640,6 +661,7 @@ function Workspace({
                 <span>{loadError}</span>
                 <div className="inline">
                   <button
+                    ref={workspaceRetry}
                     onClick={() => {
                       setLoadError("");
                       void load();
@@ -647,7 +669,7 @@ function Workspace({
                   >
                     {t("重试", "Retry")}
                   </button>
-                  {data && (
+                  {data && !calendarRefresh && (
                     <button
                       className="icon"
                       aria-label={t("关闭错误", "Dismiss error")}
@@ -747,6 +769,11 @@ function Workspace({
                   <Calendar
                     base={query}
                     revision={revision}
+                    dialog={detail}
+                    otherModal={drawer}
+                    refreshing={calendarRefresh}
+                    workspaceError={!!loadError}
+                    workspaceRetry={workspaceRetry}
                     open={openTask}
                     create={(planned, due) => openDetail({ planned, due })}
                     scope={setScope}
@@ -787,9 +814,12 @@ function Workspace({
                         : t("新增任务", "New task")
                     }
                     close={closeDetail}
+                    restoreFocus={!calendar || !detail.id}
                     fallback={() =>
                       calendar
-                        ? calendarFocus(detail.id, detail.openedFrom)
+                        ? document.querySelector(
+                            "#day-undated[aria-pressed=true],.day[aria-pressed=true]",
+                          )
                         : document.querySelector("input[type=search]")
                     }
                   >
@@ -827,8 +857,8 @@ function Workspace({
                         due={detail.due}
                         close={closeDetail}
                         refresh={refreshDetail}
-                        saved={() => {
-                          closeDetail();
+                        saved={(version) => {
+                          finishDetail(version);
                           saved();
                         }}
                       />

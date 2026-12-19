@@ -92,6 +92,38 @@ fn main() -> Result<()> {
         })
         .build(ctx)?;
     let (send, receive) = mpsc::channel::<Result<Evidence>>();
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.handle().clone();
+        app.once("qc-open-about", move |event| {
+            let lang = serde_json::from_str::<String>(event.payload()).unwrap();
+            handle
+                .run_on_main_thread(move || {
+                    use objc2::MainThreadMarker;
+                    use objc2_app_kit::NSApplication;
+                    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+                    let menu = app
+                        .mainMenu()
+                        .unwrap()
+                        .itemAtIndex(0)
+                        .unwrap()
+                        .submenu()
+                        .unwrap();
+                    let title = menu.itemAtIndex(0).unwrap().title().to_string();
+                    println!("Application menu: {title}");
+                    assert_eq!(
+                        title,
+                        if lang == "zh-CN" {
+                            "关于 ListCove"
+                        } else {
+                            "About ListCove"
+                        }
+                    );
+                    menu.performActionForItemAtIndex(0);
+                })
+                .expect("open About from the macOS application menu");
+        });
+    }
     let adapter_send = send.clone();
     app.once("qc-form-created", move |event| {
         let id = serde_json::from_str::<String>(event.payload());

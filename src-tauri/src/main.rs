@@ -16,7 +16,12 @@ fn main() {
         }
         return;
     }
+    let context = tauri::generate_context!();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--version")) {
+        println!("{}", listcove::version_line(context.package_info()));
+        return;
+    }
     listcove::desktop()
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("ListCove desktop host");
 }

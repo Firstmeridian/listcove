@@ -34,12 +34,14 @@ export function useModalDismiss(request: () => void) {
 
 export function Modal({
   title,
+  className,
   close,
   children,
   fallback,
   restoreFocus = true,
 }: {
   title: string;
+  className?: string;
   close: () => void;
   children: ReactNode;
   fallback?: () => HTMLElement | null;
@@ -86,6 +88,7 @@ export function Modal({
   return (
     <dialog
       ref={el}
+      className={className}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

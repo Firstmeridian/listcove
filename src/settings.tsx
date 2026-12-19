@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, RefreshCw, Settings2 } from "lucide-react";
+import { Bell, Info, RefreshCw, Settings2 } from "lucide-react";
 import { call, errorMessage, useText, type Prefs } from "./model";
 import { ZonePicker } from "./zone-picker";
 
@@ -185,11 +185,13 @@ export function Settings({
   change,
   workspaceId,
   refresh,
+  showAbout,
 }: {
   prefs: Prefs;
   change: (p: Prefs) => void;
   workspaceId: string;
   refresh: () => void;
+  showAbout: () => void;
 }) {
   const t = useText();
   return (
@@ -264,6 +266,17 @@ export function Settings({
         workspaceId={workspaceId}
         refresh={refresh}
       />
+      <button
+        className="about-link"
+        type="button"
+        onClick={(event) => {
+          event.currentTarget.focus();
+          showAbout();
+        }}
+      >
+        <Info size={17} />
+        {t("关于 ListCove", "About ListCove")}
+      </button>
     </div>
   );
 }

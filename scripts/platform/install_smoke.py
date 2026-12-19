@@ -53,6 +53,15 @@ def check_storage_version(workspace, phase, label, expected):
         raise RuntimeError(f"{label}: expected SQLite user_version {expected}, found {actual}")
 
 
+def check_build_identity(exe, info, phase):
+    actual = command(exe, "--version", capture_output=True, text=True, timeout=12).stdout.strip()
+    expected = f"ListCove {info['version']} ({info['git_head'][:12]})"
+    if actual != expected:
+        raise RuntimeError(f"Expected installed build {expected}, found {actual}")
+    phase["version_line"] = actual
+    print(f"Installed build: {actual}", flush=True)
+
+
 def verify_licenses(directory, phase):
     license_bytes = (directory / "ListCove-LICENSE.txt").read_bytes()
     if license_bytes != (ROOT / "LICENSE").read_bytes():
@@ -323,6 +332,7 @@ def run_smoke(args, tmp, receipt):
                 raise RuntimeError(f"Installed bundle could not read macOS notification permission: {permission}")
             phase["native_notification_permission"] = permission
         if stage == "candidate":
+            check_build_identity(exe, info, phase)
             check_storage_version(workspace, phase, "user_version_before_launch", 1)
         with installed_window(exe,env,workspace,helper,phase):
             if stage == "fixture":
@@ -393,6 +403,7 @@ def verify_restore(pkg, info, old_env, driver, workspace, tmp, helper, task_id, 
     exe=fresh_install(pkg,info,tmp,phase)
     phase["installed_executable"]=str(exe)
     phase["installed_sha256"]=file_sha256(exe)
+    check_build_identity(exe, info, phase)
     invoke(fresh,"restore_backup",path=str(backup))
     restored = invoke(fresh,"snapshot")
     if restored["workspace_id"]!=original["workspace_id"] or restored["writer_id"]==original["writer_id"]:

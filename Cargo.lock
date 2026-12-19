@@ -2028,6 +2028,8 @@ dependencies = [
  "listcove-host",
  "listcove-lan",
  "notify-rust",
+ "objc2",
+ "objc2-app-kit",
  "serde_json",
  "tauri",
  "tauri-build",

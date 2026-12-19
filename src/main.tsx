@@ -71,6 +71,7 @@ import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import { Calendar, resolveScope, type FilterScope } from "./calendar";
 import { Settings } from "./settings";
+import { About, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
 import { DataSettings } from "./data-settings";
@@ -100,6 +101,7 @@ const recovery: RouteEntry[] = [
 ];
 const allRoutes = [...tasks, ...tools, ...recovery];
 function App() {
+  const [about, setAbout] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() =>
     localRead("preferences", {
       lang: navigator.language.startsWith("en") ? "en" : "zh-CN",
@@ -108,6 +110,7 @@ function App() {
       dates: "localized",
     }),
   );
+  useAboutMenu(prefs.lang, setAbout);
   useEffect(() => {
     localWrite("preferences", prefs);
     document.documentElement.lang = prefs.lang;
@@ -117,8 +120,13 @@ function App() {
     <Preferences.Provider value={prefs}>
       <Language.Provider value={prefs.lang}>
         <DesktopTime preference={prefs.timezone}>
-          <Workspace prefs={prefs} setPrefs={setPrefs} />
+          <Workspace
+            prefs={prefs}
+            setPrefs={setPrefs}
+            showAbout={() => setAbout(true)}
+          />
         </DesktopTime>
+        {about && <About close={() => setAbout(false)} />}
       </Language.Provider>
     </Preferences.Provider>
   );
@@ -138,9 +146,11 @@ type Draft = {
 function Workspace({
   prefs,
   setPrefs,
+  showAbout,
 }: {
   prefs: Prefs;
   setPrefs: (p: Prefs) => void;
+  showAbout: () => void;
 }) {
   const t = useText(),
     formatDate = useDate(),
@@ -882,6 +892,7 @@ function Workspace({
                     change={setPrefs}
                     workspaceId={data.workspace_id}
                     refresh={refresh}
+                    showAbout={showAbout}
                   />
                 )}
                 {page === "ai" && (

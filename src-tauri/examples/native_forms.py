@@ -63,6 +63,14 @@ def capture(receipt):
             if not receipt.get("window_server") or app.returncode!=0 or not records or not records[-1].get("passed"):
                 raise RuntimeError(f"Window/form/MCP acceptance failed, exit={app.returncode}")
         evidence=receipt["roundtrip"]
+        version, revision, system = evidence["webview"]["aboutSettings"]
+        cli = subprocess.check_output([private/"listcove", "--version"], text=True, timeout=10).strip()
+        head = (subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()[:12]
+                if (ROOT/".git").exists() else None)
+        if (cli != f"ListCove {version} ({head or 'unknown'})" or not system.startswith("macOS ")
+                or (head and revision != head) or (not head and revision not in ("不可用", "Unavailable"))):
+            raise RuntimeError("About and the app executable report different build information")
+        receipt["version_line"] = cli
         url=evidence["webview"]["page_url"]
         if not url.startswith("tauri://localhost/"):
             raise RuntimeError(f"Expected bundled resources, observed {url}")

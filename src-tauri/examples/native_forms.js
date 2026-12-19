@@ -43,9 +43,24 @@
     if (times.length !== 2 || times.some(value => value !== minute)) throw Error("Incorrect local leap-second minute");
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, "Only the notes changed");
     area.dispatchEvent(new Event("input", { bubbles: true }));
+    // Open the actual application menu while a draft is active.
+    await emit("qc-open-about", document.documentElement.lang);
+    const aboutRows = async () => {
+      const rows = await wait(() => document.querySelectorAll("dialog.about dd").length === 3 && document.querySelectorAll("dialog.about dd"));
+      const fields = [...rows].map(row => row.textContent);
+      document.querySelector("dialog.about .dialog-title button").click();
+      await wait(() => !document.querySelector("dialog.about"));
+      return fields;
+    };
+    const aboutMenu = await aboutRows();
+    if (!detail.isConnected || area.value !== "Only the notes changed") throw Error("About replaced the draft");
     form.querySelector('button[type="submit"]').click();
     await wait(() => !detail.isConnected);
-    await emit("qc-native-result", {passed:true, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
+    (await wait(() => document.querySelector('[data-nav="settings"]'))).click();
+    (await wait(() => document.querySelector("main:not([inert]) .about-link"))).click();
+    const aboutSettings = await aboutRows();
+    if (JSON.stringify(aboutMenu) !== JSON.stringify(aboutSettings)) throw Error("About build information differs");
+    await emit("qc-native-result", {passed:true, aboutMenu, aboutSettings, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {
     await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});

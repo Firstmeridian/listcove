@@ -10,7 +10,9 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+mod about;
 mod notifications;
+pub use about::version_line;
 pub use notifications::permission as notification_permission;
 
 struct Local {
@@ -217,8 +219,11 @@ fn start(app: &mut tauri::App) -> Result<()> {
     Ok(())
 }
 pub fn desktop() -> tauri::Builder<tauri::Wry> {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = about::install_menu(builder);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| start(app).map_err(Into::into))
-        .invoke_handler(tauri::generate_handler![dispatch])
+        .invoke_handler(tauri::generate_handler![dispatch, about::build_info])
 }

@@ -13,3 +13,5 @@ __pycache__/
 /test-results/
 /playwright-report/
 /src-tauri/resources/licenses/Third-party.txt
+
+/local_archive/

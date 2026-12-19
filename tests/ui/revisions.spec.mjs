@@ -621,6 +621,37 @@ test("勾选时核对旧行范围，复核中不导出部分选择，允许跨�
   ).toEqual([a.id, b.id].sort());
 });
 
+test("目标清单查询到达前已删除，上一页的同一任务不能成为可操作行", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "正在切入" });
+  const task = await call("save_task", {
+    task: { title: "原任务", list_id: list.id },
+  });
+  await page.reload();
+  const row = page.locator(".task-content");
+  await expect(row).toContainText("原任务");
+  const pending = app.holdNextRequest(
+    "search_tasks",
+    (q) => q.list_ids?.[0] === list.id,
+  );
+  try {
+    await jump(page, "list/" + list.id);
+    expect((await pending.received).list_ids).toEqual([list.id]);
+    await expect(page.locator(".tasks")).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".task-content:not([inert] *)")).toHaveCount(0);
+    await call("delete_list", { id: list.id });
+  } finally {
+    pending.release();
+  }
+  expect((await pending.delivered).tasks).toEqual([]);
+  await expect(page.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+  await expect(row).toHaveCount(0);
+  expect(app.requests("get_task")).toHaveLength(0);
+  expect((await call("get_task", { id: task.id })).unassigned).toBe(true);
+});
+
 test("已删清单旧行无法编辑，原任务可从未归属清单明确打开", async ({ app }) => {
   const { page, call } = app;
   const list = await call("create_list", { name: "待删除" });
@@ -628,16 +659,30 @@ test("已删清单旧行无法编辑，原任务可从未归属清单明确打�
     task: { title: "原任务", list_id: list.id },
   });
   await page.reload();
+  const listRead = app.observeReply(
+    "search_tasks",
+    (q) => q.list_ids?.[0] === list.id,
+  );
   await jump(page, "list/" + list.id);
+  expect((await listRead).tasks.map((t) => t.id)).toEqual([task.id]);
   const row = page.locator(".task-content");
   await expect(row).toBeVisible();
   await call("delete_list", { id: list.id });
   await row.click();
   await expect(page.getByRole("alert")).toContainText("任务已移出当前范围");
+  expect(app.requests("get_task")).toMatchObject([
+    { id: task.id, expected_query: { list_ids: [list.id] } },
+  ]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await jump(page, "unassigned");
   await row.click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("任务标题")).toHaveValue(task.title);
+  expect(app.requests("get_task").at(-1)).toMatchObject({
+    id: task.id,
+    expected_query: { view: "unassigned" },
+  });
   await dialog.getByLabel("备注").fill("已核对归属");
   await button(dialog, "保存").click();
   await expect(dialog).toHaveCount(0);

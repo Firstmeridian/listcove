@@ -102,6 +102,9 @@ async function draftCategory(context, kind, name) {
 }
 async function jump(page, id) {
   await page.locator('[data-nav="' + id + '"]').click();
+  // During capture, the outgoing page can still show the same task as
+  // the destination. Wait for the route change, not for a particular read.
+  await page.locator("main:not([inert])").waitFor({ state: "attached" });
 }
 async function newTask(page, title) {
   await page.locator("#quick-title").fill(title);

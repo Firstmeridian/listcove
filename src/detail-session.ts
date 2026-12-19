@@ -8,18 +8,39 @@ import type {
 } from "./task-command";
 
 export type Commit = ExtensionReceipt | (SaveReceipt & { times: EditorTimes });
-export type Refresh = (commit?: Commit | "verify") => Detail | undefined;
+export type EditorSnapshot = WorkspaceMeta & {
+  catalog: ReturnType<typeof tagCatalog>;
+};
+export type Refresh = (
+  commit?: Commit | "verify",
+) => { task: Detail; deletedTags: ReadonlySet<string> } | undefined;
 
-// An extension may advance the task without changing the ordinary form.
-// Compare effective membership on both sides, even if the tag deletion was
-// just observed in metadata while a full detail read is still in flight.
-function sameTags(before: string[], now: string[], tags: StoredCategory[]) {
+// Index each directory snapshot once for selection, version checks and
+// submission. An unknown ID can be a local draft or a pending read.
+export function tagCatalog(tags: StoredCategory[]) {
+  const available: StoredCategory[] = [],
+    deleted = new Set<string>();
+  for (const tag of tags) {
+    if (tag.deleted) deleted.add(tag.id);
+    else available.push(tag);
+  }
+  return { available, deleted };
+}
+
+export function effectiveTags(ids: string[], deleted: ReadonlySet<string>) {
+  return deleted.size ? ids.filter((id) => !deleted.has(id)) : ids;
+}
+
+function sameTags(
+  before: string[],
+  now: string[],
+  deleted: ReadonlySet<string>,
+) {
   if (before.length === now.length && before.every((id, i) => id === now[i]))
     return true;
-  const gone = new Set(tags.filter((t) => t.deleted).map((t) => t.id));
-  const effective = (ids: string[]) => ids.filter((id) => !gone.has(id));
-  const a = effective(before),
-    b = effective(now);
+  if (!deleted.size) return false;
+  const a = effectiveTags(before, deleted),
+    b = effectiveTags(now, deleted);
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
@@ -53,7 +74,7 @@ export function retryOverlaps(
   keep: Set<keyof Intent>,
   saved: SaveReceipt["task"],
   current: Detail,
-  tags: StoredCategory[],
+  deletedTags: ReadonlySet<string>,
 ) {
   if (saved.version === current.version) return false;
   if (
@@ -67,7 +88,7 @@ export function retryOverlaps(
   for (const key of keep) {
     if (
       key === "tag_ids"
-        ? !sameTags(saved.tag_ids, current.tag_ids, tags)
+        ? !sameTags(saved.tag_ids, current.tag_ids, deletedTags)
         : JSON.stringify(saved[key]) !== JSON.stringify(current[key])
     )
       return true;
@@ -78,7 +99,7 @@ export function retryOverlaps(
 export function ordinaryVersion(
   original: Detail,
   current: Detail,
-  tags: StoredCategory[],
+  deletedTags: ReadonlySet<string>,
 ) {
   if (original.version === current.version) return original.version;
   const unchanged =
@@ -97,7 +118,7 @@ export function ordinaryVersion(
     JSON.stringify(original.reminder) === JSON.stringify(current.reminder) &&
     JSON.stringify(editorConflicts(original)) ===
       JSON.stringify(editorConflicts(current)) &&
-    sameTags(original.tag_ids, current.tag_ids, tags);
+    sameTags(original.tag_ids, current.tag_ids, deletedTags);
   return unchanged ? current.version : original.version;
 }
 
@@ -149,7 +170,7 @@ export function sameProjection(a: Detail, b: Detail) {
 export function applyCommit(
   current: Detail,
   commit: Commit,
-  meta: WorkspaceMeta,
+  meta: EditorSnapshot,
 ): Detail {
   const basis = commit.kind === "extension" ? commit.basis : commit.input;
   if (basis.id !== current.id || basis.expected_version !== current.version)
@@ -160,14 +181,13 @@ export function applyCommit(
     task.list_id === current.list_id
       ? current.active_list
       : listById(task.list_id, meta.lists);
-  const deleted = new Set(meta.tags.filter((t) => t.deleted).map((t) => t.id));
   return {
     ...task,
     kind: "detail",
     editor_times: times,
     active_list: active,
     unassigned: active === null || undefined,
-    tag_ids: task.tag_ids.filter((id) => !deleted.has(id)),
+    tag_ids: effectiveTags(task.tag_ids, meta.catalog.deleted),
   };
 }
 

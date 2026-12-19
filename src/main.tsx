@@ -59,7 +59,9 @@ import { getTask, type Detail } from "./task-command";
 import {
   applyCommit,
   sameProjection,
+  tagCatalog,
   withList,
+  type EditorSnapshot,
   type Refresh,
 } from "./detail-session";
 import { Filters, TaskList } from "./task-list";
@@ -144,7 +146,7 @@ function Workspace({
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width: 720px)").matches,
     );
-  const [data, setData] = useState<WorkspaceMeta | null>(null),
+  const [data, setData] = useState<EditorSnapshot | null>(null),
     [revision, setRevision] = useState(0),
     [loadError, setLoadError] = useState(""),
     [error, setError] = useState(""),
@@ -168,7 +170,7 @@ function Workspace({
   // Reads and receipts can arrive in the same React batch. Serialize them
   // against the last accepted snapshot, including before the next paint.
   const latestDetail = useRef<Draft | null>(null);
-  const latestMeta = useRef<WorkspaceMeta | null>(null);
+  const latestMeta = useRef<EditorSnapshot | null>(null);
   const setDetail = useCallback(
     (change: Draft | null | ((current: Draft | null) => Draft | null)) => {
       const next =
@@ -238,8 +240,9 @@ function Workspace({
       // A successful post-close read also settles an unchanged workspace.
       setCalendarRefresh((p) => (p && p.after <= n ? undefined : p));
       if (identity !== currentIdentity.current) {
+        const snapshot = { ...result, catalog: tagCatalog(result.tags) };
         currentIdentity.current = identity;
-        latestMeta.current = result;
+        latestMeta.current = snapshot;
         setDetail((d) => {
           // A newer detail may have arrived after this metadata was read.
           // The revision change will refresh it without a temporary rollback.
@@ -247,7 +250,7 @@ function Workspace({
           const task = withList(d.task, result.lists);
           return task === d.task ? d : { ...d, task };
         });
-        setData(result);
+        setData(snapshot);
         setRevision((x) => x + 1);
       }
     } catch (e) {
@@ -425,14 +428,18 @@ function Workspace({
       return;
     }
     refresh();
-    if (!commit) return;
+    const snapshot = latestMeta.current;
+    if (!commit || !snapshot) return;
     const next = setDetail((current) => {
-      if (!current?.task || current.session !== session || !latestMeta.current)
-        return current;
-      const task = applyCommit(current.task, commit, latestMeta.current);
+      if (!current?.task || current.session !== session) return current;
+      const task = applyCommit(current.task, commit, snapshot);
       return task === current.task ? current : { ...current, task };
     });
-    return next?.session === session ? next?.task : undefined;
+    // Compare a delayed receipt with the catalog used for this observation,
+    // even if both arrived before React rendered the new directory.
+    return next?.session === session && next?.task
+      ? { task: next.task, deletedTags: snapshot.catalog.deleted }
+      : undefined;
   };
   useEffect(() => {
     const id = detail?.id;

@@ -255,3 +255,55 @@ test("步骤草稿在普通保存失败或等待时保留，明确放弃才关�
     steps: [],
   });
 });
+
+for (const detail of [true, false]) {
+  test(`${detail ? "详情" : "快速新增"}不向任务添加编辑期间删除的标签，保留本地同名新标签`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    const old = await call("create_tag", { name: "同名" });
+    const live = await call("create_tag", { name: "可用" });
+    if (detail) await call("save_task", { task: { title: "编辑标签" } });
+    await page.reload();
+    if (detail) await page.locator(".task-content").click();
+    const root = detail ? page.getByRole("dialog") : quick(page);
+    if (!detail) await root.locator("#quick-title").fill("编辑标签");
+    const tag = button(root, "标签");
+    await tag.click();
+    for (const name of [old.name, live.name])
+      await root.getByRole("checkbox", { name, exact: true }).check();
+    await page.keyboard.press("Escape");
+    await draftCategory(root, "标签", old.name);
+    await root.getByLabel("备注").fill("保留输入");
+    const change = await call("delete_tag", { id: old.id });
+    const read = app.observeReply("workspace_meta");
+    await app.notify();
+    expect((await read).tags).toContainEqual(
+      expect.objectContaining({
+        id: old.id,
+        version: change.version,
+        deleted: true,
+      }),
+    );
+    await expect(tag).toHaveText("可用, 同名");
+    expect.soft(await root.innerText()).toContain("标签已删除");
+    const result = app.observeReply("save_task");
+    await button(root, "保存").click();
+    const saved = await result;
+    expect(app.requests("save_task")).toMatchObject([
+      {
+        task: { add_tags: [live.id], remove_tags: [] },
+        new_tags: [{ name: old.name }],
+      },
+    ]);
+    await app.restart();
+    const { tasks, tags } = await call("snapshot");
+    const fresh = tags.filter((t) => !t.deleted && t.name === old.name);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0].id).not.toBe(old.id);
+    expect(tasks).toMatchObject([
+      { id: saved.id, notes: "保留输入", title: "编辑标签" },
+    ]);
+    expect(tasks[0].tag_ids.sort()).toEqual([live.id, fresh[0].id].sort());
+  });
+}

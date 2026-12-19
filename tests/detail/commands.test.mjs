@@ -11,6 +11,8 @@ import {
 import {
   applyCommit,
   changedInputs,
+  effectiveTags,
+  tagCatalog,
   retryOverlaps,
   sameProjection,
   withList,
@@ -51,6 +53,7 @@ const row = { ...raw, active_list: list, editor_times: times };
 const detail = readResult(read, row);
 const meta = {
   lists: [list],
+  catalog: { deleted: new Set(["removed"]) },
   tags: [
     { id: "active", deleted: false },
     { id: "removed", deleted: true },
@@ -105,6 +108,45 @@ test("a raw or mismatched response cannot open the editor or advance its basis",
     assert.throws(() => readResult(read, invalid));
     assert.throws(() => saveResult(input, invalid));
     assert.throws(() => extensionResult(basis, invalid));
+  }
+});
+
+test("only confirmed deletions can remove a tag from either side of an edit", () => {
+  const initial = ["pending", "removed", "active"];
+  const selected = ["draft", "removed", "pending"];
+  const { available, deleted } = tagCatalog(meta.tags);
+  assert.deepEqual(
+    available.map((t) => t.id),
+    ["active"],
+  );
+  assert.deepEqual(effectiveTags(initial, deleted), ["pending", "active"]);
+  assert.deepEqual(effectiveTags(selected, deleted), ["draft", "pending"]);
+  assert.deepEqual(effectiveTags(initial, tagCatalog([]).deleted), [
+    "pending",
+    "removed",
+    "active",
+  ]);
+  assert.deepEqual(selected, ["draft", "removed", "pending"]);
+
+  // Projecting a series of selections from one catalog must not rescan
+  // all tag records once per selected ID or once per edit.
+  for (const size of [8, 128, 1024]) {
+    let reads = 0;
+    const rows = Array.from({ length: size }, (_, i) => ({
+      id: String(i),
+      get deleted() {
+        reads++;
+        return i % 2 === 0;
+      },
+    }));
+    const catalog = tagCatalog(rows);
+    const ids = rows.map((t) => t.id);
+    for (const n of [1, size / 2, size])
+      assert.deepEqual(
+        effectiveTags(ids.slice(0, n), catalog.deleted),
+        ids.slice(0, n).filter((_, i) => i % 2 !== 0),
+      );
+    assert.equal(reads, size);
   }
 });
 
@@ -175,9 +217,9 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
       version: "v3",
       steps: [{ id: "s", title: "S", completed: false }],
     };
-    assert.equal(retryOverlaps(keep, saved, next, []), false, key);
+    assert.equal(retryOverlaps(keep, saved, next, new Set()), false, key);
     assert.equal(
-      retryOverlaps(keep, saved, { ...next, [key]: remote }, []),
+      retryOverlaps(keep, saved, { ...next, [key]: remote }, new Set()),
       true,
       key,
     );
@@ -185,12 +227,12 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
     const other =
       key === "notes" ? { planned_date: "2026-12-20" } : { notes: "A" };
     assert.equal(
-      retryOverlaps(keep, saved, { ...next, ...other }, []),
+      retryOverlaps(keep, saved, { ...next, ...other }, new Set()),
       false,
       key,
     );
     assert.equal(
-      retryOverlaps(keep, saved, { ...next, list_id: "moved" }, []),
+      retryOverlaps(keep, saved, { ...next, list_id: "moved" }, new Set()),
       true,
       key,
     );

@@ -23,6 +23,7 @@ const task = {
   tag_ids: [],
 };
 const times = { timezone: "UTC" };
+const catalog = { deleted: new Set() };
 const category = (id) => ({ id, name: id, version: id + "1" });
 const detail = (row, list) => ({
   ...row,
@@ -93,7 +94,7 @@ function play(start, ...actions) {
       // write cannot also authorize overwriting another editor's move.
       const valid = row.list_id === form.list_id;
       assert.equal(
-        ordinaryVersion(form, current, []),
+        ordinaryVersion(form, current, catalog.deleted),
         valid ? row.version : form.version,
         path,
       );
@@ -101,7 +102,7 @@ function play(start, ...actions) {
         const receipt = saved(row, { notes: "draft-" + version }, version);
         row = { ...row, notes: "draft-" + version, version };
         review = propose(review, current, receipt.input, []);
-        current = applyCommit(current, receipt, { lists: [], tags: [] });
+        current = applyCommit(current, receipt, { lists: [], catalog });
         review = finishSave(review, receipt, current);
         form = detail(row, active());
       }
@@ -222,7 +223,7 @@ test("a requested move needs a matching commit and a current destination", () =>
       assert.equal(writeBasis(review, current), undefined, order);
     }
     if (order !== "rejected") {
-      current = applyCommit(current, move, { lists: [a, b, c], tags: [] });
+      current = applyCommit(current, move, { lists: [a, b, c], catalog });
       review = observe(finishSave(review, move, current), current, true);
     }
     const latest = observations.at(-1) ?? b2;
@@ -255,7 +256,7 @@ test("a follow-up note save cannot lose the chosen list while metadata is in fli
     let review = observe(initialReview, current, true);
     for (const receipt of order === "immediate" ? [create] : [create, note]) {
       review = propose(review, current, receipt.input, [a]);
-      current = applyCommit(current, receipt, { lists: [a], tags: [] });
+      current = applyCommit(current, receipt, { lists: [a], catalog });
       review = observe(finishSave(review, receipt, current), current, true);
       assert.equal(current.active_list, undefined, order);
       assert.equal(writeBasis(review, current), undefined, order);

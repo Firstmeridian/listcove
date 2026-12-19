@@ -639,3 +639,134 @@ test.describe("重试时的录入时区", () => {
     });
   }
 });
+
+for (const later of [false, true]) {
+  test(`原标签被删除，原样重试${later ? "后仅添加新选中的标签" : "不因目录刷新而更换请求"}`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    const added = await call("create_tag", { name: "仍可选" });
+    const old = await call("create_tag", { name: "原标签" });
+    const task = await call("save_task", {
+      task: { title: "标签回放", notes: "A", tag_ids: later ? [old.id] : [] },
+    });
+    await page.reload();
+    const view = await edit(app, page, task);
+    const { notes, save, dialog, same } = view;
+    await notes.fill("B");
+    const tags = button(dialog, "标签");
+    if (!later) {
+      await tags.click();
+      await dialog.getByRole("checkbox", { name: old.name }).check();
+      await page.keyboard.press("Escape");
+    }
+    const submitted = await loseReply(app, { ...view, task });
+    if (later) {
+      await tags.click();
+      await dialog.getByRole("checkbox", { name: added.name }).check();
+      await page.keyboard.press("Escape");
+      await notes.fill("C");
+    }
+    const original = originalRequest(app, task);
+    expect(original.task.add_tags).toEqual(later ? [] : [old.id]);
+    await call("delete_tag", { id: old.id });
+    const read = app.observeReply("get_task", same);
+    await app.notify();
+    expect(await read).toMatchObject({
+      tag_ids: [],
+      version: submitted.version,
+    });
+    await expect(tags).toHaveText(later ? added.name : "选择标签");
+    const replay = app.observeReply("save_task", same);
+    await (later ? button(dialog, "重试上次保存") : save).click();
+    expect(await replay).toEqual(submitted);
+    expect(app.requests("save_task")).toEqual([original, original]);
+    if (later) {
+      await expect(notes).toHaveValue("C");
+      const changed = app.observeReply("save_task", same);
+      await save.click();
+      await changed;
+      expect(app.requests("save_task")[2].task).toMatchObject({
+        notes: "C",
+        add_tags: [added.id],
+        remove_tags: [],
+      });
+    }
+    await expect(dialog).toHaveCount(0);
+    await app.restart();
+    expect(await call("get_task", { id: task.id })).toMatchObject({
+      notes: later ? "C" : "B",
+      tag_ids: later ? [added.id] : [],
+    });
+    expect((await call("history", { id: task.id })).events).toHaveLength(
+      later ? 3 : 2,
+    );
+  });
+}
+
+for (const deleted of [false, true]) {
+  test(`重放等待中${deleted ? "删除标签本身允许保存其余选择" : "从任务解绑标签阻止旧选择覆盖"}`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    const added = await call("create_tag", { name: "保留选择" });
+    const task = await call("save_task", {
+      task: { title: "晚到的目录", notes: "A" },
+      new_tags: [{ name: "原有标签" }],
+    });
+    await page.reload();
+    const view = await edit(app, page, task);
+    const { dialog, save, notes, same } = view;
+    await notes.fill("B");
+    const submitted = await loseReply(app, { ...view, task });
+    const tags = button(dialog, "标签");
+    await tags.click();
+    await dialog.getByRole("checkbox", { name: added.name }).check();
+    await page.keyboard.press("Escape");
+    const replay = app.holdNextReply("save_task", same);
+    let latest;
+    try {
+      await button(dialog, "重试上次保存").click();
+      expect(await replay.received).toEqual(submitted);
+      if (deleted) await call("delete_tag", { id: task.tag_ids[0] });
+      latest = await call("update_task", {
+        id: task.id,
+        priority: "important",
+        ...(deleted ? {} : { remove_tags: task.tag_ids }),
+      });
+      const read = app.observeReply("get_task", same);
+      await app.notify();
+      expect(await read).toMatchObject({
+        tag_ids: [],
+        version: latest.version,
+      });
+      if (deleted) await expect(tags).toHaveText(added.name);
+    } finally {
+      replay.release();
+    }
+    await replay.delivered;
+    await expect(dialog.getByLabel("标记重要")).toBeChecked();
+    const [first, again] = app.requests("save_task");
+    expect(first).toEqual(again);
+    if (deleted) {
+      expect(await save.isEnabled()).toBe(true);
+      const result = app.observeReply("save_task", same);
+      await save.click();
+      await result;
+      expect(app.requests("save_task")[2]).toMatchObject({
+        expected_version: latest.version,
+        task: { add_tags: [added.id], remove_tags: [] },
+      });
+    } else {
+      await expect(save).toBeDisabled();
+      await expect(dialog.getByRole("alert")).toContainText("重新打开");
+      expect(app.requests("save_task")).toHaveLength(2);
+    }
+    await app.restart();
+    expect(await call("get_task", { id: task.id })).toMatchObject({
+      priority: "important",
+      notes: "B",
+      tag_ids: deleted ? [added.id] : [],
+    });
+  });
+}

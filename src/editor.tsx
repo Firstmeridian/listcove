@@ -13,7 +13,6 @@ import {
   type Category,
   type Due,
   type EditorTimes,
-  type WorkspaceMeta,
   type Task,
 } from "./model";
 import { enterTime, timeField, useEditorTime } from "./editor-clock";
@@ -28,12 +27,14 @@ import {
 import {
   changedInputs,
   confirm,
+  effectiveTags,
   finishSave,
   initialReview,
   observe,
   ordinaryVersion,
   propose,
   retryOverlaps,
+  type EditorSnapshot,
   type Intent,
   type Refresh,
 } from "./detail-session";
@@ -41,7 +42,7 @@ import {
 type Attempt = { input: SaveInput; times: EditorTimes; intent: Intent };
 
 type Props = {
-  snapshot: WorkspaceMeta;
+  snapshot: EditorSnapshot;
   task?: Detail;
   readFailed?: boolean;
   quick?: boolean;
@@ -83,7 +84,7 @@ export function Editor({
   const pageList = defaultList ?? "inbox";
   const [chosenList, setChosenList] = useState(original?.list_id),
     [draftOrigin, setDraftOrigin] = useState(pageList),
-    [tags, setTags] = useState(original?.tag_ids ?? []);
+    [chosenTags, setTags] = useState(original?.tag_ids ?? []);
   const [newLists, setNewLists] = useState<Category[]>([]),
     [newTags, setNewTags] = useState<Category[]>([]);
   // A task opened from an old row can already know about a rename or
@@ -100,6 +101,20 @@ export function Editor({
     return options;
   }, [snapshot.lists, task?.list_id, task?.active_list]);
   const listChoices = useMemo(() => [...lists, ...newLists], [lists, newLists]);
+  const { catalog } = snapshot;
+  const tagChoices = useMemo(
+    () => [...catalog.available, ...newTags],
+    [catalog, newTags],
+  );
+  const savedTags = useMemo(
+    () => effectiveTags(original?.tag_ids ?? [], catalog.deleted),
+    [original?.tag_ids, catalog],
+  );
+  const tags = useMemo(
+    () => effectiveTags(chosenTags, catalog.deleted),
+    [chosenTags, catalog],
+  );
+  const deletedCount = chosenTags.length - tags.length;
   const [important, setImportant] = useState(
     original?.priority === "important",
   );
@@ -162,9 +177,9 @@ export function Editor({
   const expectedVersion = useMemo(
     () =>
       original && task
-        ? ordinaryVersion(original, task, snapshot.tags)
+        ? ordinaryVersion(original, task, catalog.deleted)
         : original?.version,
-    [original, task, snapshot.tags],
+    [original, task, catalog],
   );
   useEffect(() => {
     if (!quick) return;
@@ -209,8 +224,8 @@ export function Editor({
           (originalDue && "date" in originalDue ? originalDue.date : "")) ||
       reminder !== (initialTimes?.reminder?.local ?? "") ||
       (!!reminder && alarmZone !== initialTimes?.reminder?.zone) ||
-      tags.length !== original.tag_ids.length ||
-      tags.some((id, i) => id !== original.tag_ids[i]));
+      tags.length !== savedTags.length ||
+      tags.some((id, i) => id !== savedTags[i]));
   function editField<T>(setValue: (value: T) => void, value: T) {
     if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
     setValue(value);
@@ -222,7 +237,8 @@ export function Editor({
     notes,
     priority: important,
     list_id: effectiveList,
-    tag_ids: tags,
+    // An external deletion is not a user edit to the original request.
+    tag_ids: chosenTags,
     planned_date: plan,
     due: [dueMode, dueDate, dueTime, dueTime && dueZone],
     reminder: [reminder, reminder && alarmZone],
@@ -272,7 +288,7 @@ export function Editor({
     }
     const newList = newLists.find((x) => x.id === effectiveList);
     const selected = new Set(tags);
-    const existing = new Set(original?.tag_ids);
+    const existing = new Set(savedTags);
     const freshTags = newTags.filter((x) => selected.has(x.id));
     const fresh = new Set(freshTags.map((x) => x.id));
     const nextDue: Due | null =
@@ -300,9 +316,7 @@ export function Editor({
       ),
     );
     fields.add_tags = tags.filter((id) => !fresh.has(id) && !existing.has(id));
-    fields.remove_tags = (original?.tag_ids ?? []).filter(
-      (id) => !selected.has(id),
-    );
+    fields.remove_tags = savedTags.filter((id) => !selected.has(id));
     const body: SaveBody = {
       ...(original
         ? {
@@ -340,8 +354,9 @@ export function Editor({
         saved(receipt.task.version);
         return;
       }
-      const next = refresh({ ...receipt, times: attempt.times });
-      if (!next) return; // This editor was replaced or closed.
+      const observation = refresh({ ...receipt, times: attempt.times });
+      if (!observation) return; // This editor was replaced or closed.
+      const { task: next, deletedTags } = observation;
       setReview((previous) => finishSave(previous, receipt, next));
       const newer = next.version !== receipt.task.version;
       // The post-retry form starts with the latest observation. Only carry
@@ -367,7 +382,7 @@ export function Editor({
       }
       if (!keep.has("reminder")) setAlarmField(timeField(next, "reminder"));
       if (keep.size) {
-        if (retryOverlaps(keep, receipt.task, next, snapshot.tags)) {
+        if (retryOverlaps(keep, receipt.task, next, deletedTags)) {
           setRetryConflict(true);
           setError(
             t(
@@ -571,13 +586,23 @@ export function Editor({
               <Picker
                 label={t("标签", "Tags")}
                 empty={t("选择标签", "Select tags")}
-                items={[...available(snapshot.tags), ...newTags]}
+                items={tagChoices}
                 selected={tags}
                 change={(ids) => editField(setTags, ids)}
                 multiple
                 createLabel={t("新增标签", "New tag")}
                 create={(v) => addCategory("tag", v)}
               />
+              {deletedCount > 0 && (
+                <span className="meta" role="status">
+                  {t(
+                    `${deletedCount} 个所选标签已删除，保存时会跳过。`,
+                    deletedCount === 1
+                      ? "One selected tag was deleted and will be skipped."
+                      : `${deletedCount} selected tags were deleted and will be skipped.`,
+                  )}
+                </span>
+              )}
             </div>
           </fieldset>
           {dueZone !== alarmZone ? (

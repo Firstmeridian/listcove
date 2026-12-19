@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Link2, Monitor } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { call, errorMessage, useText, useClock, useLanguage } from "./model";
+import { ActionCheckbox, useDraftInput } from "./controls";
 import { useActivation } from "./activation";
 
 type Device = {
@@ -77,6 +78,8 @@ function WorkspaceDevices({
       revision: number;
     } | null>(null),
     [pendingSince, setPendingSince] = useState<number | null>(null);
+  const joinInput = useDraftInput<HTMLTextAreaElement>(join);
+  const endpointInput = useDraftInput(endpoint);
   const busy = operation !== null;
   const generation = useRef(0);
   const writing = useRef(false);
@@ -197,8 +200,7 @@ function WorkspaceDevices({
               {t("本机端点", "Local endpoint")} · {status.endpoint}
             </p>
             <label className="check" {...press}>
-              <input
-                type="checkbox"
+              <ActionCheckbox
                 checked={status.auto_sync}
                 aria-disabled={busy}
                 onChange={onChange}
@@ -290,7 +292,7 @@ function WorkspaceDevices({
           {t("在新设备粘贴邀请", "Paste invitation on the new device")}
           <textarea
             disabled={busy}
-            value={join}
+            {...joinInput}
             onChange={(e) => {
               setJoin(e.target.value);
               if (pendingSince !== null) setMessage("");
@@ -303,7 +305,7 @@ function WorkspaceDevices({
           <input
             list="discovered"
             disabled={busy}
-            value={endpoint}
+            {...endpointInput}
             placeholder="192.168.1.10:4567"
             onChange={(e) => setEndpoint(e.target.value)}
           />

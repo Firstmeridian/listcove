@@ -1,3 +1,4 @@
+import { DraftChoice, useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
 import { useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -78,12 +79,17 @@ export function DataSettings({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
-  // Never let a native select show a fallback while the request keeps a
-  // removed category ID. Both the control and its request use the live ID.
+  // The browser falls back to the first option if the highlighted category
+  // disappears before change. Always keep that option empty. Reconcile only
+  // a changed choice: deleting the old ID must not erase a new native selection.
+  // Build the preview and request exclusively from live IDs.
   const lists = scope === "list" ? available(data.lists) : [],
     groups = scope === "group" ? available(data.groups) : [],
     list = lists.some((l) => l.id === chosenList) ? chosenList : "",
     group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
+  const scopeInput = useDraftSelect(scope);
+  const groupInput = useDraftSelect(chosenGroup);
+  const listInput = useDraftSelect(chosenList);
   const { switching } = useClock();
   const emptyFilter = scope === "filter" && query === null;
   const filter = scope === "filter" ? query : null;
@@ -200,7 +206,7 @@ export function DataSettings({
         </h2>
         <label>
           {t("范围", "Scope")}
-          <select value={scope} onChange={(e) => setScope(e.target.value)}>
+          <select {...scopeInput} onChange={(e) => setScope(e.target.value)}>
             {[
               ["all", "全部", "Everything"],
               ["group", "分组", "Group"],
@@ -217,7 +223,7 @@ export function DataSettings({
         {scope === "group" && (
           <select
             aria-label={t("选择分组", "Choose group")}
-            value={group}
+            {...groupInput}
             onChange={(e) => setGroup(e.target.value)}
           >
             <option value="">{t("选择分组", "Choose group")}</option>
@@ -231,10 +237,12 @@ export function DataSettings({
         {scope === "list" && (
           <select
             aria-label={t("选择清单", "Choose list")}
-            value={list}
+            {...listInput}
             onChange={(e) => setList(e.target.value)}
           >
-            {!list && <option value="">{t("选择清单", "Choose list")}</option>}
+            <option hidden={!!list} value="">
+              {t("选择清单", "Choose list")}
+            </option>
             {lists.map((g) => (
               <option key={g.id} value={g.id}>
                 {labels.lists.get(g.id)}
@@ -281,7 +289,7 @@ export function DataSettings({
         )}
         <div className="inline wrap">
           <label className="check">
-            <input
+            <DraftChoice
               type="checkbox"
               checked={completed}
               onChange={(e) => setCompleted(e.target.checked)}
@@ -289,7 +297,7 @@ export function DataSettings({
             {t("包含已完成任务", "Include completed tasks")}
           </label>
           <label className="check">
-            <input
+            <DraftChoice
               type="checkbox"
               checked={deleted}
               onChange={(e) => setDeleted(e.target.checked)}
@@ -297,7 +305,7 @@ export function DataSettings({
             {t("包含回收站中的任务", "Include tasks in Trash")}
           </label>
           <label className="check">
-            <input
+            <DraftChoice
               type="checkbox"
               checked={files}
               onChange={(e) => setFiles(e.target.checked)}
@@ -305,7 +313,7 @@ export function DataSettings({
             {t("包含附件", "Include attachments")}
           </label>
           <label className="check">
-            <input
+            <DraftChoice
               type="checkbox"
               checked={series}
               onChange={(e) => setSeries(e.target.checked)}

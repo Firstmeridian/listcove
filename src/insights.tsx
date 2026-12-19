@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { zoneLabel } from "./zone-picker";
 import { PageHelp } from "./page-help";
-import { Picker } from "./controls";
+import { DraftChoice, Picker, useDraftInput, useDraftSelect } from "./controls";
 import {
   available,
   call,
@@ -208,7 +208,7 @@ function Grant({
               .filter((id) => !readTools.includes(id))
               .map((id) => (
                 <label key={id} className="check">
-                  <input
+                  <DraftChoice
                     type="checkbox"
                     checked={grantedTools.includes(id)}
                     disabled={!all && workspaceTools.includes(id)}
@@ -225,7 +225,7 @@ function Grant({
               ))}
           </div>
           <label className="check">
-            <input
+            <DraftChoice
               type="checkbox"
               checked={all}
               onChange={(e) => setAll(e.target.checked)}
@@ -353,6 +353,7 @@ export function AiAccess({
     !verifying && !unverified && issue?.kind === "review" ? issue : undefined;
   const target = review && state?.clients.find((c) => c.id === review.id);
   const pending = issue?.kind === "pending" ? issue.input : undefined;
+  const nameInput = useDraftInput(pending?.name ?? name);
   useEffect(() => {
     if (!issue || issue.kind === "config" || issue.kind === "revoked")
       remember(key);
@@ -555,7 +556,7 @@ export function AiAccess({
             required
             aria-label={t("客户端名称", "Client name")}
             placeholder={t("客户端名称", "Client name")}
-            value={pending?.name ?? name}
+            {...nameInput}
             readOnly={!!issue && !config}
             onChange={(e) => setName(e.target.value)}
           />
@@ -838,6 +839,7 @@ export function Statistics({
 }) {
   const t = useText(),
     [filtered, setFiltered] = useState(false);
+  const scopeInput = useDraftSelect(String(filtered));
   const tagNames = useCategoryLabels().tags;
   const { zone, switching } = useClock();
   const lang = useLanguage();
@@ -849,7 +851,7 @@ export function Statistics({
       <div className="inline help-anchor stats-scope">
         <select
           aria-label={t("统计范围", "Statistics scope")}
-          value={String(filtered)}
+          {...scopeInput}
           onChange={(e) => setFiltered(e.target.value === "true")}
         >
           <option value="false">

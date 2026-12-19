@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Bell, RefreshCw, Settings2 } from "lucide-react";
 import { call, errorMessage, useText, type Prefs } from "./model";
 import { AboutLink } from "./about";
+import { ActionCheckbox, useDraftSelect } from "./controls";
 import { useActivation } from "./activation";
 import { ZonePicker } from "./zone-picker";
 
@@ -198,8 +199,7 @@ function ReminderSettings({
               </p>
             )}
             <label className="check" {...press}>
-              <input
-                type="checkbox"
+              <ActionCheckbox
                 checked={reminder.enabled}
                 aria-disabled={waiting}
                 onChange={onChange}
@@ -262,6 +262,10 @@ export function Settings({
   showAbout: () => void;
 }) {
   const t = useText();
+  const languageInput = useDraftSelect(prefs.lang);
+  const appearanceInput = useDraftSelect(prefs.appearance);
+  const datesInput = useDraftSelect(prefs.dates);
+  const weekInput = useDraftSelect(String(prefs.week));
   return (
     <div className="page-stack settings">
       <section className="panel section-body">
@@ -273,7 +277,7 @@ export function Settings({
           <label>
             {t("界面语言", "Language")}
             <select
-              value={prefs.lang}
+              {...languageInput}
               onChange={(e) =>
                 change({ ...prefs, lang: e.target.value as Prefs["lang"] })
               }
@@ -285,7 +289,7 @@ export function Settings({
           <label>
             {t("外观", "Appearance")}
             <select
-              value={prefs.appearance}
+              {...appearanceInput}
               onChange={(e) => change({ ...prefs, appearance: e.target.value })}
             >
               <option value="system">{t("跟随系统", "System")}</option>
@@ -296,7 +300,7 @@ export function Settings({
           <label>
             {t("日期显示", "Date format")}
             <select
-              value={prefs.dates}
+              {...datesInput}
               onChange={(e) => change({ ...prefs, dates: e.target.value })}
             >
               <option value="localized">{t("本地化", "Localized")}</option>
@@ -306,7 +310,7 @@ export function Settings({
           <label>
             {t("每周第一天", "Week starts on")}
             <select
-              value={prefs.week}
+              {...weekInput}
               onChange={(e) =>
                 change({ ...prefs, week: Number(e.target.value) })
               }

@@ -15,6 +15,7 @@
     "build": "npm run check && vite build",
     "test:ui": "playwright test",
     "test:detail": "node --test tests/detail/*.test.mjs",
+    "test:mutations": "node tests/detail/mutations.mjs",
     "tauri": "tauri",
     "format:check": "prettier --check src tests/ui tests/detail playwright.config.ts vite.config.ts tsconfig.json package.json index.html"
   },

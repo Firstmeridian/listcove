@@ -71,3 +71,66 @@ LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- calendar-focus forms time-zones re
 - 首个修补在原来的 28 项通过后，新增的两种 Esc 顺序均复现等待中和最终焦点为 `BODY`。一是提交后暂扣回执，二是请求送达前关闭、核实旧修订并回到原行，再放行保存。现在前者等待工作区事实，后者在下一次刷新时只接续仍有焦点的行。
 - 本机生产 JS SHA-256 `8e2c44aea16a39a4348d1f91b3358ac5fbff3839c2e849d97b6f8d9bcbc118d6`，驱动同阶段 2。上述命令 31/31，34.690 秒，无重试或跳过。C1、C2 都在所选的 11 月 30 日按 ID 回到原任务，新备注与重启读回相同。另验同名、无日期、取消、改期到下月、任务移回、旧查询后到、两种读取失败和主动移焦。通知先行且月查询已结束或仍在途，重复相同修订通知都只查一次月数据。五个审查原例独立复跑 5/5，4.5 秒。
 - 17 个日历场景和 8 个详情场景以同一份生产资源各连续两轮，50/50，39.2 秒，无重试。复跑可在首节选择器前增加 `calendar-focus|`，把 `calendar-focus` 加入文件列表并追加 `--repeat-each=2`。
+
+<a name="sequences"></a>
+
+## 4　回执时序、操作序列和辨别力
+
+候选产品 `e8b73e1`，生产 JS SHA-256 `c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0`，CSS 与锁文件同基线，驱动同阶段 2。复用首节环境。下列专项命令用于定位单项，全量检查无需再重复运行浏览器子集。
+
+```sh
+cargo build --locked -p listcove-host --example form_driver
+cargo test --locked -p listcove-host --test contract desktop_and_direct_replays_keep_their_own_receipts_and_later_edits
+npm run test:detail
+npm run test:mutations
+LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- detail steps editor-drafts revisions task-history
+```
+
+### 实际顺序与业务效果
+
+[测试通道](../../tests/ui/transport.mjs)按页面、操作和输入匹配。执行前暂扣请求、提交后暂扣或丢弃回复、观察交付各有独立信号。测试在 finally 释放等待，关闭和重启注销控制。超时、匹配失败和宿主拒绝都有[独立检查](../../tests/detail/transport.test.mjs)。直接调用宿主不消耗页面控制。
+
+| 入口与顺序 | 实测与对照 |
+| --- | --- |
+| [通知与原写入](../../tests/ui/detail-order.spec.mjs) | 保存新归属 → 12 次通知 → 详情刷新 → 回执，共 2 次元数据、1 次详情。回执先到，暂停自动刷新定时器并实测零读取，再通知和恢复计时，共 1 次元数据、1 次详情。两者均保留步骤并按新清单和任务版本提交。6 条在首次候选连续三轮 18/18，18.896 秒。 |
+| 同上，执行前移动或改名，V2 旧读取迟到 | 已发出的两项前提不变。宿主拒绝旧请求，修订、任务和历史不动。核对后操作成功并重启。旧读在新读之后或关闭重开后送达，新版本和输入不倒退。 |
+| [两窗口重试](../../tests/ui/detail-retry.spec.mjs)，LC-07、BUG-0070、0071 | `a42c59a` 实测 A→B→A 后再次保存，界面发新键和 V3，重启为 B，历史 3→4→4。新版原键、原文和 V1 完全相同，退回的仅是 V2 回执，当前和重启仍为 V3 的 A，历史 3→3→3。后台刷新无新增写入。另测已有更新后才送达 V2，旧版显示 B，新版显示新备注，继续改标题和加步骤成功。 |
+| 同上，BUG-0072、0073、0074 | `2a3f0be` 的新清单在途和回执前另改备注两例均误拦，改名及观察到往返两例正确阻止。独立复审在中间 JS `e4146537` 发现确认旧保存后再改标题会夹带旧备注，3/3 重启仍为 B。最终请求只写后改字段。相同输入被双方改动时保留草稿并停止普通保存。再验同名本地草稿、U+0085 输入和只改备注保留 U+FEFF。 |
+| [Rust 客户端与重启](../../crates/host/tests/contract.rs) | 同一工作区的 `ui`、`ui/save` 分别复用相同键，检查 `command_receipt` 中的客户端、操作、键和结果。各自异文拒绝，同文回放，重启前后原生文档头不变，每个任务只有创建、改 B、改回 A 三条事件。 |
+
+要复现两条旧版错误，在有分支历史的候选检出根目录运行以下命令（macOS 的 zsh 或 Bash）。将测试复制到临时解包的旧仓库，同时构建旧界面和旧驱动。预期两例失败，首例会继续到重启后比对。可在核实输出路径后回收临时目录。另在候选根目录直接运行最后一行检查修复。
+
+```sh
+(
+  set -eo pipefail
+  old="$(mktemp -d)"
+  echo "$old"
+  git archive a42c59a | tar -x -C "$old"
+  cp tests/ui/{fixture,transport,detail-retry.spec}.mjs "$old/tests/ui/"
+  cd "$old"
+  unset LISTCOVE_FORM_DRIVER CARGO_TARGET_DIR
+  npm ci
+  cargo build --locked -p listcove-host --example form_driver
+  LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- detail-retry -g '另一窗口把|迟到的保存回执'
+)
+```
+
+本机已按上段重建旧界面和旧驱动，使用相同锁文件和已缓存的 npm 包（`npm ci --offline`），JS 与首节一致，另一路径下的调试驱动 SHA-256 为 `4acdf10522aa2e95f494741b603b16b205fad1b8360ebd28ac5d93f0e761296b`。两例均在预期业务断言失败，首例明确记录版本、键改变和重启后 4 条事件。
+
+### 序列和变异
+
+[序列试点](../../tests/detail/sequences.test.mjs)从有效、已知未归属和资料待定三种状态出发，以业务事实生成可行意图。按长度递增枚举最多三步，逐前缀尝试独立写入和检查双前提。七类操作共 49 种相邻两步，删除后不能再删除或改名，确认或重开后不能立即确认，实际覆盖其余 45 对。另有指定的长序列、未观察的中间变化、改分组、保存成功、拒绝、丢回复与重放。确定性生成，无随机种子。638 个前缀本机用时 5.520 毫秒。Node 24.23.0 合计 14/14，78.530 毫秒，含类型边界的运行时反例、八类输入与夹具测试。静态反例由构建中的 TypeScript 检查。
+
+[局部变异脚本](../../tests/detail/mutations.mjs)在临时目录复制实际模块与同一组测试，每次只引入一个错误。要求指定断言在指定最短路径失败、另一条保持通过、恢复后两条通过。缺失测试、脚本异常和无法加载模块不能算检出。下表耗时包括子进程启动。
+
+| 修改 | 实际执行及首次偏离 | 结果 |
+| --- | --- | --- |
+| 回到最初清单就解除核对 | `active → move → move`，已见 B 又见 A，未确认却获得可写版本 | `return-to-origin` 检出，94.3 毫秒 |
+| 一收到刷新就阻止 | `active → notes`，只改备注应给新版本却无可写前提 | `unrelated-refresh` 检出，91.7 毫秒 |
+| 还原 | 相同两个测试、相同顺序 | 2/2，87.4 毫秒 |
+
+### 桌面与完整检查
+
+- [macOS 原生回执](receipts/reliability-macos.json)包含生产资源、驱动与原生二进制摘要、WindowServer PID、真实 WKWebView、两项任务 ID 和重启读回。按[原生窗口命令](native.md#复验)复跑。窗口创建 → MCP 读到该 ID → MCP 创建另一任务 → 窗口无需手动刷新即可打开 → 只改备注 → 关闭后用驱动重开，两条记录一致，闰秒截止与提醒原值保留。另执行 `python3 tests/native/macos/enter.py`，WebKit 21622.2.11.11.9，5/5，只有标题框触发一次保存。
+- 前一版 54 个专项场景各两轮，108/108，106.746 秒。独立复审随后发现 BUG-0073、0074 和未保存草稿同名的遗漏，补测再修复。最终 `LISTCOVE_TEST_PRODUCTION=1 npm run test:ui` 实收 185/185，206.276 秒，零失败、跳过及重试。Rust 格式、全工作区 Clippy、前端格式和类型通过。阶段 2 的输入偶发失败见 [BUG-0068](../bugs.md#bug-0068)。以上运行的场景有重叠，不累计为覆盖数。
+- 浏览器能控制两页共享宿主的时序，无法替代双机、系统文件选择或平台安装。原生验收独立检验实际通知路径。以上结果不外推为全部设备或长期质量趋势。

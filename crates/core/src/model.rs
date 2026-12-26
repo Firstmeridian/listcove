@@ -103,6 +103,27 @@ pub(crate) fn field(d: &mut AutoCommit, kind: &str, id: &str, k: &str, v: &Value
     put(d, &format!("{}{k}", object_keys(kind, id)), v)
 }
 
+/// An explicit choice must be concurrent with a peer's independent choice.
+/// Automerge 0.12 reduces a put of the visible winner to deleting the losers.
+/// The old winner can then be overwritten by the peer's decision. Retire the
+/// observed register and put a fresh value in the *same* change instead.
+/// Reuse the projection already checked by the command. Ordinary writes and
+/// unrelated fields keep their existing semantics and cost.
+pub(crate) fn choose_field(
+    d: &mut AutoCommit,
+    kind: &str,
+    id: &str,
+    observed: &Value,
+    k: &str,
+    v: &Value,
+) -> Result<()> {
+    let key = format!("{}{k}", object_keys(kind, id));
+    if observed["conflicts"].get(k).is_some() {
+        d.delete(ROOT, key.as_str())?;
+    }
+    put(d, &key, v)
+}
+
 pub(crate) fn project(d: &AutoCommit, kind: &str, id: &str) -> Result<Value> {
     let p = object_keys(kind, id);
     let mut row = read(d, &format!("{p}base"))?.context("not_found")?;

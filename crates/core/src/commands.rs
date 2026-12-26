@@ -11,7 +11,7 @@ const CONTENT: &[&str] = &[
     "due",
     "reminder",
 ];
-fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<Value> {
+fn assign(e: &mut Edit, task: &str, current: &Value, k: &str, v: &Value) -> Result<Value> {
     let normalized = match k {
         "list_id" => {
             e.reference("list", v.as_str().context("list_id")?)?;
@@ -35,7 +35,7 @@ fn assign(e: &mut Edit, task: &str, k: &str, v: &Value) -> Result<Value> {
         }
         _ => bail!("unknown_field: {k}"),
     };
-    field(e.doc, "task", task, k, &normalized)?;
+    choose_field(e.doc, "task", task, current, k, &normalized)?;
     Ok(normalized)
 }
 fn tags(e: &mut Edit, task: &str, v: &Value, add: bool) -> Result<()> {
@@ -186,7 +186,7 @@ fn resolve_category(e: &mut Edit, v: &Value) -> Result<Value> {
         e.reference("group", id(v, "candidate")?)?;
     }
     // Reaffirming the displayed candidate also resolves a conflict.
-    field(e.doc, kind, obj, key, candidate)?;
+    choose_field(e.doc, kind, obj, &current, key, candidate)?;
     e.touch(kind, obj);
     e.result(kind, obj)
 }
@@ -217,7 +217,7 @@ pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<Value> {
     field(e.doc, "task", id, "base", &record)?;
     for k in CONTENT {
         if let Some(val) = v.get(k) {
-            record[k] = assign(e, id, k, val)?;
+            record[k] = assign(e, id, &record, k, val)?;
         }
     }
     if let Some(t) = v.get("tag_ids") {
@@ -226,7 +226,7 @@ pub(crate) fn create_at(e: &mut Edit, v: &Value, id: &str) -> Result<Value> {
     }
     Ok(record)
 }
-fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
+fn update(e: &mut Edit, task: &str, current: &Value, v: &Value) -> Result<Value> {
     let mut changes = json!({});
     let mut changed_tags = false;
     if let (Some(add), Some(remove)) = (v.get("add_tags"), v.get("remove_tags")) {
@@ -244,7 +244,7 @@ fn update(e: &mut Edit, task: &str, v: &Value) -> Result<Value> {
             }
             "id" | "expected_version" => {}
             _ => {
-                changes[k] = assign(e, task, k, val)?;
+                changes[k] = assign(e, task, current, k, val)?;
             }
         }
     }
@@ -293,8 +293,9 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             raw["add_tags"] = json!(additions);
             if !v["id"].is_null() {
                 let tid = id(v, "id")?;
-                check_version(v, &e.require("task", tid)?)?;
-                return update(e, tid, &raw);
+                let current = e.require("task", tid)?;
+                check_version(v, &current)?;
+                return update(e, tid, &current, &raw);
             }
             raw.as_object_mut().unwrap().remove("remove_tags");
             let added = raw.as_object_mut().unwrap().remove("add_tags").unwrap();
@@ -335,10 +336,10 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             // Explicit null means the editor observed no shared view. Check
             // that observation before creating anything in this edit. Omission
             // preserves the unconditional command used by internal callers.
-            let manual = if read(e.doc, &format!("o|view|{list}|base"))?.is_some() {
+            let current = if read(e.doc, &format!("o|view|{list}|base"))?.is_some() {
                 let current = project(e.doc, "view", list)?;
                 check_version(v, &current)?;
-                current["sort"] == "manual"
+                current
             } else {
                 ensure!(v["expected_version"].is_null(), "stale_version");
                 field(
@@ -348,32 +349,34 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                     "base",
                     &json!({"list_id":list,"sort":"manual"}),
                 )?;
-                true
+                Value::Null
             };
             if op == "save_view" {
                 let sort = string(v, "sort")?;
                 ensure!(matches!(sort, "manual" | "created" | "due"), "invalid sort");
-                field(e.doc, "view", list, "sort", &json!(sort))?;
+                choose_field(e.doc, "view", list, &current, "sort", &json!(sort))?;
                 e.touch("view", list);
                 return e.result("view", list);
             }
-            ensure!(manual, "manual_sort_required");
+            ensure!(
+                current.is_null() || current["sort"] == "manual",
+                "manual_sort_required"
+            );
             let ids = strings(&v["order"])?;
             let mut seen = std::collections::BTreeSet::new();
             for tid in &ids {
                 ensure!(seen.insert(tid), "duplicate_task");
                 ensure!(e.require("task", tid)?["list_id"] == list, "wrong_list");
             }
-            let old = read(e.doc, &format!("o|view|{list}|order"))?;
             let mut order = ids.clone();
-            if let Some(old) = old {
-                for x in strings(&old)? {
+            if let Some(old) = current.get("order") {
+                for x in strings(old)? {
                     if !seen.contains(&x) {
                         order.push(x);
                     }
                 }
             }
-            field(e.doc, "view", list, "order", &json!(order))?;
+            choose_field(e.doc, "view", list, &current, "order", &json!(order))?;
             e.touch("view", list);
             return e.result("view", list);
         }
@@ -387,7 +390,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
     }
     let mut changed = json!({});
     match op {
-        "update_task" => return update(e, tid, v),
+        "update_task" => return update(e, tid, &row, v),
         "delete_task" | "restore_task" => {
             keys(v, &["id", "expected_version"])?;
             let deleted = op == "delete_task";
@@ -440,7 +443,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                     true,
                 )?;
             } else if matches!(k, "decision" | "recurrence") {
-                field(e.doc, "task", tid, k, val)?;
+                choose_field(e.doc, "task", tid, &row, k, val)?;
             } else {
                 if k == "list_id" {
                     ensure!(
@@ -448,7 +451,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                         "restore_list_unavailable"
                     );
                 }
-                assign(e, tid, k, val)?;
+                assign(e, tid, &row, k, val)?;
             }
             changed[k] = val.clone();
         }
@@ -471,7 +474,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 title(choice, "title")?;
                 ensure!(choice["completed"].is_boolean(), "invalid_step");
             }
-            field(e.doc, "task", tid, &key, choice)?;
+            choose_field(e.doc, "task", tid, &row, &key, choice)?;
             changed[key] = choice.clone();
         }
         "add_step" | "set_step" | "remove_step" => {

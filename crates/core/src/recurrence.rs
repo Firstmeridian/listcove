@@ -72,7 +72,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         )?;
         let rule = validate(v)?;
         carry_coverage(e.doc, series, &row["recurrence"], &rule)?;
-        field(e.doc, "task", series, "recurrence", &rule)?;
+        choose_field(e.doc, "task", series, &row, "recurrence", &rule)?;
         e.add_event(series, op, json!({"recurrence":rule}))?;
         return e.result("task", series);
     }

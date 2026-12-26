@@ -11,7 +11,7 @@ import { useText, type Task } from "./model";
 
 type Part = string | boolean | null | undefined;
 type ControlEvent = SyntheticEvent<HTMLElement>;
-type Press = { initial: Part[]; changed: boolean };
+type Press = { initial: Part[]; changed: boolean; blocked: boolean };
 
 // The task version doesn't cover list renames. A new note or an unrelated
 // step, on the other hand, needn't cancel an action on the same target.
@@ -91,13 +91,24 @@ export function useActivation(
     const timeout = window.setTimeout(() => setInterrupted(false), 5000);
     return () => window.clearTimeout(timeout);
   }, [interrupted]);
-  function guard(intent: () => Part[], activate: () => void) {
+  function guard(
+    intent: () => Part[],
+    activate: () => void,
+    unavailable?: () => boolean,
+  ) {
     const start = (
       event: KeyboardEvent<HTMLElement> | PointerEvent<HTMLElement>,
     ) => {
       const node = event.currentTarget;
       const element = control(node);
-      const press = { initial: intent(), changed: false };
+      // A temporary read can finish between press and release. Check
+      // availability at the endpoints, but track changes to the underlying
+      // decision throughout the gesture, including a change back.
+      const press = {
+        initial: intent(),
+        changed: false,
+        blocked: !!unavailable?.(),
+      };
       held.current.set(element, press);
       // Removing a choice prevents the browser from firing a click. Report
       // the cancellation at release even if focus has fallen back to body.
@@ -164,10 +175,12 @@ export function useActivation(
         const element = control(event.currentTarget);
         const press = held.current.get(element);
         held.current.delete(element);
-        if (press && changed(press, intent)) {
+        const blocked = !!unavailable?.();
+        if (press && (press.blocked !== blocked || changed(press, intent))) {
           interrupt();
           return;
         }
+        if (blocked) return;
         setInterrupted(false);
         activate();
       },
@@ -181,8 +194,8 @@ export function useActivation(
       )}
     </p>
   );
-  function checkbox(intent: () => Part[], activate: () => void) {
-    const { onClick, ...press } = guard(intent, activate);
+  function checkbox(...args: Parameters<typeof guard>) {
+    const { onClick, ...press } = guard(...args);
     return { ...press, onChange: onClick };
   }
   return { guard, checkbox, interruption, interrupt };

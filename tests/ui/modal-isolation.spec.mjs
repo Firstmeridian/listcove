@@ -1,4 +1,4 @@
-import { test, expect, jump, quick } from "./fixture.mjs";
+import { test, expect, hold, jump, quick } from "./fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
@@ -56,6 +56,55 @@ for (const detail of [false, true]) {
 const regainFocus = (page) =>
   page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
+for (const revised of [false, true]) {
+  test(
+    "按住测试通知时跨过一次完整核对 · " +
+      (revised ? "关后再开仍须取消" : "原版本保持可用"),
+    async ({ app }) => {
+      const { page, call } = app;
+      await call("test_enable_local_reminders");
+      await jump(page, "settings");
+      const target = button(page, "测试通知");
+      const original = await call("reminder_state");
+      const release = await hold(page, target);
+      const pending = app.holdNextReply("reminder_state");
+      try {
+        if (revised) {
+          await call("test_enable_local_reminders", { enabled: false });
+          await call("test_enable_local_reminders");
+        }
+        await regainFocus(page);
+        const current = await pending.received;
+        expect(current.enabled).toBe(true);
+        expect(current.revision !== original.revision).toBe(revised);
+        await expect(target).toHaveAttribute("aria-disabled", "true");
+      } finally {
+        pending.release();
+      }
+      await pending.delivered;
+      await expect(target).toBeEnabled();
+      await release();
+      if (revised) {
+        await expect(page.getByText(/本次操作未执行/)).toBeVisible();
+        expect(app.requests("reminder_test")).toHaveLength(0);
+      } else {
+        // The driver has no OS notification service. This error confirms
+        // that exactly one request reached the host with the right revision.
+        await expect(page.getByRole("alert")).toContainText(
+          "no notification service",
+        );
+        expect(app.requests("reminder_test")).toEqual([
+          {
+            expected_workspace_id: (await call("workspace_meta")).workspace_id,
+            expected_revision: original.revision,
+          },
+        ]);
+      }
+      expect(app.requests("reminder_set")).toHaveLength(0);
+    },
+  );
+}
+
 test("窗口重新聚焦后核对提醒，保留键盘焦点且只允许在核对后操作", async ({
   app,
 }) => {
@@ -78,6 +127,7 @@ test("窗口重新聚焦后核对提醒，保留键盘焦点且只允许在核�
     await notify.evaluate((el) => el.click());
     expect(app.requests("reminder_set")).toHaveLength(0);
     expect(app.requests("reminder_test")).toHaveLength(0);
+    await expect(page.getByText(/本次操作未执行/)).toHaveCount(0);
     await page.keyboard.down("Space");
   } finally {
     pending.release();

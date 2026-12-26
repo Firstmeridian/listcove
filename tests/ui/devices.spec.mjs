@@ -342,3 +342,42 @@ test("首次读取失败可重试，键盘等待自动同步核对时保留焦�
   await expect(toggle).toBeChecked();
   expect(app.requests("sync_auto")).toHaveLength(1);
 });
+
+for (const startWhileBusy of [false, true]) {
+  test(
+    "自动同步按键遇到独立同步操作 · " +
+      (startWhileBusy ? "等待时按下不补发" : "两端可用且设置未变只写一次"),
+    async ({ app }) => {
+      const { page, call } = app;
+      await call("sync_auto", { enabled: false });
+      await jump(page, "devices");
+      const toggle = automatic(page);
+      await expect(toggle).toBeEnabled();
+      await toggle.focus();
+      if (!startWhileBusy) await page.keyboard.down("Space");
+      const read = app.holdNextReply("sync_status");
+      try {
+        // No peer is paired. Trigger the independent action without moving
+        // focus and hold its final state check, not the automatic switch.
+        await button(page, "立即同步").evaluate((el) => el.click());
+        await read.received;
+        await expect(toggle).toHaveAttribute("aria-disabled", "true");
+        await expect(toggle).toBeFocused();
+        if (startWhileBusy) await page.keyboard.down("Space");
+      } finally {
+        read.release();
+      }
+      await read.delivered;
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).toBeFocused();
+      await page.keyboard.up("Space");
+      if (startWhileBusy)
+        await expect(page.getByText(/本次操作未执行/)).toBeVisible();
+      else await expect(toggle).toBeChecked();
+      expect(app.requests("sync_now")).toHaveLength(1);
+      expect(app.requests("sync_auto")).toHaveLength(startWhileBusy ? 0 : 1);
+      await app.restart();
+      expect((await call("sync_status")).auto_sync).toBe(!startWhileBusy);
+    },
+  );
+}

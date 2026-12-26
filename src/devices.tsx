@@ -284,7 +284,7 @@ function WorkspaceDevices({
     });
   };
   const { onChange, ...press } = checkbox(
-    () => [workspaceId, status?.auto_sync, String(status?.auto_revision), busy],
+    () => [workspaceId, status?.auto_sync, String(status?.auto_revision)],
     () => {
       const enabled = !status?.auto_sync;
       void run(async () => {
@@ -295,6 +295,7 @@ function WorkspaceDevices({
         });
       }, enabled);
     },
+    () => busy || !!writing.current,
   );
   const sync = (id?: string) =>
     run(async () => {

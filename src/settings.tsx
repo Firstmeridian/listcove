@@ -88,7 +88,7 @@ function ReminderSettings({
   const { guard, checkbox, interruption } = useActivation();
   const blocked = () => busy || settled !== generation.current;
   const intent = () => [
-    blocked(),
+    workspaceId,
     reminder?.enabled,
     reminder?.revision?.toString(),
   ];
@@ -136,6 +136,7 @@ function ReminderSettings({
   const { onChange, ...press } = checkbox(
     intent,
     () => void run("reminder_set", { enabled: !reminder?.enabled }),
+    blocked,
   );
   const permissions: Record<string, string> = {
     "not-determined": t("尚未询问", "Not requested"),
@@ -217,7 +218,7 @@ function ReminderSettings({
         <button
           disabled={!reminder?.enabled}
           aria-disabled={waiting || !reminder?.enabled}
-          {...guard(intent, () => void run("reminder_test"))}
+          {...guard(intent, () => void run("reminder_test"), blocked)}
         >
           {t("测试通知", "Test notification")}
         </button>

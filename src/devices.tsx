@@ -42,6 +42,7 @@ type Invitation = {
   invitation: string;
   expires_at: number;
 };
+type Observation = { request: number; status: Status };
 
 function valid(invite: Invitation, status: Status) {
   return (
@@ -144,9 +145,16 @@ function WorkspaceDevices({
   const writing = useRef(0);
   const reading = useRef(false);
   const autoIntent = useRef<boolean | undefined>(undefined);
+  const [copyResult, setCopyResult] = useState<
+    "all" | "part" | "failed" | null
+  >(null);
+  // There is only one pending copy. If another window supersedes its read,
+  // settle it with the newest observation, never with a stale reply.
+  const copyCheck = useRef<((result?: Observation) => void) | null>(null);
   const load = useCallback(async () => {
     const request = ++generation.current;
     reading.current = true;
+    let observed: Observation | undefined;
     try {
       const result = await call<Status>("sync_status");
       if (request !== generation.current) return;
@@ -170,13 +178,17 @@ function WorkspaceDevices({
         autoIntent.current = undefined;
         setError("");
       }
-      return result;
+      observed = { request, status: result };
     } catch (e) {
       if (request !== generation.current) return;
       setStatus(null);
       setReadError(errorMessage(e));
     } finally {
-      if (request === generation.current) reading.current = false;
+      if (request === generation.current) {
+        reading.current = false;
+        copyCheck.current?.(observed);
+        copyCheck.current = null;
+      }
     }
   }, [workspaceId, refresh]);
   useEffect(() => {
@@ -202,6 +214,8 @@ function WorkspaceDevices({
     return () => {
       active = false;
       generation.current++;
+      copyCheck.current?.();
+      copyCheck.current = null;
       clearInterval(timer);
       void subscription.then((off) => off()).catch(() => {});
     };
@@ -226,6 +240,7 @@ function WorkspaceDevices({
     setPaired(null);
     setError("");
     setMessage("");
+    setCopyResult(null);
     try {
       await fn();
     } catch (e) {
@@ -248,10 +263,12 @@ function WorkspaceDevices({
       return;
     }
     void run(async () => {
-      const check = load();
-      const request = generation.current;
-      const current = (latest?: Status) =>
-        request === generation.current && latest && valid(issued, latest);
+      const check = new Promise<Observation | undefined>((resolve) => {
+        copyCheck.current = resolve;
+      });
+      void load();
+      const current = (latest?: Observation) =>
+        latest?.request === generation.current && valid(issued, latest.status);
       try {
         await copyVerified(
           check.then((latest) => {
@@ -260,14 +277,9 @@ function WorkspaceDevices({
           }),
         );
         if (current(await check))
-          setMessage(
-            text === issued.invitation
-              ? t("邀请已复制", "Invitation copied")
-              : t("所选文字已复制", "Selection copied"),
-          );
+          setCopyResult(text === issued.invitation ? "all" : "part");
       } catch {
-        if (current(await check))
-          setError(t("无法复制邀请。", "Could not copy the invitation."));
+        if (current(await check)) setCopyResult("failed");
       }
     });
   };
@@ -415,6 +427,19 @@ function WorkspaceDevices({
             <button disabled={busy} onClick={() => copy(visible)}>
               {t("复制邀请", "Copy invitation")}
             </button>
+            {copyResult === "failed" ? (
+              <p className="error" role="alert">
+                {t("无法复制邀请。", "Could not copy the invitation.")}
+              </p>
+            ) : (
+              copyResult && (
+                <p role="status">
+                  {copyResult === "all"
+                    ? t("邀请已复制", "Invitation copied")
+                    : t("所选文字已复制", "Selection copied")}
+                </p>
+              )
+            )}
           </div>
         )}
         <label>

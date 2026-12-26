@@ -419,3 +419,101 @@ test("剪贴板拒绝写入时不报成功，期间换码也不恢复旧码或�
   expect(await page.evaluate(() => window.fallbacks)).toBe(0);
   expect(errors).toBe(0);
 });
+
+for (const confirmFirst of [true, false]) {
+  test(
+    "副窗口确认在复制核对回执" +
+      (confirmFirst ? "之前" : "之后") +
+      "，撤码同时撤下复制提示",
+    async ({ app, devices: { b, c } }) => {
+      const { page } = app;
+      const other = await app.openWindow();
+      try {
+        const ticket = await issue(page);
+        const copies = await clipboard(page, "item");
+        expect(await join(b, ticket)).toBe("pending");
+        await jump(other, "devices");
+        const confirm = async () => {
+          await button(other, "确认此设备").click();
+          await expect(button(other, "移除")).toBeEnabled();
+        };
+        await expect(button(other, "确认此设备")).toBeEnabled();
+        const read = app.holdNextReply("sync_status");
+        try {
+          await copy(page).press("Space");
+          expect((await read.received).pending).toHaveLength(1);
+          if (confirmFirst) await confirm();
+        } finally {
+          read.release();
+        }
+        await read.delivered;
+        await expect(create(page)).toBeEnabled();
+        const copied = page.getByText("邀请已复制");
+        if (!confirmFirst) {
+          await expect(copied).toBeVisible();
+          await confirm();
+        }
+        await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+        expect(await display(page)).toEqual(hidden);
+        expect(await copies()).toEqual(confirmFirst ? [] : [true]);
+        expect(app.requests("sync_confirm", other)).toHaveLength(1);
+        expect(await join(c, ticket)).toBe("refused");
+        expect(await join(b, ticket)).toBe("paired");
+        await expect(copied).toHaveCount(0);
+      } finally {
+        await other.close();
+      }
+    },
+  );
+}
+
+for (const same of [true, false]) {
+  test(
+    "复制核对时副窗口移除" +
+      (same ? "待确认" : "无关") +
+      "设备，采用最新有效会话",
+    async ({ app, devices: { b, c } }) => {
+      const { page } = app;
+      const other = await app.openWindow();
+      try {
+        const previous = await issue(page);
+        expect(await join(b, previous)).toBe("pending");
+        await jump(other, "devices");
+        await button(other, "确认此设备").click();
+        await expect(button(other, "移除")).toBeEnabled();
+        expect(await join(b, previous)).toBe("paired");
+        await b("sync_now");
+        const next = await issue(page);
+        expect(await join(same ? b : c, next)).toBe("pending");
+        const copies = await clipboard(page, "item");
+        const reads = () => app.requests("sync_status", page).length;
+        const before = reads();
+        const held = app.holdNextReply("sync_status");
+        const newest = app.observeReply("sync_status");
+        try {
+          await copy(page).click();
+          expect((await held.received).pending).toHaveLength(1);
+          await button(other, "移除").click();
+          await button(other, "确认移除此直连设备").click();
+          await expect(button(other, "移除")).toHaveCount(0);
+          const current = await newest;
+          expect(current.peers).toHaveLength(0);
+          expect(current.pending).toHaveLength(same ? 0 : 1);
+          expect(Boolean(current.active_invitation)).toBe(!same);
+        } finally {
+          held.release();
+        }
+        await held.delivered;
+        await expect(create(page)).toBeEnabled();
+        expect(reads() - before).toBe(2);
+        expect(await display(page)).toEqual(same ? hidden : shown);
+        expect(await copies()).toEqual(same ? [] : [true]);
+        await expect(page.getByText("邀请已复制")).toHaveCount(same ? 0 : 1);
+        expect(app.requests("sync_invite", page)).toHaveLength(2);
+        await expect(b("sync_now")).rejects.toThrow();
+      } finally {
+        await other.close();
+      }
+    },
+  );
+}

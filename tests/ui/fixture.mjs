@@ -192,3 +192,16 @@ async function newTask(page, title) {
 const quick = (p) => p.locator(".composer");
 
 export { test, expect, jump, newTask, draftCategory, quick, startHost };
+
+export async function hold(page, control, keyboard = false) {
+  await expect(control).toBeEnabled();
+  if (keyboard) {
+    await control.focus();
+    await expect(control).toBeFocused();
+    await page.keyboard.down("Space");
+    return () => page.keyboard.up("Space");
+  }
+  await control.hover();
+  await page.mouse.down();
+  return () => page.mouse.up();
+}

@@ -12,7 +12,7 @@ import {
   AlertCircle,
   GripVertical,
 } from "lucide-react";
-import { useActivation } from "./activation";
+import { taskTarget, useActivation } from "./activation";
 import { useCategoryLabels } from "./category-labels";
 import {
   Picker,
@@ -362,6 +362,8 @@ export function TaskList({
   const drag = useRef<{
     id: string;
     list?: string;
+    title: string;
+    name?: string;
     version: string | null;
   } | null>(null);
   const move = (from: number, to: number, version = expectedVersion) => {
@@ -377,7 +379,8 @@ export function TaskList({
     });
   };
   const inTrash = query.view === "trash";
-  const { guard, checkbox, interruption } = useActivation();
+  const { guard, checkbox, interruption, interrupt } = useActivation();
+  const listName = list ? lists.get(list) : undefined;
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
@@ -419,6 +422,7 @@ export function TaskList({
                 () => [
                   data.workspace_id,
                   list,
+                  listName,
                   sort,
                   expectedVersion,
                   reviewSort,
@@ -473,16 +477,16 @@ export function TaskList({
           const done = task.state === "completed";
           const due = dueDay(task);
           const ids = task.tag_ids || [];
-          const target = () => [
-            task.id,
-            task.title,
-            task.list_id,
-            task.unassigned,
-            task.deleted,
-          ];
+          const target = () => taskTarget(task, lists.get(task.list_id));
           const moveButton = (to: number) =>
             guard(
-              () => [...target(), list, expectedVersion, rows[to]?.id],
+              () => [
+                ...target(),
+                list,
+                expectedVersion,
+                rows[to]?.id,
+                rows[to]?.title,
+              ],
               () => move(i, to),
             );
           return (
@@ -501,6 +505,11 @@ export function TaskList({
                 );
                 if (!start || start.list !== list || start.id !== id) return;
                 const from = rows.findIndex((x) => x.id === id);
+                if (
+                  start.name !== listName ||
+                  start.title !== rows[from]?.title
+                )
+                  return interrupt();
                 // A workspace refresh while dragging must not advance the
                 // precondition to a version the user did not start from.
                 if (from >= 0) move(from, i, start.version);
@@ -635,6 +644,8 @@ export function TaskList({
                       drag.current = {
                         id: task.id,
                         list,
+                        title: task.title,
+                        name: listName,
                         version: expectedVersion,
                       };
                       e.dataTransfer.setData(

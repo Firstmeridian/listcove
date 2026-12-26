@@ -3,40 +3,98 @@ import {
   useEffect,
   useState,
   type KeyboardEvent,
+  type PointerEvent,
   type SyntheticEvent,
 } from "react";
-import { useText } from "./model";
+import { useText, type Task } from "./model";
 
 type Part = string | boolean | null | undefined;
 type ControlEvent = SyntheticEvent<HTMLElement>;
+type Press = { initial: Part[]; changed: boolean };
 
-// A label forwards activation to its checkbox after pointer release.
-function control({ currentTarget }: ControlEvent) {
-  return currentTarget instanceof HTMLLabelElement
-    ? (currentTarget.control ?? currentTarget)
-    : currentTarget;
+// The task version doesn't cover list renames. A new note or an unrelated
+// step, on the other hand, needn't cancel an action on the same target.
+export function taskTarget(task: Task, listName?: string) {
+  return [
+    task.id,
+    task.title,
+    task.list_id,
+    listName,
+    !!task.unassigned,
+    task.deleted,
+  ];
 }
 
-// A control can survive a refresh between press and click. Compare only the
-// facts defining its action, at those two events. The host still checks the
-// version at dispatch. Clicks from assistive technology may have no press.
+// A label forwards activation to its checkbox after pointer release.
+function control(node: HTMLElement) {
+  return node instanceof HTMLLabelElement ? (node.control ?? node) : node;
+}
+
+function changed({ initial, changed }: Press, intent: () => Part[]) {
+  if (changed) return true;
+  const now = intent();
+  return initial.length !== now.length || initial.some((x, i) => x !== now[i]);
+}
+
+// Compare the facts defining the decision across committed renders and again
+// at activation. The host still checks the version at dispatch. Assistive
+// technology can activate a control without a preceding press.
 export function useActivation(onInterrupted?: () => void) {
   const t = useText();
   const [interrupted, setInterrupted] = useState(false);
-  const held = useRef(new WeakMap<HTMLElement, Part[]>());
+  const held = useRef(new WeakMap<HTMLElement, Press>());
+  const release = useRef<AbortController | null>(null);
+  useEffect(() => () => release.current?.abort(), []);
+  function interrupt() {
+    onInterrupted?.();
+    setInterrupted(true);
+  }
   useEffect(() => {
     if (!interrupted) return;
     const timeout = window.setTimeout(() => setInterrupted(false), 5000);
     return () => window.clearTimeout(timeout);
   }, [interrupted]);
   function guard(intent: () => Part[], activate: () => void) {
-    const start = (event: ControlEvent) => {
-      held.current.set(control(event), intent());
+    const start = (
+      event: KeyboardEvent<HTMLElement> | PointerEvent<HTMLElement>,
+    ) => {
+      const node = event.currentTarget;
+      const element = control(node);
+      const press = { initial: intent(), changed: false };
+      held.current.set(element, press);
+      // Removing a choice prevents the browser from firing a click. Report
+      // the cancellation at release even if focus has fallen back to body.
+      release.current?.abort();
+      const monitor = new AbortController();
+      release.current = monitor;
+      window.addEventListener(
+        "key" in event ? "keyup" : "pointerup",
+        (up) => {
+          if ("key" in event && (!("key" in up) || event.key !== up.key))
+            return;
+          monitor.abort();
+          if (held.current.get(element) !== press) return;
+          if (!element.isConnected || element.matches(":disabled")) {
+            held.current.delete(element);
+            interrupt();
+          } else if (!up.composedPath().includes(node))
+            held.current.delete(element);
+        },
+        { capture: true, signal: monitor.signal },
+      );
     };
     return {
+      // Callback refs observe the current action only after React commits.
+      // Recompute the intent for the held control, never for every list row.
+      ref: (node: HTMLElement | null) => {
+        if (!node) return;
+        const press = held.current.get(control(node));
+        if (press && changed(press, intent)) press.changed = true;
+      },
       onPointerDown: start,
       onPointerCancel: (event: ControlEvent) => {
-        held.current.delete(control(event));
+        release.current?.abort();
+        held.current.delete(control(event.currentTarget));
       },
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
         if (event.key !== " " && event.key !== "Enter") return;
@@ -45,19 +103,12 @@ export function useActivation(onInterrupted?: () => void) {
         else start(event);
       },
       onClick: (event: ControlEvent) => {
-        const element = control(event);
-        const initial = held.current.get(element);
+        const element = control(event.currentTarget);
+        const press = held.current.get(element);
         held.current.delete(element);
-        if (initial) {
-          const now = intent();
-          if (
-            initial.length !== now.length ||
-            initial.some((x, i) => x !== now[i])
-          ) {
-            onInterrupted?.();
-            setInterrupted(true);
-            return;
-          }
+        if (press && changed(press, intent)) {
+          interrupt();
+          return;
         }
         setInterrupted(false);
         activate();
@@ -76,5 +127,5 @@ export function useActivation(onInterrupted?: () => void) {
     const { onClick, ...press } = guard(intent, activate);
     return { ...press, onChange: onClick };
   }
-  return { guard, checkbox, interruption };
+  return { guard, checkbox, interruption, interrupt };
 }

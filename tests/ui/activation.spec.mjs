@@ -1,4 +1,4 @@
-import { test, expect, jump } from "./fixture.mjs";
+import { test, expect, hold, jump } from "./fixture.mjs";
 
 const start = "2026-12-01",
   through = "2026-12-15";
@@ -7,19 +7,6 @@ const daily = Array.from(
   { length: 15 },
   (_, i) => "2026-12-" + String(i + 1).padStart(2, "0"),
 );
-
-async function hold(page, control, keyboard = false) {
-  await expect(control).toBeEnabled();
-  if (keyboard) {
-    await control.focus();
-    await expect(control).toBeFocused();
-    await page.keyboard.down("Space");
-    return () => page.keyboard.up("Space");
-  }
-  await control.hover();
-  await page.mouse.down();
-  return () => page.mouse.up();
-}
 
 // Exercise the interval *before* a command is sent. The peer is a real
 // offline workspace and all assertions below use its merged projection.

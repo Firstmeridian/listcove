@@ -1,4 +1,5 @@
 import { useDraftSelect } from "./controls";
+import type { useActivation } from "./activation";
 import {
   useEffect,
   useState,
@@ -100,6 +101,8 @@ export function displayValue(
 // Mounted only for the expanded panel, keyed by the task version. Changing
 // that version invalidates both the request and the reviewed field selection.
 export function TaskHistory({
+  guard,
+  target,
   task,
   snapshot,
   stale,
@@ -107,6 +110,8 @@ export function TaskHistory({
   refresh,
   restore,
 }: {
+  guard: ReturnType<typeof useActivation>["guard"];
+  target: string;
   task: Task;
   snapshot: WorkspaceMeta;
   stale: boolean;
@@ -222,6 +227,8 @@ export function TaskHistory({
 
   const selected = events.find((e) => e.id === eventId);
   const value = selected?.fields[field];
+  const preview =
+    selected && field ? displayValue(field, value, t, categories) : "";
   const unavailable =
     field === "list_id" &&
     typeof value === "string" &&
@@ -314,9 +321,7 @@ export function TaskHistory({
           </label>
           {field && (
             <>
-              <pre>
-                {displayValue(field, selected.fields[field], t, categories)}
-              </pre>
+              <pre>{preview}</pre>
               {unavailable ? (
                 <p role="status" className="meta">
                   {unavailable}
@@ -327,7 +332,17 @@ export function TaskHistory({
                     {discardWarning}
                     <button
                       type="button"
-                      onClick={() => restore(eventId, field)}
+                      {...guard(
+                        () => [
+                          target,
+                          version,
+                          eventId,
+                          field,
+                          preview,
+                          !!discardWarning,
+                        ],
+                        () => restore(eventId, field),
+                      )}
                     >
                       <RotateCcw size={15} />
                       {discardWarning

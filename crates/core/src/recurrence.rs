@@ -76,17 +76,17 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         e.add_event(series, op, json!({"recurrence":rule}))?;
         return e.result("task", series);
     }
-    keys(v, &["id", "through", "expected_version"])?;
+    keys(
+        v,
+        &["id", "through", "expected_version", "expected_list_version"],
+    )?;
     ensure!(
         row["conflicts"]["recurrence"].is_null(),
         "resolve_recurrence_conflict"
     );
-    // A list tombstone doesn't change the template version. Check it once
-    // before advancing coverage, even if this range contains no new dates.
-    ensure!(
-        e.active_reference("list", id(&row, "list_id")?)?,
-        "recurrence_list_unavailable"
-    );
+    // Neither renames nor tombstones change the template version. Validate
+    // the list once before generating anything or advancing coverage.
+    e.check_task_list(v, &row, Some("recurrence_list_unavailable"))?;
     let rule = &row["recurrence"];
     let start = day(string(rule, "start")?)?;
     let mut until = day(string(v, "through")?)?;

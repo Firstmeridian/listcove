@@ -368,12 +368,27 @@ impl<'a> Edit<'a> {
                 "unknown_field: {k}"
             );
         }
-        if let Some(expected) = v.get("expected_list_version") {
+        self.check_task_list(v, task, None)
+    }
+    pub fn check_task_list(
+        &self,
+        v: &Value,
+        task: &Value,
+        unavailable: Option<&'static str>,
+    ) -> Result<()> {
+        let expected = v.get("expected_list_version");
+        if expected.is_none() && unavailable.is_none() {
+            return Ok(());
+        }
+        let current = self.active_row("list", id(task, "list_id")?)?;
+        if let Some(error) = unavailable {
+            ensure!(current.is_some(), error);
+        }
+        if let Some(expected) = expected {
             ensure!(
                 v.get("expected_version").is_some(),
                 "expected_version_required"
             );
-            let current = self.active_row("list", id(task, "list_id")?)?;
             // Explicit null is the user's review of an unassigned task.
             let version = current
                 .as_ref()

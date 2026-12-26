@@ -11,7 +11,7 @@ import {
   useDraftInput,
   useDraftSelect,
 } from "./controls";
-import { useActivation } from "./activation";
+import { taskTarget, useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
@@ -285,13 +285,11 @@ export function TaskExtras({
   const currentList = task.active_list;
   const pendingList = currentList === undefined;
   const showTarget = review.pending || review.confirmed;
-  // Replacing the button cancels a pointer or space-key activation that
-  // began on a different target. Unrelated changes keep the same control.
-  const confirmationKey = useMemo(
-    () =>
-      JSON.stringify([task.id, task.title, task.list_id, currentList?.name]),
-    [task.id, task.title, task.list_id, currentList?.name],
-  );
+  const confirmationKey = JSON.stringify([
+    ...taskTarget(task, currentList?.name),
+    pendingList,
+    review.pending,
+  ]);
   const reviewList = useMemo(() => {
     if (!showTarget || !currentList) return null;
     const name = labelOf(currentList, lang);
@@ -349,8 +347,10 @@ export function TaskExtras({
       setDraft(null);
       return;
     }
+    if (blockChanges || !writeTarget || !currentList || staleSource)
+      throw Error("missing_task_basis");
     try {
-      await call(op, { id: task.id, through, expected_version: editorVersion });
+      await call(op, { ...writeTarget, through });
       refresh();
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
@@ -460,18 +460,21 @@ export function TaskExtras({
               <>
                 <p>
                   {t(
-                    "标题或清单已在其他位置更改。请先核对，再修改步骤、附件或重复规则。",
-                    "The title or list changed elsewhere. Review this task before editing steps, attachments or its rule.",
+                    "标题或清单已在其他位置更改。请先核对，再修改步骤、附件、重复规则或生成实例。",
+                    "The title or list changed elsewhere. Review this task before editing steps, attachments or its rule, or generating occurrences.",
                   )}
                 </p>
                 <button
                   key={confirmationKey}
                   type="button"
                   disabled={readFailed}
-                  onClick={() => {
-                    onConfirm();
-                    setErr("");
-                  }}
+                  {...guard(
+                    () => [confirmationKey],
+                    () => {
+                      onConfirm();
+                      setErr("");
+                    },
+                  )}
                 >
                   {t("确认当前任务", "Confirm current task")}
                 </button>
@@ -498,10 +501,13 @@ export function TaskExtras({
           <button
             type="button"
             disabled={readFailed || pendingList}
-            onClick={() => {
-              setUncertain(false);
-              setErr("");
-            }}
+            {...guard(
+              () => [confirmationKey, task.version],
+              () => {
+                setUncertain(false);
+                setErr("");
+              },
+            )}
           >
             {t("已检查保存结果", "I've checked the result")}
           </button>
@@ -517,7 +523,7 @@ export function TaskExtras({
         </summary>
         <div className="section-body">
           {stepConflicts.map(([key, choices]) => (
-            <div className="conflict" key={key + ":" + task.version}>
+            <div className="conflict" key={key}>
               {t(
                 "步骤冲突，请选择保留的结果",
                 "Step conflict. Choose the result to keep.",
@@ -531,14 +537,21 @@ export function TaskExtras({
                     type="button"
                     disabled={blockChanges}
                     aria-describedby={key + "-" + i}
-                    onClick={() =>
-                      void run(() =>
-                        changeItem("resolve_step", {
-                          step_id: key.slice("step.".length),
-                          candidate,
-                        }),
-                      )
-                    }
+                    {...guard(
+                      () => [
+                        confirmationKey,
+                        key,
+                        JSON.stringify(choices),
+                        JSON.stringify(candidate),
+                      ],
+                      () =>
+                        void run(() =>
+                          changeItem("resolve_step", {
+                            step_id: key.slice("step.".length),
+                            candidate,
+                          }),
+                        ),
+                    )}
                   >
                     {candidate === null
                       ? t("确认移除", "Keep removed")
@@ -632,18 +645,20 @@ export function TaskExtras({
                   type="button"
                   className="icon"
                   aria-label={t("保存附件副本", "Save attachment copy")}
-                  onClick={() =>
-                    void run(async () => {
-                      const path = await save({ defaultPath: a.name });
-                      if (!path) return;
-                      await call("file_attachment", {
-                        id: task.id,
-                        attachment_id: a.id,
-                        path,
-                      });
-                      setNotice(t("文件已保存", "File saved"));
-                    })
-                  }
+                  {...guard(
+                    () => [confirmationKey, a.id, a.name, a.sha256],
+                    () =>
+                      void run(async () => {
+                        const path = await save({ defaultPath: a.name });
+                        if (!path) return;
+                        await call("file_attachment", {
+                          id: task.id,
+                          attachment_id: a.id,
+                          path,
+                        });
+                        setNotice(t("文件已保存", "File saved"));
+                      }),
+                  )}
                 >
                   <Download size={16} />
                 </button>
@@ -653,7 +668,7 @@ export function TaskExtras({
                   disabled={blockChanges}
                   aria-label={t("移除附件", "Remove attachment")}
                   {...guard(
-                    () => [confirmationKey, a.id, a.sha256],
+                    () => [confirmationKey, a.id, a.name, a.sha256],
                     () =>
                       void run(() =>
                         changeItem("remove_attachment", {
@@ -881,8 +896,7 @@ export function TaskExtras({
               type="button"
               disabled={
                 !currentList ||
-                readFailed ||
-                task.deleted ||
+                blockChanges ||
                 staleSource ||
                 !through ||
                 !!draft ||
@@ -916,6 +930,8 @@ export function TaskExtras({
         {historyOpen && (
           <TaskHistory
             key={task.id + ":" + task.version}
+            guard={guard}
+            target={confirmationKey}
             task={task}
             snapshot={snapshot}
             stale={staleSource || task.deleted || readFailed}
@@ -949,12 +965,14 @@ export function TaskExtras({
           <button
             type="button"
             className="danger"
-            onClick={() =>
-              void run(
-                () => confirmChange("delete_task", confirmation),
-                "close",
-              )
-            }
+            {...guard(
+              () => [confirmationKey, confirmation, !!discardWarning],
+              () =>
+                void run(
+                  () => confirmChange("delete_task", confirmation),
+                  "close",
+                ),
+            )}
           >
             {discardWarning
               ? t("放弃草稿并移至回收站", "Discard drafts and move to trash")
@@ -965,7 +983,10 @@ export function TaskExtras({
         <button
           type="button"
           className="danger"
-          onClick={() => setConfirmation(editorVersion)}
+          {...guard(
+            () => [confirmationKey, editorVersion],
+            () => setConfirmation(editorVersion),
+          )}
         >
           <Trash2 size={15} />
           {t("删除任务", "Delete task")}

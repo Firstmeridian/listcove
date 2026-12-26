@@ -3,12 +3,14 @@ import {
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
   type RefObject,
+  type Ref,
 } from "react";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import {
@@ -68,12 +70,19 @@ export function pendingSelection(root: HTMLElement | null) {
 
 // An immediate command can be interrupted, rejected or still awaiting a
 // receipt. Display the last confirmed state until its owner updates it.
-export function ActionCheckbox({ checked, onChange, ...props }: ChoiceProps) {
+export function ActionCheckbox({
+  checked,
+  onChange,
+  ref,
+  ...props
+}: ChoiceProps & { ref?: Ref<HTMLInputElement> }) {
+  const draft = useDraftCheckbox(checked);
+  useImperativeHandle(ref, () => draft.ref.current!, []);
   return (
     <input
       {...props}
       type="checkbox"
-      {...useDraftCheckbox(checked)}
+      {...draft}
       onChange={(event) => {
         onChange?.(event);
         event.currentTarget.checked = checked;

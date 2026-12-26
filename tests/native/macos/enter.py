@@ -1,5 +1,6 @@
 """Verify native keyboard and pointer handling in the production ListCove UI under WKWebView."""
 import argparse
+import contextlib
 import json
 import platform
 import subprocess
@@ -8,6 +9,7 @@ import tempfile
 import threading
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+import invitations
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -19,6 +21,8 @@ SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
+DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-rename", "retry-name",
+          "row-rename", "row-unrelated")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -52,9 +56,25 @@ def prepare_peer(driver, workspace, mode):
 def run_case(tmp, driver, mode):
     workspace = tmp / mode
     commands = COMMANDS.copy()
+    context = {}
+    invitation = mode in invitations.MODES
     if mode in SPACE:
         peer = prepare_peer(driver, workspace, mode)
         commands.update({"set_step", "generate_occurrences", "test_merge_peer"})
+    elif invitation:
+        commands.update({"sync_status", "sync_confirm", "sync_invite"})
+    elif mode in DETAIL:
+        def seed(op, **fields):
+            return driver_input(driver, workspace, {"op": op, "input": fields})
+
+        catalog = seed("create_list", name="Before")
+        task = seed("save_task", task={"title": "WK", "list_id": catalog["id"]})
+        context = {"list": catalog["id"], "task": task["id"]}
+        if mode.startswith("decision"):
+            step = seed("add_step", id=task["id"], title="Check")["steps"][0]
+            item = dict(id=task["id"], step_id=step["id"])
+            peer = dict(op="set_step", input=dict(**item, completed=True))
+        commands.update({"resolve_step", "rename_list", "add_step", "update_task", "set_task_completed"})
     elif mode in EDIT and mode != "ime-collapse":
         task = driver_input(driver, workspace, {"op": "save_task", "input": {"task": {"title": "WK"}}})
         rule = dict(id=task["id"], start="2027-01-01", until="2027-01-02", timezone="UTC", frequency="daily")
@@ -66,7 +86,9 @@ def run_case(tmp, driver, mode):
     else:
         driver_input(driver, workspace, {"op": "create_tag", "input": {"name": "WK-tag"}})
     script = tmp / "case.js"
-    script.write_text(f"const mode = {json.dumps(mode)};\n" + (HERE / "enter.js").read_text(encoding="utf-8"),
+    script.write_text(f"const mode = {json.dumps(mode)}, context = {json.dumps(context)};\n"
+                      + ((HERE / "invitations.js").read_text(encoding="utf-8") if invitation else "")
+                      + (HERE / "enter.js").read_text(encoding="utf-8"),
                       encoding="utf-8")
     writes = []
 
@@ -90,41 +112,71 @@ def run_case(tmp, driver, mode):
             if request["op"] not in commands:
                 self.send_error(400)
                 return
-            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke", "set_recurrence"):
+            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
+                                 "set_recurrence", "add_step", "resolve_step", "set_task_completed"):
                 writes.append(request["op"])
-            host.stdin.write(json.dumps(request).encode() + b"\n")
-            host.stdin.flush()
-            body = host.stdout.readline()
+            if invitation:
+                body = pairing.dispatch(request)
+            else:
+                host.stdin.write(json.dumps(request).encode() + b"\n")
+                host.stdin.flush()
+                body = host.stdout.readline()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
-    with subprocess.Popen([driver, workspace], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
-        if mode in SPACE:
-            host.stdin.write(json.dumps(dict(op="test_prepare_peer", input=[peer])).encode() + b"\n")
+    with contextlib.ExitStack() as stack:
+        host = stack.enter_context(subprocess.Popen(
+            [driver, workspace], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL if invitation else None))
+        if invitation:
+            pairing = invitations.Pairing(stack, host, driver, workspace)
+
+        def prepare(op, fields):
+            host.stdin.write(json.dumps(dict(op=op, input=fields)).encode() + b"\n")
             host.stdin.flush()
             if "ok" not in json.loads(host.stdout.readline()):
-                raise RuntimeError("Could not create the offline test peer")
+                raise RuntimeError(f"Could not prepare {op}")
+
+        if mode in SPACE or mode.startswith("decision"):
+            prepare("test_prepare_peer", [peer])
+        if mode.startswith("decision"):
+            prepare("remove_step", item)
+            prepare("test_merge_peer", {})
         with HTTPServer(("127.0.0.1", 0), Page) as server:
             origin = f"http://127.0.0.1:{server.server_port}"
             worker = threading.Thread(target=server.serve_forever, args=(0.05,))
             worker.start()
             try:
-                trace = json.loads(subprocess.check_output([tmp / "enter", script, origin], timeout=35))
+                focus = ["--focus"] if mode.startswith("row-") else []
+                trace = json.loads(subprocess.check_output([tmp / "enter", script, origin, *focus], timeout=35))
             finally:
                 server.shutdown()
                 worker.join()
     if host.returncode:
         raise RuntimeError(f"Rust host exited with code {host.returncode}")
+    if invitation:
+        # Only structural evidence leaves the isolated WebView.
+        return {**pairing.facts, **{k: v for k, v in trace.items() if isinstance(v, (int, bool))},
+                "errors": len(trace["errors"]), "webkit": trace["webkit"]}
     if mode in REVOKE:
         clients = driver_input(driver, workspace, {"op": "ai_state", "input": {}})["clients"]
         trace.update(remaining=len(clients), writes=writes)
         return trace
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
-    if mode in EDIT:
+    if mode in DETAIL:
+        root, = tasks
+        events = seed("history", id=root["id"])["events"]
+        trace.update(writes=writes, notes=root["notes"], steps=[[s["title"], s["completed"]] for s in root["steps"]],
+                     state=root["state"],
+                     candidates=sorted(len(v) for v in root["conflicts"].values()),
+                     history=[ev["op"] for ev in events if ev["op"] in {"resolve_step", "save_task", "update_task"}],
+                     tags=len(seed("workspace_meta")["tags"]))
+    elif mode in EDIT:
         trace.update(writes=writes, saved=[(t["title"], t["notes"], t.get("recurrence")) for t in tasks])
     elif mode in SPACE:
         root, = [task for task in tasks if not task.get("series_id")]
@@ -150,6 +202,36 @@ def verify_space(mode, trace):
             or trace["steps"] != ([] if generate else [True])
             or trace["dates"] != (weekly if generate and not merge else [])):
         raise RuntimeError(f"Unexpected Space behavior at {mode}")
+
+
+def verify_detail(mode, trace):
+    if (trace["errors"] or trace["submits"] != int(mode == "retry-name") or not trace.get("focusKept") or trace["tags"]
+            or any(not same or not trusted for _, same, _, trusted in trace["keys"])):
+        raise RuntimeError(f"Unexpected focus, input or write at {mode}")
+    if mode.startswith("row-"):
+        apply = mode == "row-unrelated"
+        if (not trace["inert"] or not trace["blurred"] or trace["keys"] != [[" ", True, "submit", True]]
+                or trace["writes"] != (["set_task_completed"] if apply else [])
+                or trace["state"] != ("completed" if apply else "open")
+                or trace["notes"] != ("later" if apply else "")):
+            raise RuntimeError(f"Unexpected result after a list read at {mode}")
+    elif mode.startswith("decision"):
+        keep = mode == "decision-unrelated"
+        mouse = mode == "decision-mouse"
+        if (trace["keys"] != ([] if mouse else [[" ", True, "button", True]])
+                or trace["gesture"] != (["mousedown", "mouseup", "click"] if mouse else ["keyup", "click"])
+                or trace["writes"] != (["resolve_step"] if keep else [])
+                or trace["history"].count("resolve_step") != int(keep)
+                or trace["candidates"] != ([] if keep else [2])
+                or (keep and (trace["notes"] != "later" or trace["steps"] != [["Check", True]]))):
+            raise RuntimeError(f"Unexpected conflict decision at {mode}")
+    elif mode == "draft-rename":
+        if (trace["keys"] != [["x", True, "text", True]] or trace["writes"] != ["add_step"]
+                or trace["steps"] != [["x", False]] or not trace.get("blocked")):
+            raise RuntimeError("Draft bypassed task review")
+    elif ([e[0] for e in trace["keys"]] != ["x", "x"] or trace["writes"] != ["save_task", "save_task"]
+          or trace["notes"] != "x" or trace["pendingName"] != "x" or len(trace["history"]) != 1):
+        raise RuntimeError("Replaying the save lost the unconfirmed name or duplicated the write")
 
 
 def main():
@@ -180,6 +262,16 @@ def main():
             result["cases"][mode] = trace
             print(mode, trace, flush=True)
             verify_space(mode, trace)
+        for mode in DETAIL:
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            verify_detail(mode, trace)
+        for mode in invitations.MODES:
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            invitations.verify(mode, trace)
         for mode in (*REVOKE, *ABOUT):
             trace = run_case(tmp, driver, mode)
             result["cases"][mode] = trace

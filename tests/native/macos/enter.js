@@ -2,7 +2,8 @@
 const trace = { keys: [], submits: 0, errors: [] };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(read) {
-  for (let i = 0; i < 100; i++) {
+  const deadline = performance.now() + 8000;
+  while (performance.now() < deadline) {
     const value = read();
     if (value) return value;
     await sleep(50);
@@ -33,7 +34,11 @@ localStorage.setItem(
   }),
 );
 let notify,
-  serial = 0;
+  expires,
+  holdRow = false,
+  replaceAtRead = false,
+  serial = 0,
+  dropSave = mode === "retry-name";
 const callbacks = new Map();
 window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
@@ -57,6 +62,10 @@ window.__TAURI_INTERNALS__ = {
       };
     if (cmd.startsWith("plugin:event")) return 1;
     if (cmd !== "dispatch") throw Error(cmd);
+    if (replaceAtRead && args.op === "sync_status") {
+      args = { ...args, replace: true };
+      replaceAtRead = false;
+    }
     const response = await fetch("/form", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -64,6 +73,20 @@ window.__TAURI_INTERNALS__ = {
     });
     const result = await response.json();
     if (result.error) throw Error(result.error);
+    if (holdRow && args.op === "search_tasks") {
+      holdRow = false;
+      await waitFor(() => document.querySelector(".tasks")?.inert);
+      trace.inert = true;
+      await waitFor(
+        () => document.hasFocus() && document.activeElement === document.body,
+      );
+      trace.blurred = true;
+    }
+    if (args.op === "sync_invite") expires = result.ok.expires_at * 1000;
+    if (dropSave && args.op === "save_task") {
+      dropSave = false;
+      throw Error("Reply lost after commit");
+    }
     return result.ok;
   },
   transformCallback: (fn) => {
@@ -200,6 +223,137 @@ async function exerciseSpace() {
   );
 }
 
+async function exerciseDetail() {
+  if (mode.startsWith("row-")) {
+    const apply = mode === "row-unrelated";
+    target = await find(".tasks:not([inert]) .toggle-complete");
+    await waitFor(() => document.hasFocus());
+    target.focus();
+    window.webkit.messageHandlers.space.postMessage("down");
+    await waitFor(() => trace.keys.length);
+    await window.__TAURI_INTERNALS__.invoke(
+      "dispatch",
+      apply
+        ? { op: "update_task", input: { id: context.task, notes: "later" } }
+        : { op: "rename_list", input: { id: context.list, name: "After" } },
+    );
+    holdRow = true;
+    notify();
+    await waitFor(
+      () => trace.inert && document.querySelector(".tasks:not([inert])"),
+    );
+    window.addEventListener(
+      "keyup",
+      () => {
+        trace.focusKept = document.activeElement === target;
+      },
+      { once: true },
+    );
+    window.webkit.messageHandlers.space.postMessage("up");
+    await waitFor(() =>
+      apply
+        ? target.classList.contains("checked")
+        : document.body.textContent.includes("本次操作未执行"),
+    );
+    return;
+  }
+  (await find(".task-content")).click();
+  const dialog = await find("dialog");
+  const button = (label) =>
+    waitFor(() =>
+      Array.from(dialog.querySelectorAll("button")).find(
+        (b) => (b.getAttribute("aria-label") || b.textContent) === label,
+      ),
+    );
+  const native = window.webkit.messageHandlers;
+  async function typeX(field) {
+    target = await find(field);
+    target.focus();
+    native.press.postMessage("x");
+    await waitFor(() => target.value === "x");
+  }
+  if (mode === "retry-name") {
+    await typeX("dialog textarea");
+    (await button("保存")).click();
+    const retry = await button("重试上次保存");
+    const name = async () => {
+      (await button("标签")).click();
+      (await button("新增标签")).click();
+      return await find('dialog input[aria-label="新增标签"]');
+    };
+    await name();
+    await typeX('dialog input[aria-label="新增标签"]');
+    (await button("标签")).click();
+    await waitFor(() => !target.isConnected);
+    retry.click();
+    await waitFor(() => !retry.isConnected);
+    const pending = await name();
+    await waitFor(() => document.activeElement === pending);
+    trace.focusKept = true;
+    trace.pendingName = pending.value;
+    return;
+  }
+
+  const list = await button("所属清单");
+  const summary = await waitFor(() =>
+    Array.from(dialog.querySelectorAll("summary")).find((s) =>
+      s.textContent.includes("任务步骤"),
+    ),
+  );
+  summary.click();
+  const draft = mode === "draft-rename";
+  const keep = mode === "decision-unrelated";
+  const mouse = mode === "decision-mouse";
+  const position = () => {
+    const rect = target.getBoundingClientRect();
+    return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+  };
+  if (draft) {
+    await typeX('dialog input[aria-label="步骤名称"]');
+  } else {
+    target = await button(keep || mouse ? "保留此版本" : "确认移除");
+    target.focus();
+    target.scrollIntoView({ block: "center" });
+    trace.gesture = [];
+    for (const type of ["mousedown", "mouseup", "keyup", "click"]) {
+      target.addEventListener(type, (event) => {
+        if (event.isTrusted) trace.gesture.push(type);
+      });
+    }
+    if (mouse) native.mouseDown.postMessage(position());
+    else native.space.postMessage("down");
+    await waitFor(() => trace.keys.length || trace.gesture.length);
+  }
+
+  await window.__TAURI_INTERNALS__.invoke(
+    "dispatch",
+    keep
+      ? { op: "update_task", input: { id: context.task, notes: "later" } }
+      : { op: "rename_list", input: { id: context.list, name: "After" } },
+  );
+  notify();
+  // The ordinary editor intentionally keeps its original notes. The
+  // occurrence panel marks a new source version even while collapsed.
+  if (keep) await waitFor(() => dialog.textContent.includes("任务内容已更新"));
+  else await waitFor(() => list.textContent.includes("After"));
+  trace.focusKept = mouse
+    ? target.isConnected
+    : document.activeElement === target;
+  if (draft) {
+    const add = await button("添加");
+    trace.blocked = add.matches(":disabled") && target.value === "x";
+    (await button("确认当前任务")).click();
+    await waitFor(() => !add.matches(":disabled"));
+    add.click();
+  } else if (mouse) native.mouseUp.postMessage(position());
+  else native.space.postMessage("up");
+  await waitFor(() =>
+    dialog.textContent.includes(
+      draft || keep ? "本机已保存" : "本次操作未执行",
+    ),
+  );
+}
+
 async function exerciseRevoke() {
   (await find('[data-nav="ai"]')).click();
   (await find("details.client summary")).click();
@@ -267,6 +421,14 @@ async function exerciseAbout(title) {
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.startsWith("invite-")) {
+      await exerciseInvitation();
+      return;
+    }
+    if (context.task) {
+      await exerciseDetail();
+      return;
+    }
     if (/^(interval|until|ime)-/.test(mode)) {
       await exerciseInput(title);
       return;

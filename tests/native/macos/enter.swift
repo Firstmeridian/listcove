@@ -1,8 +1,7 @@
 import AppKit
 import WebKit
 
-// Deliver keyboard and mouse events to this WKWebView only, without sending
-// global keystrokes or changing the foreground application.
+// Deliver keyboard and mouse events to this WKWebView only. No global input.
 final class Bridge: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "done" {
@@ -13,10 +12,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             exit(0)
         }
         guard let web = message.webView, let window = web.window else { exit(4) }
-        if message.name == "mouse" {
+        if message.name.hasPrefix("mouse") {
             guard let pos = message.body as? [Double], pos.count == 2 else { exit(6) }
             let point = NSPoint(x: pos[0], y: web.bounds.height - pos[1])
             for type in [NSEvent.EventType.leftMouseDown, NSEvent.EventType.leftMouseUp] {
+                if message.name == "mouseDown" && type == .leftMouseUp { continue }
+                if message.name == "mouseUp" && type == .leftMouseDown { continue }
                 let event = NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -58,7 +59,7 @@ let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 let bridge = Bridge()
-for name in ["press", "space", "escape", "mouse", "mark", "done"] {
+for name in ["press", "space", "escape", "mouse", "mouseDown", "mouseUp", "mark", "done"] {
     config.userContentController.add(bridge, name: name)
 }
 let script = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
@@ -68,6 +69,16 @@ let rect = NSRect(x: 0, y: 0, width: 1120, height: 800)
 let window = NSWindow(contentRect: rect, styleMask: .titled, backing: .buffered, defer: false)
 let web = WKWebView(frame: rect, configuration: config)
 window.contentView = web
+if CommandLine.arguments.contains("--focus") {
+    // Only the list tests need a real key window. The application must not
+    // resume a suspended gesture if the user has left the window.
+    app.setActivationPolicy(.accessory)
+    window.title = "ListCove · WKWebView keyboard test"
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    if #available(macOS 14.0, *) { app.activate() }
+    else { app.activate(ignoringOtherApps: true) }
+}
 window.makeFirstResponder(web)
 web.load(URLRequest(url: URL(string: CommandLine.arguments[2])!))
 DispatchQueue.main.asyncAfter(deadline: .now() + 30) { exit(3) }

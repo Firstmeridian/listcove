@@ -57,6 +57,15 @@ export function DraftChoice({
   return <input {...props} {...useDraftCheckbox(checked)} />;
 }
 
+// A picker can already have a new native selection while React still
+// displays the previous choice. Inspect only the affected single picker.
+export function pendingSelection(root: HTMLElement | null) {
+  const selected = root?.querySelector<HTMLInputElement>(
+    'input[type="radio"]:checked',
+  );
+  return !!selected && !selected.defaultChecked;
+}
+
 // An immediate command can be interrupted, rejected or still awaiting a
 // receipt. Display the last confirmed state until its owner updates it.
 export function ActionCheckbox({ checked, onChange, ...props }: ChoiceProps) {

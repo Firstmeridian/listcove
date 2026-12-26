@@ -13,6 +13,7 @@ import { choiceLabels, useCategoryLabels } from "./category-labels";
 import { zoneLabel } from "./zone-picker";
 import {
   outsideControl,
+  pendingSelection,
   Picker,
   useModalDismiss,
   useDraftInput,
@@ -270,6 +271,7 @@ export function Editor({
   useModalDismiss(requestClose);
   const lock = useRef(false),
     composing = useRef<EventTarget | null>(null),
+    listField = useRef<HTMLDivElement>(null),
     form = useRef<HTMLFormElement>(null);
   // Removing a composing field (e.g. a picker) can skip compositionend
   // and even blur. A detached input must never block the next field.
@@ -339,7 +341,19 @@ export function Editor({
   const seen = task
     ? observe(review, task, effectiveList !== task.list_id || !!unsaved)
     : review;
-  if (seen !== review) setReview(seen);
+  // A visible rename is the only automatic change of an accepted target.
+  // Before accepting it, let the mounted controls check for edits that
+  // haven't reached React yet. This finishes in layout, before the next event.
+  const checkRename =
+    task && review.accepted && seen.accepted?.name !== review.accepted.name
+      ? (editing: boolean) =>
+          setReview(
+            editing || pendingSelection(listField.current)
+              ? observe(review, task, true)
+              : seen,
+          )
+      : undefined;
+  if (seen !== review && !checkRename) setReview(seen);
   const hasUnsavedChanges =
     !!original &&
     (incomplete ||
@@ -762,7 +776,7 @@ export function Editor({
                 (!!retry.input.new_list || retry.input.new_tags.length > 0))
             }
           >
-            <div className="field">
+            <div className="field" ref={listField}>
               <span>{t("所属清单", "List")}</span>
               <Picker
                 label={t("所属清单", "List")}
@@ -1019,6 +1033,7 @@ export function Editor({
       {original && (
         <TaskExtras
           review={seen}
+          checkRename={checkRename}
           onConfirm={() => setReview(confirm(seen, task ?? original))}
           readFailed={readFailed}
           lists={listChoices}

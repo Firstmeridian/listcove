@@ -5,7 +5,12 @@ import {
   useLayoutEffect,
   type SyntheticEvent,
 } from "react";
-import { ActionCheckbox, useDraftInput, useDraftSelect } from "./controls";
+import {
+  ActionCheckbox,
+  pendingSelection,
+  useDraftInput,
+  useDraftSelect,
+} from "./controls";
 import { useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
@@ -149,6 +154,7 @@ export function useExtraDrafts() {
 export function TaskExtras({
   task,
   review,
+  checkRename,
   onConfirm,
   readFailed,
   lists,
@@ -163,6 +169,7 @@ export function TaskExtras({
 }: {
   task: Detail;
   review: Review;
+  checkRename?: (editing: boolean) => void;
   onConfirm: () => void;
   readFailed: boolean;
   lists: Category[];
@@ -203,6 +210,7 @@ export function TaskExtras({
   const [shown, show] = useState({ basis, rule: initial });
   const rule = draft?.rule ?? shown.rule;
   const zoneSource = useRef<typeof shown | null>(null);
+  const ruleFields = useRef<HTMLFieldSetElement>(null);
   const stepInput = useDraftInput(step);
   const frequencyInput = useDraftSelect(rule.frequency);
   const startInput = useDraftInput(rule.start);
@@ -210,13 +218,13 @@ export function TaskExtras({
   const intervalInput = useDraftInput(rule.interval);
   const throughInput = useDraftInput(through);
   useLayoutEffect(() => {
-    if (
-      shown.basis === basis &&
-      (task.recurrence ||
-        (shown.rule.start === initial.start &&
-          shown.rule.timezone === initial.timezone))
-    )
-      return;
+    const changed =
+      shown.basis !== basis ||
+      (!task.recurrence &&
+        (shown.rule.start !== initial.start ||
+          shown.rule.timezone !== initial.timezone));
+    if (!changed && !checkRename) return;
+    let edited: RuleDraft | undefined;
     const end = untilInput.ref.current;
     if (!draft && end) {
       const native = {
@@ -227,9 +235,19 @@ export function TaskExtras({
         until: end.validity.badInput ? "" : end.value || null,
       };
       if (JSON.stringify(native) !== JSON.stringify(shown.rule))
-        setDraft({ basis: shown.basis, rule: native });
+        edited = native;
     }
-    show({ basis, rule: initial });
+    if (checkRename) {
+      checkRename(
+        !!trimName(stepInput.ref.current?.value ?? "") ||
+          !!edited ||
+          pendingSelection(ruleFields.current),
+      );
+    }
+    if (changed) {
+      if (edited) setDraft({ basis: shown.basis, rule: edited });
+      show({ basis, rule: initial });
+    }
   });
   const staleRule = !!draft && draft.basis !== basis;
   // Generation copies title, notes, list, priority and tags. The editor may
@@ -676,7 +694,11 @@ export function TaskExtras({
             <Repeat size={17} />
             {t("重复任务", "Recurrence")}
           </summary>
-          <fieldset className="bare section-body" disabled={switching}>
+          <fieldset
+            ref={ruleFields}
+            className="bare section-body"
+            disabled={switching}
+          >
             <div className="columns">
               <label>
                 {t("频率", "Frequency")}

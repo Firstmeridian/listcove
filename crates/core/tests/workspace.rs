@@ -269,6 +269,59 @@ fn independent_occurrence_fields_and_calendar_rules() -> Result<()> {
     Ok(())
 }
 #[test]
+fn generation_checks_the_reviewed_list_before_advancing_coverage() -> Result<()> {
+    let (dir, mut w) = ws()?;
+    let list = w.command("create_list", json!({"name":"Before"}))?;
+    let task = w.command(
+        "save_task",
+        json!({"task":{"title":"Series","list_id":list["id"]}}),
+    )?;
+    let id = &task["id"];
+    let series = w.command(
+        "set_recurrence",
+        json!({"id":id,"start":"2026-12-01","frequency":"daily","timezone":"UTC"}),
+    )?;
+    let renamed = w.command("rename_list", json!({"id":list["id"],"name":"After"}))?;
+    assert_eq!(get(&mut w, id)["version"], series["version"]);
+    let before = w.sync_heads()?;
+    let generate = "generate_occurrences";
+    let mut batch = json!({
+        "id":id, "through":"2026-12-02", "expected_list_version":list["version"]
+    });
+    assert_eq!(
+        w.command(generate, batch.clone()).unwrap_err().to_string(),
+        "expected_version_required"
+    );
+    batch["expected_version"] = series["version"].clone();
+    for invalid in [list["version"].clone(), Value::Null] {
+        batch["expected_list_version"] = invalid;
+        assert_eq!(
+            w.command(generate, batch.clone()).unwrap_err().to_string(),
+            "stale_version"
+        );
+    }
+    batch["expected_list_version"] = renamed["version"].clone();
+    let mut unknown = batch.clone();
+    unknown["list_id"] = list["id"].clone();
+    assert_eq!(
+        w.command(generate, unknown).unwrap_err().to_string(),
+        "unknown_field: list_id"
+    );
+    assert_eq!(w.sync_heads()?, before);
+    drop(w);
+    let mut w = Workspace::open(dir.path())?;
+    assert_eq!(w.command("search_tasks", json!({}))?["total"], 1);
+    let generated = w.command(generate, batch.clone())?;
+    assert_eq!(generated["ids"].as_array().unwrap().len(), 2);
+    for instance in generated["ids"].as_array().unwrap() {
+        assert_eq!(get(&mut w, instance)["list_id"], list["id"]);
+    }
+    batch["expected_version"] = get(&mut w, id)["version"].clone();
+    assert_eq!(w.command(generate, batch)?["ids"], json!([]));
+    Ok(())
+}
+
+#[test]
 fn series_generation_checks_known_list_deletion_and_keeps_offline_instances() -> Result<()> {
     let (dir, mut a) = ws()?;
     let task = a.command(
@@ -666,18 +719,27 @@ fn independent_edits_check_the_reviewed_list_even_when_the_task_version_matches(
         }),
     )?;
     assert_eq!(cleaned["attachments"], json!([]));
-    for (op, mut args) in [
-        ("generate_occurrences", json!({"through":"2026-12-02"})),
-        ("delete_task", json!({})),
+    // Acknowledging that the task is unassigned permits editing it, but
+    // doesn't provide a destination for newly generated tasks.
+    let before = w.sync_heads()?;
+    for (op, mut args, reason) in [
+        (
+            "generate_occurrences",
+            json!({"through":"2026-12-02"}),
+            "recurrence_list_unavailable",
+        ),
+        (
+            "delete_task",
+            json!({}),
+            "unknown_field: expected_list_version",
+        ),
     ] {
         args["id"] = id.clone();
         args["expected_version"] = cleaned["version"].clone();
         args["expected_list_version"] = Value::Null;
-        assert_eq!(
-            w.command(op, args).unwrap_err().to_string(),
-            "unknown_field: expected_list_version"
-        );
+        assert_eq!(w.command(op, args).unwrap_err().to_string(), reason, "{op}");
     }
+    assert_eq!(w.sync_heads()?, before);
     // A real step conflict can also be resolved after reviewing an unassigned task.
     let (_dir, mut concurrent) = fork(&w)?;
     let target = &cleaned["steps"][0]["id"];

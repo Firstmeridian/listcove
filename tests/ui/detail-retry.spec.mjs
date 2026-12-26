@@ -1,4 +1,5 @@
-import { test, expect, draftCategory } from "./fixture.mjs";
+import { join } from "node:path";
+import { test, expect, draftCategory, jump, quick } from "./fixture.mjs";
 
 const stepTitle = "保留这份步骤草稿";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -87,6 +88,292 @@ function originalRequest(app, task) {
   });
   return requests[0];
 }
+
+async function showName(dialog, list) {
+  const create = list ? "新建清单" : "新增标签";
+  await button(dialog, list ? "所属清单" : "标签").click();
+  await button(dialog, create).click();
+  return dialog.getByRole("textbox", { name: create, exact: true });
+}
+
+for (const list of [false, true]) {
+  test(`保存回执丢失后重试仍保留后来输入的未确认名称 · ${list ? "新建清单" : "新增标签"}`, async ({
+    app,
+  }) => {
+    const view = await start(app, false);
+    const { task, same, dialog, save, notes } = view;
+    const committed = await loseReply(app, view);
+    const first = originalRequest(app, task);
+    const before = await facts(app, task.id);
+    expect(before.history.events).toHaveLength(2);
+    const name = "稍后再确认";
+    await (await showName(dialog, list)).fill(name);
+    await notes.click();
+    await expect(await showName(dialog, list)).toHaveValue(name);
+    await notes.click();
+    const replay = app.observeReply("save_task", same);
+    await button(dialog, "重试上次保存").click();
+    expect(await replay).toEqual(committed);
+    expect(app.requests("save_task")).toEqual([first, first]);
+    expect(await facts(app, task.id)).toEqual(before);
+    const kind = list ? "lists" : "tags";
+    const created = async () =>
+      (await app.call("snapshot"))[kind].filter((row) => row.name === name);
+    expect(await created()).toHaveLength(0);
+    await expect(dialog).toBeVisible();
+    const field = await showName(dialog, list);
+    await expect(field).toHaveValue(name);
+    await field.press("Enter");
+    expect(await created()).toHaveLength(0);
+    const next = app.observeReply("save_task", same);
+    await save.click();
+    const saved = await next;
+    await expect(dialog).toHaveCount(0);
+    const requests = app.requests("save_task");
+    expect(requests).toHaveLength(3);
+    expect(requests[2].expected_version).toBe(committed.version);
+    expect(requests[2].idempotency_key).not.toBe(first.idempotency_key);
+    expect(requests[2].task).not.toHaveProperty("notes");
+    await app.restart();
+    expect((await created()).map((row) => row.id)).toEqual([
+      list ? saved.list_id : saved.tag_ids[0],
+    ]);
+    const after = await facts(app, task.id);
+    expect(after.history.events).toHaveLength(3);
+    expect(after.task).toMatchObject({
+      id: task.id,
+      notes: "B",
+      version: saved.version,
+    });
+  });
+}
+
+test("首笔未送达，普通保存和回车不能替新输入重放，重试后可明确放弃两种名称", async ({
+  app,
+}) => {
+  const { task, dialog, same, save, notes } = await start(app, false);
+  app.failNextRead("save_task");
+  await save.click();
+  const alert = dialog.getByRole("alert");
+  await expect(alert).toContainText("保存结果未确认");
+  const first = originalRequest(app, task);
+  for (const list of [false, true]) {
+    await (await showName(dialog, list)).fill(list ? "清单候选" : "标签候选");
+    await notes.click();
+  }
+  await save.click();
+  expect(app.requests("save_task")).toEqual([first]);
+  await expect(alert).toContainText("输入已改变");
+  await dialog.getByLabel("任务标题").press("Enter");
+  await notes.press("Control+Enter");
+  expect(app.requests("save_task")).toEqual([first]);
+  const before = await facts(app, task.id);
+  expect(before.task.version).toBe(task.version);
+  expect(before.history.events).toHaveLength(1);
+  const replay = app.observeReply("save_task", same);
+  await button(dialog, "重试上次保存").click();
+  expect(await replay).toMatchObject({ id: task.id, notes: "B" });
+  expect(app.requests("save_task")).toEqual([first, first]);
+  for (const list of [false, true]) {
+    await expect(await showName(dialog, list)).toHaveValue(
+      list ? "清单候选" : "标签候选",
+    );
+    await notes.click();
+  }
+  await button(dialog, "取消").click();
+  await expect(dialog).toHaveCount(0);
+  await app.restart();
+  const snapshot = await app.call("snapshot");
+  expect(snapshot.lists).toHaveLength(1);
+  expect(snapshot.tags).toEqual([]);
+  expect(snapshot.tasks).toMatchObject([{ id: task.id, notes: "B" }]);
+  expect((await app.call("history", { id: task.id })).events).toHaveLength(2);
+});
+
+for (const moved of [false, true]) {
+  test(`重试时保留分类名并采用新读回，另一窗口${moved ? "改标题后禁止覆盖目标" : "改备注后可另存分类"}`, async ({
+    app,
+  }) => {
+    const view = await start(app, false);
+    const { task, dialog, same, save, notes } = view;
+    const committed = await loseReply(app, view);
+    const name = "后续标签";
+    await (await showName(dialog, false)).fill(name);
+    await notes.click();
+    const first = originalRequest(app, task);
+    const replay = app.holdNextReply("save_task", same);
+    let latest;
+    try {
+      await button(dialog, "重试上次保存").click();
+      expect(await replay.received).toEqual(committed);
+      latest = await anotherWindow(app, view, committed, "其他窗口");
+      if (moved) {
+        latest = await app.call("update_task", {
+          id: task.id,
+          title: "新目标",
+        });
+        const read = app.observeReply("get_task", same);
+        await app.notify();
+        expect((await read).version).toBe(latest.version);
+      }
+    } finally {
+      replay.release();
+    }
+    await replay.delivered;
+    await expect(notes).toHaveValue("其他窗口");
+    const field = await showName(dialog, false);
+    await expect(field).toHaveValue(name);
+    expect(app.requests("save_task")).toEqual([first, first]);
+    await field.press("Enter");
+    if (moved) {
+      await expect(save).toBeDisabled();
+      await expect(dialog.getByRole("alert")).toContainText("重新打开");
+      await notes.press("Control+Enter");
+      expect(app.requests("save_task")).toHaveLength(2);
+    } else {
+      const saved = app.observeReply("save_task", same);
+      await save.click();
+      await saved;
+      expect(app.requests("save_task")[2]).toMatchObject({
+        expected_version: latest.version,
+        new_tags: [{ name }],
+      });
+      expect(app.requests("save_task")[2].task).not.toHaveProperty("notes");
+    }
+    await app.restart();
+    const { tasks, tags } = await app.call("snapshot");
+    expect(tags.map((tag) => tag.name)).toEqual(moved ? [] : [name]);
+    expect(tasks).toMatchObject([
+      {
+        id: task.id,
+        title: latest.title,
+        notes: latest.notes,
+        tag_ids: tags.map((tag) => tag.id),
+      },
+    ]);
+    expect((await app.call("history", { id: task.id })).events).toHaveLength(4);
+  });
+}
+
+for (const calendar of [false, true]) {
+  test(`${calendar ? "日历新增" : "快速新增"}的回执丢失后保持输入锁定，原样重放结束且不创建未确认分类`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    if (calendar) {
+      await jump(page, "calendar");
+      await button(page, "添加任务").click();
+    }
+    const root = calendar ? page.getByRole("dialog") : quick(page);
+    const title = root.getByLabel(calendar ? "任务标题" : "添加待办");
+    await title.fill("一次新增");
+    await (await showName(root, false)).fill("没有确认");
+    await title.click();
+    const drop = app.dropNextReply("save_task");
+    await title.press("Enter");
+    const task = await drop;
+    const first = app.requests("save_task")[0];
+    expect(first.new_tags).toEqual([]);
+    const retry = button(root, "重试上次保存");
+    await expect(retry).toBeEnabled();
+    await expect(title).toBeDisabled();
+    await expect(button(root, "标签")).toBeDisabled();
+    const saved = app.observeReply("save_task");
+    await retry.click();
+    expect(await saved).toEqual(task);
+    if (calendar) await expect(root).toHaveCount(0);
+    else await expect(title).toHaveValue("");
+    expect(app.requests("save_task")).toEqual([first, first]);
+    await app.restart();
+    const { tasks, tags } = await app.call("snapshot");
+    expect(tasks).toMatchObject([{ id: task.id, version: task.version }]);
+    expect(tags).toHaveLength(0);
+    expect((await app.call("history", { id: task.id })).events).toHaveLength(1);
+  });
+}
+
+test("快速新增未送达，重试在恢复备份后才抵达，旧工作区的内容只供复制", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const path = join(app.directory, "source.lcb");
+  const source = await call("save_task", { task: { title: "来自备份" } });
+  await call("backup", { path });
+  await app.restart(true);
+  const old = await call("workspace_meta");
+  const form = quick(page);
+  const title = form.getByLabel("添加待办");
+  await title.fill("旧工作区的草稿");
+  await (await showName(form, true)).fill("未确认清单名");
+  await title.click();
+  app.failNextRead("save_task");
+  await title.press("Enter");
+  const retry = button(form, "重试上次保存");
+  await expect(retry).toBeEnabled();
+  const first = app.requests("save_task")[0];
+  expect(first.expected_workspace_id).toBe(old.workspace_id);
+  const gate = app.holdNextRequest("save_task");
+  try {
+    await retry.click();
+    expect(await gate.received).toEqual(first);
+    expect((await call("restore_backup", { path })).workspace_id).not.toBe(
+      old.workspace_id,
+    );
+  } finally {
+    gate.release();
+  }
+  await expect(gate.delivered).rejects.toThrow("workspace_changed");
+  await expect(title).not.toBeEditable();
+  await expect(title).toHaveValue("旧工作区的草稿");
+  await expect(form).toContainText("未确认清单名");
+  await expect(retry).toHaveCount(0);
+  await title.press("Enter");
+  expect(app.requests("save_task")).toEqual([first, first]);
+  await app.restart();
+  const { tasks, lists } = await call("snapshot");
+  expect(tasks).toMatchObject([{ id: source.id, title: source.title }]);
+  expect(lists).toHaveLength(1);
+});
+
+test("旧保存重试不能提交后来填写的步骤或规则，确认后可分别保存", async ({
+  app,
+}) => {
+  const view = await start(app, false);
+  const { task, dialog, step, same } = view;
+  const committed = await loseReply(app, view);
+  const first = originalRequest(app, task);
+  await dialog.locator("summary").filter({ hasText: "任务步骤" }).click();
+  await step.fill(stepTitle);
+  await dialog.getByText("重复任务", { exact: true }).click();
+  const interval = dialog.getByRole("spinbutton");
+  await interval.fill("3");
+  const replay = app.observeReply("save_task", same);
+  await button(dialog, "重试上次保存").click();
+  expect(await replay).toEqual(committed);
+  expect(app.requests("save_task")).toEqual([first, first]);
+  await expect(interval).toHaveValue("3");
+  await expect(step).toHaveValue(stepTitle);
+  expect(app.requests("add_step")).toEqual([]);
+  expect(app.requests("set_recurrence")).toEqual([]);
+  expect((await facts(app, task.id)).history.events).toHaveLength(2);
+  for (const [op, label] of [
+    ["add_step", "添加"],
+    ["set_recurrence", "保存重复规则"],
+  ]) {
+    const saved = app.observeReply(op, same);
+    await button(dialog, label).click();
+    await saved;
+    expect(app.requests(op)).toHaveLength(1);
+  }
+  await app.restart();
+  const after = await facts(app, task.id);
+  expect(after.task).toMatchObject({
+    notes: "B",
+    steps: [{ title: stepTitle }],
+    recurrence: { interval: 3 },
+  });
+  expect(after.history.events).toHaveLength(4);
+});
 
 for (const back of [true, false]) {
   test(`已提交但丢回执，${back ? "另一窗口把 B 改回 A 后" : "后台刷新后"}原样重试只确认一次写入`, async ({

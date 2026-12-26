@@ -186,6 +186,7 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
   const sent = {
     title: raw.title,
     notes: "B",
+    categoryNames: ["", ""],
     list_id: list.id,
     tag_ids: raw.tag_ids,
     priority: false,
@@ -235,6 +236,37 @@ test("only post-dispatch edits survive retry and concurrent edits are never sile
       retryOverlaps(keep, saved, { ...next, list_id: "moved" }, new Set()),
       true,
       key,
+    );
+  }
+});
+
+test("unconfirmed names survive replay without overriding observed category membership", () => {
+  const saved = { ...raw, notes: "B", version: "v2" };
+  const current = {
+    ...detail,
+    ...saved,
+    version: "v3",
+    tag_ids: ["another-tag"],
+    notes: "newer",
+  };
+  const before = { categoryNames: ["", ""] };
+  const filled = { categoryNames: ["list", "tag"] };
+  assert.equal(changedInputs(filled, structuredClone(filled)).size, 0);
+  assert.deepEqual(
+    [...changedInputs(filled, { categoryNames: ["tag", "list"] })],
+    ["categoryNames"],
+  );
+  for (const categoryNames of [
+    ["list", ""],
+    ["", "tag"],
+    ["list", "tag"],
+  ]) {
+    const keep = changedInputs(before, { categoryNames });
+    assert.deepEqual([...keep], ["categoryNames"]);
+    assert.equal(retryOverlaps(keep, saved, current, new Set()), false);
+    assert.equal(
+      retryOverlaps(keep, saved, { ...current, title: "elsewhere" }, new Set()),
+      true,
     );
   }
 });

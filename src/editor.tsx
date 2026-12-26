@@ -382,6 +382,7 @@ export function Editor({
   const intent = (): Intent => ({
     title,
     notes,
+    categoryNames: [listName[0], tagName[0]],
     priority: important,
     list_id: effectiveList,
     // An external deletion is not a user edit to the original request.
@@ -401,17 +402,7 @@ export function Editor({
       retryConflict
     )
       return;
-    if (retry) {
-      if (!changedInputs(retry.intent, intent()).size) void send(retry);
-      else
-        setError(
-          t(
-            "输入已改变。请先重试上次保存，再单独保存新修改。",
-            "Your draft changed. Retry the previous save before saving new changes.",
-          ),
-        );
-      return;
-    }
+    if (retry) return replay(false);
     if (deadline.error || alarm.error) {
       setExpanded(true);
       return;
@@ -492,13 +483,22 @@ export function Editor({
       },
     });
   }
-  function replay() {
-    if (!retry) return;
+  function replay(explicit: boolean) {
+    if (!retry || isComposing()) return;
     const keep = changedInputs(retry.intent, intent());
     // A partially entered native date and a genuinely empty input both
     // serialize to "". Keep the control mounted while replaying the receipt.
     for (const field of partialDates(form.current))
       keep.add(field.dataset.timeField as keyof Intent);
+    if (keep.size && !explicit) {
+      setError(
+        t(
+          "输入已改变。请先重试上次保存，再单独保存新修改。",
+          "Your draft changed. Retry the previous save before saving new changes.",
+        ),
+      );
+      return;
+    }
     void send(retry, keep);
   }
   async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
@@ -1012,7 +1012,7 @@ export function Editor({
           <button
             type="button"
             disabled={busy || !!pendingExtra}
-            onClick={replay}
+            onClick={() => replay(true)}
           >
             {t("重试上次保存", "Retry previous save")}
           </button>

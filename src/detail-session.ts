@@ -54,6 +54,8 @@ const editorConflicts = (row: Task) =>
 export type Intent = {
   title: string;
   notes: string;
+  // Names in the pickers are local input until explicitly confirmed.
+  categoryNames: [list: string, tag: string];
   list_id: string;
   tag_ids: string[];
   priority: boolean;
@@ -63,11 +65,19 @@ export type Intent = {
 };
 export function changedInputs(submitted: Intent, draft: Intent) {
   return new Set(
-    (Object.keys(submitted) as (keyof Intent)[]).filter(
-      (key) =>
-        submitted[key] !== draft[key] &&
-        JSON.stringify(submitted[key]) !== JSON.stringify(draft[key]),
-    ),
+    (Object.keys(submitted) as (keyof Intent)[]).filter((key) => {
+      const before = submitted[key],
+        now = draft[key];
+      if (before === now) return false;
+      // Every composite input is an ordered sequence of strings. Compare
+      // in place instead of serializing names, notes and selected tag IDs.
+      return (
+        !Array.isArray(before) ||
+        !Array.isArray(now) ||
+        before.length !== now.length ||
+        before.some((value, i) => value !== now[i])
+      );
+    }),
   );
 }
 export function retryOverlaps(
@@ -86,6 +96,9 @@ export function retryOverlaps(
   )
     return true;
   for (const key of keep) {
+    // A pending name does not select a list or tag. Use the latest real
+    // associations, even when a name remains open for editing.
+    if (key === "categoryNames") continue;
     if (
       key === "tag_ids"
         ? !sameTags(saved.tag_ids, current.tag_ids, deletedTags)

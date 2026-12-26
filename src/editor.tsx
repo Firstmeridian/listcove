@@ -57,7 +57,33 @@ import {
   type Refresh,
 } from "./detail-session";
 
-type Attempt = { input: SaveInput; times: EditorTimes; intent: Intent };
+type ExtraInputs = Pick<
+  ReturnType<typeof useExtraDrafts>,
+  "step" | "draft" | "through"
+>;
+type Attempt = {
+  input: SaveInput;
+  times: EditorTimes;
+  intent: Intent;
+  extras: ExtraInputs;
+};
+
+// Independent edits need explicit replay too. Compare the actual pending
+// values, excluding drafts already saved or discarded by their own action.
+function changedStepOrRule(before: ExtraInputs, now: ExtraInputs) {
+  if (now.step !== before.step && trimName(now.step)) return true;
+  if (!now.draft || now.draft === before.draft) return false;
+  const { basis, rule } = now.draft;
+  const previous = before.draft;
+  return (
+    basis !== previous?.basis ||
+    rule.frequency !== previous.rule.frequency ||
+    rule.interval !== previous.rule.interval ||
+    rule.start !== previous.rule.start ||
+    rule.until !== previous.rule.until ||
+    rule.timezone !== previous.rule.timezone
+  );
+}
 
 function partialDates(form: HTMLFormElement | null) {
   // A clock change disables time inputs. They stop matching :invalid,
@@ -476,6 +502,11 @@ export function Editor({
     void send({
       input,
       intent: intent(),
+      extras: {
+        step: drafts.step,
+        draft: drafts.draft,
+        through: drafts.through,
+      },
       times: {
         timezone: zone,
         due: nextDue && "at" in nextDue ? deadline.clock : undefined,
@@ -490,7 +521,14 @@ export function Editor({
     // serialize to "". Keep the control mounted while replaying the receipt.
     for (const field of partialDates(form.current))
       keep.add(field.dataset.timeField as keyof Intent);
-    if (keep.size && !explicit) {
+    // The generation date lives outside the task form. Its blank native
+    // value can also contain a partial date, including before the first save.
+    const changedThrough =
+      drafts.through !== undefined && drafts.through !== retry.extras.through;
+    if (
+      !explicit &&
+      (keep.size || changedThrough || changedStepOrRule(retry.extras, drafts))
+    ) {
       setError(
         t(
           "输入已改变。请先重试上次保存，再单独保存新修改。",
@@ -499,9 +537,13 @@ export function Editor({
       );
       return;
     }
-    void send(retry, keep);
+    void send(retry, keep, changedThrough || drafts.through === "");
   }
-  async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
+  async function send(
+    attempt: Attempt,
+    keep = new Set<keyof Intent>(),
+    keepThrough = false,
+  ) {
     if (detached || lock.current || pendingExtra) return;
     lock.current = true;
     setBusy(true);
@@ -511,7 +553,7 @@ export function Editor({
     try {
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
-      if (!original || (!unsaved && !keep.size)) {
+      if (!original || (!unsaved && !keep.size && !keepThrough)) {
         saved(receipt.task.version);
         return;
       }
@@ -951,6 +993,17 @@ export function Editor({
               {error}
             </div>
           )}
+          {savedInPlace &&
+            !hasUnsavedChanges &&
+            !unsaved &&
+            drafts.through !== undefined && (
+              <p className="meta" role="status">
+                {t(
+                  "任务已保存。请核对生成截止日，再单独生成实例。",
+                  "Task saved. Check the end date and generate occurrences separately.",
+                )}
+              </p>
+            )}
           {unsaved && (
             <p className="meta" role="status">
               {savedInPlace &&

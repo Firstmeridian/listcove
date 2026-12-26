@@ -344,6 +344,9 @@ test("旧保存重试不能提交后来填写的步骤或规则，确认后可�
   const first = originalRequest(app, task);
   await dialog.locator("summary").filter({ hasText: "任务步骤" }).click();
   await step.fill(stepTitle);
+  await view.save.click();
+  expect(app.requests("save_task")).toEqual([first]);
+  await expect(dialog.getByRole("alert")).toContainText("输入已改变");
   await dialog.getByText("重复任务", { exact: true }).click();
   const interval = dialog.getByRole("spinbutton");
   await interval.fill("3");
@@ -374,6 +377,153 @@ test("旧保存重试不能提交后来填写的步骤或规则，确认后可�
   });
   expect(after.history.events).toHaveLength(4);
 });
+
+test("重试按规则草稿原文核对，改后不能回车代重试，改回原文可原样重试", async ({
+  app,
+}) => {
+  const view = await start(app, false);
+  const { dialog, task, notes, same } = view;
+  await dialog.getByText("重复任务", { exact: true }).click();
+  const interval = dialog.getByRole("spinbutton");
+  await interval.fill("2");
+  const receipt = await loseReply(app, view);
+  const first = originalRequest(app, task);
+  await interval.fill("02");
+  await notes.press("Control+Enter");
+  expect(app.requests("save_task")).toEqual([first]);
+  await expect(interval).toHaveValue("02");
+  await interval.fill("2");
+  const until = dialog.getByLabel("结束日期（可选）");
+  await until.press("1");
+  expect(await until.evaluate((el) => el.validity.badInput)).toBe(true);
+  await dialog.getByLabel("任务标题").press("Enter");
+  expect(app.requests("save_task")).toEqual([first]);
+  await until.press("Backspace");
+  expect(await until.evaluate((el) => el.validity.badInput)).toBe(false);
+  const replay = app.observeReply("save_task", same);
+  await notes.press("Control+Enter");
+  expect(await replay).toEqual(receipt);
+  expect(app.requests("save_task")).toEqual([first, first]);
+  await expect(interval).toHaveValue("2");
+  expect(app.requests("set_recurrence")).toEqual([]);
+  await app.restart();
+  const after = await facts(app, task.id);
+  expect(after.task.version).toBe(receipt.version);
+  expect(after.task.recurrence).toBeFalsy();
+  expect(after.history.events).toHaveLength(2);
+});
+
+test("生成截止日从空白变成半填时不代发未送达的保存，清空后可直接重试", async ({
+  app,
+}) => {
+  const { dialog, task, notes, save, same } = await start(app, false);
+  await dialog.getByText("重复任务", { exact: true }).click();
+  const through = dialog.getByLabel("生成实例至");
+  await through.fill("");
+  app.failNextRead("save_task");
+  await save.click();
+  await expect(button(dialog, "重试上次保存")).toBeEnabled();
+  const first = originalRequest(app, task);
+  await through.press("1");
+  await expect(through).toHaveValue("");
+  expect(await through.evaluate((el) => el.validity.badInput)).toBe(true);
+  await notes.press("Control+Enter");
+  expect(app.requests("save_task")).toEqual([first]);
+  expect((await app.call("get_task", { id: task.id })).notes).toBe("A");
+  await through.press("Backspace");
+  await expect(through).toHaveValue("");
+  expect(await through.evaluate((el) => el.validity.badInput)).toBe(false);
+  const replay = app.observeReply("save_task", same);
+  await notes.press("Control+Enter");
+  expect((await replay).notes).toBe("B");
+  expect(app.requests("save_task")).toEqual([first, first]);
+  await expect(dialog).toHaveCount(0);
+  await app.restart();
+  const after = await facts(app, task.id);
+  expect(after.task.notes).toBe("B");
+  expect(after.history.events).toHaveLength(2);
+});
+
+for (const partial of [true, false]) {
+  test(`重试保留后来${partial ? "半填" : "手选"}的生成截止日，生成实例后可正常保存关闭`, async ({
+    app,
+  }) => {
+    const { page, call } = app;
+    await page.clock.setFixedTime(new Date("2026-12-01T05:00:00Z"));
+    const { id } = await call("save_task", {
+      task: { title: "模板", notes: "A" },
+    });
+    const start = "2027-01-01",
+      end = "2027-01-08";
+    const task = await call("set_recurrence", {
+      id,
+      frequency: "weekly",
+      start,
+      timezone: "UTC",
+    });
+    await page.reload();
+    const view = await edit(app, page, task);
+    const { dialog, notes, same, save } = view;
+    await notes.fill("B");
+    const receipt = await loseReply(app, { ...view, task });
+    const first = originalRequest(app, task);
+    const before = await facts(app, id);
+    await dialog.getByText("重复任务", { exact: true }).click();
+    const through = dialog.getByLabel("生成实例至");
+    const generate = button(dialog, "生成实例");
+    await expect(through).toHaveValue("2026-12-01");
+    if (partial) await through.press("Backspace");
+    else await through.fill(end);
+    const unfinished = () => through.evaluate((el) => el.validity.badInput);
+    expect(await unfinished()).toBe(partial);
+    if (!partial) {
+      await dialog.getByLabel("任务标题").press("Enter");
+      expect(app.requests("save_task")).toEqual([first]);
+    }
+    const replay = app.observeReply("save_task", same);
+    await button(dialog, "重试上次保存").click();
+    expect(await replay).toEqual(receipt);
+    expect(app.requests("save_task")).toEqual([first, first]);
+    expect(app.requests("generate_occurrences")).toEqual([]);
+    expect(await facts(app, id)).toEqual(before);
+    expect(await dialog.count()).toBe(1);
+    await expect(through).toHaveValue(partial ? "" : end);
+    expect(await unfinished()).toBe(partial);
+    const pending = dialog
+      .getByRole("status")
+      .filter({ hasText: "生成截止日" });
+    await expect(pending).toBeVisible();
+    if (partial) {
+      await expect(generate).toBeDisabled();
+      await through.fill(end);
+    }
+    const generated = app.observeReply("generate_occurrences", same);
+    await generate.click();
+    expect((await generated).ids).toHaveLength(2);
+    await expect(through).toHaveValue(end);
+    await expect(pending).toHaveCount(0);
+    await notes.fill("C");
+    const written = app.observeReply("save_task", same);
+    await save.click();
+    expect((await written).notes).toBe("C");
+    await expect(dialog).toHaveCount(0);
+    expect(app.requests("generate_occurrences")).toMatchObject([
+      { id, through: end },
+    ]);
+    await app.restart();
+    const tasks = (await call("snapshot")).tasks;
+    expect(tasks.find((t) => t.id === id).notes).toBe("C");
+    expect(
+      tasks
+        .filter((t) => t.series_id === id)
+        .map((t) => [t.original_date, t.notes])
+        .sort(),
+    ).toEqual([
+      [start, "B"],
+      [end, "B"],
+    ]);
+  });
+}
 
 for (const back of [true, false]) {
   test(`已提交但丢回执，${back ? "另一窗口把 B 改回 A 后" : "后台刷新后"}原样重试只确认一次写入`, async ({

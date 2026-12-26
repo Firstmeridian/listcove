@@ -45,6 +45,12 @@ type Rule = NonNullable<Task["recurrence"]>;
 // typing "1e02" changes the intended interval from 100 to 12.
 type RuleDraft = Omit<Rule, "interval"> & { interval: string };
 
+// Partial and cleared dates both expose input.value === "". Check the
+// native segments on keyup and blur too, since change may not fire.
+function dateInput(input: HTMLInputElement) {
+  return input.validity.badInput ? "" : input.value || null;
+}
+
 // Number("365.0000000000000001") rounds to 365. Check the decimal
 // places of the original input without expanding the exponent.
 function hasFraction(text: string) {
@@ -148,7 +154,10 @@ export function useExtraDrafts() {
   const [draft, setDraft] = useState<{ basis: string; rule: RuleDraft } | null>(
     null,
   );
-  return { step, setStep, draft, setDraft };
+  // A hand-edited generation limit is input for a separate action. It is
+  // neither part of the recurrence rule nor the automatically advancing day.
+  const [through, setThrough] = useState<string | null>();
+  return { step, setStep, draft, setDraft, through, setThrough };
 }
 
 export function TaskExtras({
@@ -191,8 +200,10 @@ export function TaskExtras({
     key.startsWith("step."),
   );
   const { zone, day, switching } = useClock();
-  const [chosenThrough, setThrough] = useState<string>();
-  const through = chosenThrough ?? day;
+  const [generatedThrough, setGeneratedThrough] = useState<string>();
+  const selectedThrough =
+    drafts.through === undefined ? (generatedThrough ?? day) : drafts.through;
+  const through = selectedThrough ?? "";
   const savedRule = task.recurrence ?? {
     frequency: "weekly",
     start: task.planned_date || day,
@@ -232,7 +243,7 @@ export function TaskExtras({
         frequency: frequencyInput.ref.current?.value ?? shown.rule.frequency,
         interval: intervalInput.ref.current?.value ?? shown.rule.interval,
         start: startInput.ref.current?.value ?? shown.rule.start,
-        until: end.validity.badInput ? "" : end.value || null,
+        until: dateInput(end),
       };
       if (JSON.stringify(native) !== JSON.stringify(shown.rule))
         edited = native;
@@ -273,10 +284,14 @@ export function TaskExtras({
   function readUntil({
     currentTarget: input,
   }: SyntheticEvent<HTMLInputElement>) {
-    // A partial date ("") and an intentional clear (null) can alternate
-    // without changing input.value or firing a native change event.
-    const until = input.validity.badInput ? "" : input.value || null;
+    const until = dateInput(input);
     if (until !== rule.until) editRule({ until });
+  }
+  function readThrough({
+    currentTarget: input,
+  }: SyntheticEvent<HTMLInputElement>) {
+    const value = dateInput(input);
+    if (value !== selectedThrough) drafts.setThrough(value);
   }
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -351,6 +366,12 @@ export function TaskExtras({
       throw Error("missing_task_basis");
     try {
       await call(op, { ...writeTarget, through });
+      // Keep the chosen date visible, but a successful action has consumed
+      // this input. An untouched default must still follow the local day.
+      if (drafts.through !== undefined) {
+        setGeneratedThrough(through);
+        drafts.setThrough(undefined);
+      }
       refresh();
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
@@ -859,7 +880,9 @@ export function TaskExtras({
                 type="date"
                 {...throughInput}
                 aria-invalid={!through}
-                onChange={(e) => setThrough(e.target.value)}
+                onChange={readThrough}
+                onKeyUp={readThrough}
+                onBlur={readThrough}
               />
             </label>
             {!through && (

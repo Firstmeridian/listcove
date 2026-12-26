@@ -37,7 +37,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file xvfb xdotool dbus-x11 dunst
       - name: Verify toolchain and locked dependencies
+        # Stop on the first failed native command on Windows as well.
+        shell: bash
         run: |
+          set -e
           npm install -g npm@11.21.3
           node --version
           npm --version
@@ -46,9 +49,9 @@ jobs:
           npm ci
           cargo fetch --locked
       - name: Check real core and host on this OS
-        run: |
-          cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
-          cargo build --locked -p listcove-host --example form_driver
+        run: cargo test --locked -p listcove-core -p listcove-host -p listcove-lan
+      - name: Build the driver for the installation checks
+        run: cargo build --locked -p listcove-host --example form_driver
       - name: Build pinned schema-1 fixture and current native installer
         run: python scripts/platform/build.py --out artifacts/packages
       - name: Install, launch, write, upgrade and reopen on macOS

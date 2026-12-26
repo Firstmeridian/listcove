@@ -1,28 +1,16 @@
 import { DraftChoice, useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
-import { useState } from "react";
+import { scopeOwner, useScopeQuery, type FilterScope } from "./filter-scope";
+import { useLayoutEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileDown, FileUp, ArchiveRestore } from "lucide-react";
 import {
   call,
   available,
   errorMessage,
-  useClock,
   useText,
-  type Query,
-  type Category,
   type WorkspaceMeta,
 } from "./model";
-
-function hasUnavailable(items: Category[], selected?: string[]) {
-  if (!Array.isArray(selected) || !selected.length) return false;
-  const missing = new Set(selected);
-  for (const item of items) {
-    if (!item.deleted) missing.delete(item.id);
-    if (!missing.size) return false;
-  }
-  return true;
-}
 
 type Counts = {
   tasks: number;
@@ -40,13 +28,13 @@ type Counts = {
 export function DataSettings({
   quickDraft,
   data,
-  query,
+  filterScope,
   selected,
   refresh,
 }: {
   quickDraft: boolean;
   data: WorkspaceMeta;
-  query: Query | null;
+  filterScope: FilterScope | undefined;
   selected: string[] | null;
   refresh: () => void;
 }) {
@@ -90,17 +78,12 @@ export function DataSettings({
   const scopeInput = useDraftSelect(scope);
   const groupInput = useDraftSelect(chosenGroup);
   const listInput = useDraftSelect(chosenList);
-  const { switching } = useClock();
-  const emptyFilter = scope === "filter" && query === null;
+  const { query, notice, verifyClock } = useScopeQuery(filterScope);
   const filter = scope === "filter" ? query : null;
-  const missingLists = hasUnavailable(data.lists, filter?.list_ids);
-  const missingTags = hasUnavailable(data.tags, filter?.tag_ids);
   const canPreview =
     outdated !== data.revision &&
-    !emptyFilter &&
+    (scope !== "filter" || !!filter) &&
     (scope !== "selected" || !!selected?.length) &&
-    !missingLists &&
-    !missingTags &&
     (scope !== "list" || !!list) &&
     (scope !== "group" || !!group);
   const options = {
@@ -132,6 +115,15 @@ export function DataSettings({
           : undefined;
   const key = JSON.stringify(options),
     valid = canPreview && preview?.key === key && preview.data === data;
+  // A native dialog may stay open across a clock change or workspace
+  // switch. The host's revision check alone cannot detect a new local day.
+  const activePreview = useRef<typeof preview>(null);
+  useLayoutEffect(() => {
+    activePreview.current = valid ? preview : null;
+    return () => {
+      activePreview.current = null;
+    };
+  }, [valid, preview]);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -140,7 +132,15 @@ export function DataSettings({
       await fn();
     } catch (e) {
       const message = errorMessage(e);
-      if (message === "workspace_changed") {
+      if (message === "export_scope_changed") {
+        setPreview(null);
+        setError(
+          t(
+            "导出范围已变化，请重新预览。",
+            "The export scope changed. Preview it again.",
+          ),
+        );
+      } else if (message === "workspace_changed") {
         setIncoming(null);
         refresh();
         setError(
@@ -259,27 +259,7 @@ export function DataSettings({
             )}
           </p>
         )}
-        {!switching && emptyFilter && (
-          <p className="meta">
-            {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
-          </p>
-        )}
-        {missingLists && (
-          <p className="meta">
-            {t(
-              "筛选中的清单已不可用，请返回任务列表重新设置筛选。",
-              "A filtered list is unavailable. Return to the task list to update your filters.",
-            )}
-          </p>
-        )}
-        {missingTags && (
-          <p className="meta">
-            {t(
-              "筛选中的标签已不可用，请返回任务列表重新设置筛选。",
-              "A filtered tag is unavailable. Return to the task list to update your filters.",
-            )}
-          </p>
-        )}
+        {scope === "filter" && notice && <p className="meta">{notice}</p>}
         {scope === "selected" && (
           <p>
             {selected === null
@@ -333,13 +313,14 @@ export function DataSettings({
             onClick={() =>
               void run(async () => {
                 setPreview(null);
+                if (scope === "filter" && query) await verifyClock();
                 const result = await call<{
                   tasks: number;
                   files: number;
                   revision: string;
                 }>("preview_export", {
                   ...options,
-                  expected_workspace_id: data.workspace_id,
+                  ...scopeOwner(data),
                 });
                 // Category labels and selected rows describe an earlier
                 // snapshot. A date-only query uses no names from that snapshot.
@@ -381,8 +362,12 @@ export function DataSettings({
                     });
                     if (path) {
                       try {
+                        if (scope === "filter" && query) await verifyClock();
+                        if (activePreview.current !== preview)
+                          throw Error("export_scope_changed");
                         await call("file_export", {
                           path,
+                          ...scopeOwner(data),
                           expected_revision: preview.revision,
                           ...options,
                         });

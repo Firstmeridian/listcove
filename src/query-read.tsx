@@ -14,8 +14,15 @@ export function useQueryRead<T>(
   operation: "search_tasks" | "stats" | { projectTasks: (tasks: Task[]) => T },
   query: Query | null,
   revision: number | string,
-  delay = 0,
-  workspace?: string,
+  {
+    delay = 0,
+    workspace,
+    beforeRead,
+  }: {
+    delay?: number;
+    workspace?: string;
+    beforeRead?: () => Promise<void>;
+  } = {},
 ) {
   const t = useText();
   const [reply, setReply] = useState<Reply<T>>();
@@ -32,24 +39,29 @@ export function useQueryRead<T>(
       return;
     }
     let active = true;
+    const failed = (e: unknown) => {
+      if (active) setReply({ key, revision, error: errorMessage(e) });
+    };
     const read = () => {
+      if (!active) return;
       const result =
         typeof operation === "string"
           ? call<T>(operation, query)
           : call<{ tasks: Task[] }>("search_tasks", query).then(({ tasks }) =>
               operation.projectTasks(tasks),
             );
-      void result.then(
-        (value) => {
-          if (active) setReply({ key, revision, value });
-        },
-        (e) => {
-          if (active) setReply({ key, revision, error: errorMessage(e) });
-        },
-      );
+      void result.then((value) => {
+        if (active) setReply({ key, revision, value });
+      }, failed);
     };
-    const timer = delay ? setTimeout(read, delay) : undefined;
-    if (!delay) read();
+    // A scope check belongs to this read. Changing views while it waits
+    // must not dispatch the old query once the check has returned.
+    const start = () => {
+      if (beforeRead) void beforeRead().then(read, failed);
+      else read();
+    };
+    const timer = delay ? setTimeout(start, delay) : undefined;
+    if (!delay) start();
     return () => {
       active = false;
       clearTimeout(timer);
@@ -75,6 +87,7 @@ export function useQueryRead<T>(
     ) : null;
   return {
     value: current?.value,
+    error: current?.error,
     // Only use this to maintain layout while interactions are disabled.
     previous: matching?.value,
     failure,
@@ -105,8 +118,7 @@ export function useTaskRead(
     { projectTasks: (tasks) => ({ tasks, after }) },
     query,
     revision,
-    delay,
-    workspace,
+    { delay, workspace },
   );
   const active = !!query;
   const awaiting = useMemo(

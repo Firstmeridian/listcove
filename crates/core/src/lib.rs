@@ -296,6 +296,9 @@ impl Workspace {
     pub fn directory(&self) -> &Path {
         &self.root
     }
+    pub fn writer_id(&self) -> &str {
+        &self.writer
+    }
     pub fn workspace_id(&self) -> Result<String> {
         Ok(read(&self.doc, "workspace")?
             .context("missing workspace")?

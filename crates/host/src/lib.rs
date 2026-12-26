@@ -30,15 +30,21 @@ pub fn local_command(
         op,
         "save_task" | "create_list" | "create_tag" | "create_group"
     );
-    if ui_receipt
-        || matches!(
-            op,
-            "file_import" | "backup" | "save_view" | "preview_export"
-        )
-    {
+    let scoped = matches!(op, "stats" | "preview_export" | "file_export");
+    if ui_receipt || scoped || matches!(op, "file_import" | "backup" | "save_view") {
         let fields = input.as_object_mut().context("invalid_object")?;
         if let Some(expected) = fields.remove("expected_workspace_id") {
             ensure!(expected == db.workspace_id()?, "workspace_changed");
+        }
+        // Restoring the same snapshot into a new installation retains the
+        // workspace UUID and document heads, but not this local writer.
+        if scoped && let Some(expected) = fields.remove("expected_writer_id") {
+            ensure!(expected == db.writer_id(), "workspace_changed");
+        }
+        if op == "stats"
+            && let Some(expected) = fields.remove("expected_revision")
+        {
+            ensure!(expected == db.sync_heads()?, "stale_version");
         }
         if ui_receipt && let Some(key) = fields.remove("idempotency_key") {
             return db.command_idempotent(

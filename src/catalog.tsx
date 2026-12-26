@@ -323,8 +323,7 @@ export function Catalog({
     { projectTasks },
     { view: "all" },
     data.revision,
-    0,
-    JSON.stringify([data.workspace_id, data.writer_id]),
+    { workspace: JSON.stringify([data.workspace_id, data.writer_id]) },
   );
   return (
     <div className="page-stack">

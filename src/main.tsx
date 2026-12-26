@@ -68,7 +68,8 @@ import {
 } from "./detail-session";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
-import { Calendar, resolveScope, type FilterScope } from "./calendar";
+import { Calendar } from "./calendar";
+import { useTaskScope } from "./filter-scope";
 import { Settings } from "./settings";
 import { About, appIcon, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
@@ -142,6 +143,11 @@ type Draft = {
   checking?: boolean;
   attempt?: number;
 };
+function sameWorkspace(a: WorkspaceMeta | null, b: WorkspaceMeta | null) {
+  return (
+    !!a && a.workspace_id === b?.workspace_id && a.writer_id === b.writer_id
+  );
+}
 function Workspace({
   prefs,
   setPrefs,
@@ -203,13 +209,6 @@ function Workspace({
     main = useRef<HTMLElement>(null),
     restoreScroll = useRef(true),
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
-  const [scope, setScope] = useState<FilterScope>(() =>
-    localRead("scope", { view: "all" }),
-  );
-  const currentScope = switching ? null : resolveScope(scope, day);
-  const activeScope = currentScope
-    ? { ...currentScope, timezone: zone, today: day }
-    : null;
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
   const taskPage =
@@ -230,6 +229,7 @@ function Workspace({
   };
   const labels = useMemo(() => categoryLabels(data, lang), [data, lang]);
   const workspace = JSON.stringify([data?.workspace_id, data?.writer_id]);
+  const [scope, setScope] = useTaskScope(workspace);
   // Keep an unsaved quick entry attached to its source, including edits
   // typed while another window or a pairing request adopts a workspace.
   const previous =
@@ -289,11 +289,7 @@ function Workspace({
       if (identity !== currentIdentity.current) {
         const snapshot = { ...result, catalog: tagCatalog(result.tags) };
         const previous = latestMeta.current;
-        const switched =
-          previous &&
-          (previous.workspace_id !== result.workspace_id ||
-            previous.writer_id !== result.writer_id);
-        if (switched) {
+        if (previous && !sameWorkspace(previous, result)) {
           // A fresh workspace can still have a calendar creation dialog.
           // Keep its native inputs mounted against the old directory.
           setDetail((d) =>
@@ -303,7 +299,6 @@ function Workspace({
           setSelection(new Map());
           setDetailRefresh(undefined);
           setFilters({});
-          setScope({ view: "all" });
         }
         currentIdentity.current = identity;
         latestMeta.current = snapshot;
@@ -359,11 +354,8 @@ function Workspace({
     localWrite("filters", filters);
   }, [filters]);
   useEffect(() => {
-    localWrite("scope", scope);
-  }, [scope]);
-  useEffect(() => {
-    if (taskPage) setScope(query);
-  }, [key, taskPage]);
+    if (taskPage && data) setScope(query);
+  }, [key, taskPage, setScope]);
   useEffect(() => {
     if (main.current && restoreScroll.current && (!taskPage || ready)) {
       main.current.scrollTop = scroll.current[page] || 0;
@@ -471,12 +463,7 @@ function Workspace({
     // A receipt may follow Escape and even the first post-Escape query.
     // Protect the list again, even if someone reopened a different task.
     // Only the original session can close its editor.
-    if (
-      !current &&
-      (!version ||
-        latestMeta.current?.workspace_id !== data?.workspace_id ||
-        latestMeta.current?.writer_id !== data?.writer_id)
-    )
+    if (!current && (!version || !sameWorkspace(latestMeta.current, data)))
       return;
     if (detail.id && (calendar || version || recheck)) {
       setDetailRefresh({
@@ -604,6 +591,7 @@ function Workspace({
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
   const selectTask = async (task: Task, checked: boolean) => {
+    if (!sameWorkspace(latestMeta.current, data)) return;
     const mark = (state?: "checking" | "selected") =>
       setSelection((previous) => {
         const next = new Map(previous);
@@ -621,8 +609,11 @@ function Workspace({
         expected_query: query,
         expected_version: task.version,
       });
-      mark("selected");
+      // A switch resets selection. A delayed check from the old UI must
+      // neither reselect its row nor undo a newer choice of the same ID.
+      if (sameWorkspace(latestMeta.current, data)) mark("selected");
     } catch (e) {
+      if (!sameWorkspace(latestMeta.current, data)) return;
       mark();
       refresh();
       setError(
@@ -895,7 +886,7 @@ function Workspace({
                   <AiAccess key={workspace} data={data} refresh={refresh} />
                 )}
                 {page === "stats" && (
-                  <Statistics scope={activeScope} revision={revision} />
+                  <Statistics scope={scope} data={data} refresh={refresh} />
                 )}
                 {page === "devices" && (
                   <Devices
@@ -908,7 +899,7 @@ function Workspace({
                   <DataSettings
                     quickDraft={quickDraft}
                     data={data}
-                    query={activeScope}
+                    filterScope={scope}
                     selected={
                       Array.from(selection.values()).includes("checking")
                         ? null

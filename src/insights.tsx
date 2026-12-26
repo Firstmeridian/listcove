@@ -11,6 +11,7 @@ import {
 } from "./issuance";
 import { useCategoryLabels } from "./category-labels";
 import { useQueryRead } from "./query-read";
+import { scopeOwner, useScopeQuery, type FilterScope } from "./filter-scope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChartNoAxesCombined,
@@ -30,7 +31,6 @@ import {
   useLanguage,
   useDate,
   useText,
-  type Query,
   type WorkspaceMeta,
 } from "./model";
 
@@ -832,10 +832,12 @@ type Stats = {
 };
 export function Statistics({
   scope,
-  revision,
+  data,
+  refresh,
 }: {
-  scope: Query | null;
-  revision: number;
+  scope: FilterScope | undefined;
+  data: WorkspaceMeta;
+  refresh: () => void;
 }) {
   const t = useText(),
     [filtered, setFiltered] = useState(false);
@@ -843,8 +845,30 @@ export function Statistics({
   const tagNames = useCategoryLabels().tags;
   const { zone, switching } = useClock();
   const lang = useLanguage();
-  const query = switching ? null : filtered ? scope : { timezone: zone };
-  const { value: s, failure } = useQueryRead<Stats>("stats", query, revision);
+  const current = useScopeQuery(scope);
+  const query = switching
+    ? null
+    : filtered
+      ? current.query
+      : { timezone: zone };
+  // The host may already have switched while the directory notification
+  // is still in flight. Counts and tag labels must use the same snapshot.
+  const request = query && {
+    ...query,
+    ...scopeOwner(data),
+    expected_revision: data.revision,
+  };
+  const {
+    value: s,
+    failure,
+    error,
+  } = useQueryRead<Stats>("stats", request, data.revision, {
+    beforeRead: filtered ? current.verifyClock : undefined,
+  });
+  const stale = error === "workspace_changed" || error === "stale_version";
+  useEffect(() => {
+    if (stale) refresh();
+  }, [stale, refresh]);
   const city = zoneLabel(s?.timezone ?? zone, lang);
   return (
     <div className="page-stack">
@@ -870,11 +894,7 @@ export function Statistics({
           )}
         </PageHelp>
       </div>
-      {!switching && !query && (
-        <p role="status">
-          {t("当前筛选没有匹配的任务", "No tasks match the current filter")}
-        </p>
-      )}
+      {filtered && current.notice && <p role="status">{current.notice}</p>}
       {s && (
         <>
           <div className="metrics">
@@ -918,7 +938,13 @@ export function Statistics({
           </section>
         </>
       )}
-      {failure}
+      {stale ? (
+        <p role="status">
+          {t("正在重新核对统计范围…", "Checking the statistics scope…")}
+        </p>
+      ) : (
+        failure
+      )}
     </div>
   );
 }

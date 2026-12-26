@@ -1,13 +1,40 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import {
   call,
   type Clock,
   DesktopClock,
   errorMessage,
+  Preferences,
   systemTimezone,
   useClock,
   useText,
 } from "./model";
+
+// A native picker can stay open past midnight. The window's refresh on
+// focus may still be in flight, or the next minute tick may not have run.
+// Only relative filters need another civil-day calculation.
+export function useScopeClock() {
+  const { zone, day, system, retry } = useClock();
+  const fixed = useContext(Preferences).timezone;
+  const changedZone = () => !fixed && systemTimezone() !== system;
+  return async (relative: boolean) => {
+    if (!relative && !changedZone()) return true;
+    for (let attempt = 0; attempt < 2 && !changedZone(); attempt++) {
+      const at = new Date().toISOString();
+      const current = await call<{ day: string }>("desktop_clock", {
+        timezone: zone,
+        at,
+      });
+      if (current.day !== day || changedZone()) break;
+      // A delayed response can itself straddle the boundary. Recheck once
+      // if the sampled minute changed before it came back.
+      if (at.slice(0, 16) === new Date().toISOString().slice(0, 16))
+        return true;
+    }
+    retry?.();
+    return false;
+  };
+}
 
 // Render inside the current modal when one is open so retry is reachable.
 export function ClockNotice() {

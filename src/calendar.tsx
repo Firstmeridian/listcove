@@ -1,6 +1,7 @@
 import { useDraftSelect } from "./controls";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
+import { bounded, type FilterScope } from "./filter-scope";
 import { useContext, useState, useEffect, type RefObject } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
@@ -15,28 +16,6 @@ import {
   type Query,
   type Task,
 } from "./model";
-
-// Keep the automatic selection relative, including when the user switches
-// straight to statistics or export before the new clock has returned.
-export type FilterScope = Query | { calendarToday: Query } | null;
-
-function bounded(base: Query, lower: string, upper: string): Query | null {
-  const from = base.from && base.from > lower ? base.from : lower;
-  const to = base.to && base.to < upper ? base.to : upper;
-  return from > to ? null : { ...base, from, to };
-}
-
-export function resolveScope(scope: FilterScope, today: string) {
-  if (!scope || typeof scope !== "object") return null;
-  if ("calendarToday" in scope) {
-    const base = scope.calendarToday;
-    return base && (base.dimension === "planned" || base.dimension === "due")
-      ? bounded(base, today, today)
-      : null;
-  }
-  // Earlier builds persisted a disjoint selection as reversed bounds.
-  return scope.from && scope.to && scope.from > scope.to ? null : scope;
-}
 
 function taskEntry(id: string, query: Query) {
   return `calendar-${query.dimension}-${query.undated ? "undated" : query.from}-${id}`;
@@ -122,10 +101,12 @@ export function Calendar({
     : {
         calendarToday: { ...query, today: undefined, timezone: undefined },
       };
+  // The publisher changes when a fresh host adopts another workspace, even
+  // if the selected day and every filter happen to be identical.
   const targetKey = JSON.stringify(filter);
   useEffect(() => {
     scope(filter);
-  }, [targetKey]);
+  }, [scope, targetKey]);
   // Choosing another day in this month reuses a single unpaginated query.
   const monthQuery = switching ? null : bounded(query, from, to);
   const monthRead = useTaskRead(monthQuery, revision, refreshing, workspace);

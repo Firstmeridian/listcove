@@ -851,7 +851,7 @@ function Workspace({
                         [page]: { sort: value, version },
                       }))
                     }
-                    canMove={canMove && ready}
+                    canMove={canMove}
                     selected={selection}
                     select={selectTask}
                     open={openTask}

@@ -364,10 +364,20 @@ export function TaskList({
     list?: string;
     title: string;
     name?: string;
+    changed: boolean;
+    writer: string;
     version: string | null;
   } | null>(null);
   const move = (from: number, to: number, version = expectedVersion) => {
-    if (!canMove || !list || to < 0 || to >= rows.length || from === to) return;
+    if (
+      !ready ||
+      !canMove ||
+      !list ||
+      to < 0 ||
+      to >= rows.length ||
+      from === to
+    )
+      return;
     const order = rows.map((x) => x.id);
     const [id] = order.splice(from, 1);
     order.splice(to, 0, id);
@@ -379,8 +389,23 @@ export function TaskList({
     });
   };
   const inTrash = query.view === "trash";
-  const { guard, checkbox, interruption, interrupt } = useActivation();
+  const { guard, checkbox, interruption, interrupt } = useActivation(
+    undefined,
+    container,
+  );
   const listName = list ? lists.get(list) : undefined;
+  useLayoutEffect(() => {
+    const start = drag.current;
+    if (!start || start.changed) return;
+    // A visible change and reversal is still a change to this gesture.
+    if (
+      start.list !== list ||
+      start.writer !== data.writer_id ||
+      start.name !== listName ||
+      (ready && rows.find((row) => row.id === start.id)?.title !== start.title)
+    )
+      start.changed = true;
+  }, [list, data.writer_id, listName, ready, rows]);
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
@@ -421,6 +446,7 @@ export function TaskList({
               {...guard(
                 () => [
                   data.workspace_id,
+                  data.writer_id,
                   list,
                   listName,
                   sort,
@@ -477,7 +503,11 @@ export function TaskList({
           const done = task.state === "completed";
           const due = dueDay(task);
           const ids = task.tag_ids || [];
-          const target = () => taskTarget(task, lists.get(task.list_id));
+          const target = () => [
+            data.workspace_id,
+            data.writer_id,
+            ...taskTarget(task, lists.get(task.list_id)),
+          ];
           const moveButton = (to: number) =>
             guard(
               () => [
@@ -494,7 +524,7 @@ export function TaskList({
               key={task.id}
               className={"task-row " + (done ? "done" : "")}
               onDragOver={(e) => {
-                if (canMove) e.preventDefault();
+                if (ready && canMove) e.preventDefault();
               }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -503,13 +533,9 @@ export function TaskList({
                 const id = e.dataTransfer.getData(
                   "application/x-listcove-task",
                 );
-                if (!start || start.list !== list || start.id !== id) return;
+                if (!start || start.id !== id) return;
+                if (start.changed || !ready) return interrupt();
                 const from = rows.findIndex((x) => x.id === id);
-                if (
-                  start.name !== listName ||
-                  start.title !== rows[from]?.title
-                )
-                  return interrupt();
                 // A workspace refresh while dragging must not advance the
                 // precondition to a version the user did not start from.
                 if (from >= 0) move(from, i, start.version);
@@ -646,6 +672,8 @@ export function TaskList({
                         list,
                         title: task.title,
                         name: listName,
+                        changed: false,
+                        writer: data.writer_id,
                         version: expectedVersion,
                       };
                       e.dataTransfer.setData(

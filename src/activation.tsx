@@ -4,6 +4,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
   type SyntheticEvent,
 } from "react";
 import { useText, type Task } from "./model";
@@ -30,16 +31,52 @@ function control(node: HTMLElement) {
   return node instanceof HTMLLabelElement ? (node.control ?? node) : node;
 }
 
-function changed({ initial, changed }: Press, intent: () => Part[]) {
-  if (changed) return true;
+function changed(press: Press, intent: () => Part[]) {
+  if (press.changed) return true;
+  const { initial } = press;
   const now = intent();
   return initial.length !== now.length || initial.some((x, i) => x !== now[i]);
+}
+
+// An inert result list blurs even an unchanged row. Remember only focus
+// lost to that read, never a user moving focus or leaving the window.
+function suspendedSpace(
+  element: HTMLElement,
+  region: HTMLElement,
+  signal: AbortSignal,
+) {
+  let suspended = false;
+  const cancel = () => {
+    suspended = false;
+  };
+  element.addEventListener(
+    "blur",
+    () => {
+      suspended = region.inert;
+    },
+    { signal, once: true },
+  );
+  window.addEventListener("blur", cancel, { signal });
+  window.addEventListener("focusin", cancel, { signal });
+  window.addEventListener("pointerdown", cancel, { signal, capture: true });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!e.repeat || e.key !== " ") cancel();
+      else if (suspended) e.preventDefault();
+    },
+    { signal, capture: true },
+  );
+  return () => suspended;
 }
 
 // Compare the facts defining the decision across committed renders and again
 // at activation. The host still checks the version at dispatch. Assistive
 // technology can activate a control without a preceding press.
-export function useActivation(onInterrupted?: () => void) {
+export function useActivation(
+  onInterrupted?: () => void,
+  region?: RefObject<HTMLElement | null>,
+) {
   const t = useText();
   const [interrupted, setInterrupted] = useState(false);
   const held = useRef(new WeakMap<HTMLElement, Press>());
@@ -67,16 +104,37 @@ export function useActivation(onInterrupted?: () => void) {
       release.current?.abort();
       const monitor = new AbortController();
       release.current = monitor;
+      const key = "key" in event ? event.key : undefined;
+      const suspended =
+        key === " " && event.isTrusted && region?.current?.contains(element)
+          ? suspendedSpace(element, region.current, monitor.signal)
+          : undefined;
       window.addEventListener(
-        "key" in event ? "keyup" : "pointerup",
+        key ? "keyup" : "pointerup",
         (up) => {
-          if ("key" in event && (!("key" in up) || event.key !== up.key))
-            return;
+          if (key && (!("key" in up) || key !== up.key)) return;
           monitor.abort();
           if (held.current.get(element) !== press) return;
-          if (!element.isConnected || element.matches(":disabled")) {
+          if (
+            !element.isConnected ||
+            element.matches(":disabled") ||
+            element.closest("[inert]")
+          ) {
             held.current.delete(element);
             interrupt();
+          } else if (
+            suspended?.() &&
+            up.isTrusted &&
+            !up.defaultPrevented &&
+            document.hasFocus() &&
+            document.activeElement === document.body
+          ) {
+            // The native Space click was cancelled by blur. Complete it on
+            // the original control only, through the same intent check.
+            up.preventDefault();
+            element.focus({ preventScroll: true });
+            if (document.activeElement === element) element.click();
+            else held.current.delete(element);
           } else if (!up.composedPath().includes(node))
             held.current.delete(element);
         },

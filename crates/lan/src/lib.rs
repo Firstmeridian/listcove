@@ -221,10 +221,13 @@ impl Inner {
                 })
             })
             .collect();
-        let pending: Vec<_> = state
+        // The session is a public handle, generated independently of the
+        // invitation secret. A pending candidate is optional on a live offer.
+        let offer = state
             .offer
             .as_ref()
-            .filter(|o| o.workspace == workspace && o.live())
+            .filter(|o| o.workspace == workspace && o.live());
+        let pending: Vec<_> = offer
             .and_then(|o| {
                 o.candidate.as_ref().filter(|c| c.proved).map(|candidate| {
                     json!({
@@ -242,9 +245,14 @@ impl Inner {
             .iter()
             .map(|(id,endpoints)| json!({"id":id,"endpoint":endpoints.first(),"endpoints":endpoints}))
             .collect();
-        Ok(
-            json!({"device_id":self.id,"name":self.name,"workspace_id":workspace,"endpoint":self.endpoint,"port":self.endpoint.port(),"auto_sync":state.settings.auto_sync,"auto_revision":state.auto_revision,"trust_revision":state.trust_revision,"peers":peers,"pending":pending,"discovered":discovered,"discovery_error":*self.discovery_error.lock().unwrap()}),
-        )
+        Ok(json!({
+            "device_id":self.id,"name":self.name,"workspace_id":workspace,
+            "endpoint":self.endpoint,"port":self.endpoint.port(),
+            "auto_sync":state.settings.auto_sync,"auto_revision":state.auto_revision,
+            "trust_revision":state.trust_revision,"peers":peers,"pending":pending,
+            "active_invitation":offer.map(|o| &o.session),
+            "discovered":discovered,"discovery_error":*self.discovery_error.lock().unwrap()
+        }))
     }
 
     fn confirm(
@@ -507,10 +515,7 @@ impl Lan {
             .transpose()?;
         match op {
             "sync_status" => self.inner.status(),
-            "sync_invite" => {
-                let (invitation, expires) = self.inner.invite(expected)?;
-                Ok(json!({"invitation":invitation,"expires_at":expires}))
-            }
+            "sync_invite" => self.inner.invite(expected),
             "sync_join" => {
                 let (status, id, workspace) = self.inner.join(
                     expected.context("missing expected_workspace_id")?,

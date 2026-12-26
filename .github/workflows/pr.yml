@@ -64,6 +64,8 @@ jobs:
         env:
           LISTCOVE_FORM_DRIVER: ${{ github.workspace }}/target/debug/examples/form_driver
           LISTCOVE_TEST_PRODUCTION: "1"
+          # Failure snapshots can include a one-time invitation or client configuration.
+          PLAYWRIGHT_NO_COPY_PROMPT: "1"
         run: |
           python3 scripts/verification/pr_check.py ui npm run test:ui -- --forbid-only --fail-on-flaky-tests --reporter=list,json
           sha256sum dist/assets/*.js dist/assets/*.css

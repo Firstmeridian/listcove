@@ -479,7 +479,7 @@ impl Inner {
         self.note_success(workspace, id, endpoint, &ack)
     }
 
-    pub fn invite(&self, expected: Option<&str>) -> Result<(String, u64)> {
+    pub fn invite(&self, expected: Option<&str>) -> Result<serde_json::Value> {
         use crate::identity::random_id;
         use crate::state::{Offer, now};
         let mut state = self.state.lock().unwrap();
@@ -498,12 +498,15 @@ impl Inner {
         state.offer = Some(Offer {
             deadline: std::time::Instant::now() + Duration::from_secs(300),
             workspace,
-            session: ticket.session,
+            session: ticket.session.clone(),
             secret_hash: hash(ticket.secret.as_bytes()),
             expires: ticket.expires_at,
             candidate: None,
         });
-        Ok((invitation, ticket.expires_at))
+        Ok(serde_json::json!({
+            "invitation":invitation,"expires_at":ticket.expires_at,
+            "workspace_id":ticket.workspace,"session":ticket.session
+        }))
     }
 }
 
@@ -561,10 +564,57 @@ mod tests {
     }
 
     fn invitation(lan: &Lan) -> Result<Ticket> {
-        let (value, _) = lan.inner.invite(None)?;
+        let issued = lan.inner.invite(None)?;
+        let value = issued["invitation"]
+            .as_str()
+            .context("missing invitation")?;
         Ok(serde_json::from_slice(&decode(
             value.strip_prefix("listcove:1:").unwrap(),
         )?)?)
+    }
+
+    #[test]
+    fn status_exposes_only_the_current_live_invitation_handle() -> Result<()> {
+        let temp = TempDir::new()?;
+        let a = device(&temp, "a")?;
+        let active = || -> Result<Option<String>> {
+            let status = a.command("sync_status", json!({}))?;
+            assert!(status.get("invitation").is_none());
+            assert!(status.get("secret").is_none());
+            assert!(status.get("secret_hash").is_none());
+            Ok(status["active_invitation"].as_str().map(str::to_owned))
+        };
+        assert!(active()?.is_none());
+        let first = a.command("sync_invite", json!({"expected_workspace_id":"workspace"}))?;
+        let session = first["session"].as_str().context("missing session")?;
+        assert!(first["workspace_id"] == "workspace");
+        assert!(active()?.as_deref() == Some(session));
+        assert!(
+            a.command("sync_invite", json!({"expected_workspace_id":"other"}))
+                .is_err()
+        );
+        assert!(active()?.as_deref() == Some(session));
+        let second = invitation(&a)?;
+        assert!(second.session != session);
+        assert!(active()?.as_ref() == Some(&second.session));
+        let status = a.command("sync_status", json!({}))?.to_string();
+        assert!(!status.contains(&second.secret));
+        assert!(!status.contains(&hash(second.secret.as_bytes())));
+        assert!(!status.contains(&invitation_text(&second)?));
+        // The host's monotonic limit and wall-clock expiry both apply, even
+        // if the browser's clock has not yet advanced.
+        let amend = |f: fn(&mut crate::state::Offer)| {
+            f(a.inner.state.lock().unwrap().offer.as_mut().unwrap());
+        };
+        amend(|offer| offer.deadline = std::time::Instant::now());
+        assert!(active()?.is_none());
+        invitation(&a)?;
+        amend(|offer| offer.expires = crate::state::now());
+        assert!(active()?.is_none());
+        invitation(&a)?;
+        amend(|offer| offer.workspace = "other".into());
+        assert!(active()?.is_none());
+        Ok(())
     }
 
     fn invitation_text(ticket: &Ticket) -> Result<String> {

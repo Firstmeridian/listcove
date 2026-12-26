@@ -137,6 +137,12 @@ async fn dispatch(
             let _ = desktop.local.app.emit("access-changed", origin);
         } else if op == "reminder_set" {
             let _ = desktop.local.app.emit("reminders-changed", origin);
+        } else if matches!(
+            op.as_str(),
+            "sync_invite" | "sync_confirm" | "sync_remove" | "sync_join" | "restore_backup"
+        ) {
+            // Only identify the originating view, never send a ticket or QR.
+            let _ = desktop.local.app.emit("invitation-changed", origin);
         }
         Ok(result)
     })

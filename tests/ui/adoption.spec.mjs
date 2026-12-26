@@ -6,6 +6,7 @@ import {
   jump,
   quick,
   newTask,
+  pasteInvitation,
   startHost,
 } from "./fixture.mjs";
 
@@ -37,7 +38,7 @@ async function invite(app, peer, viaUI = false) {
   };
   if (viaUI) {
     await jump(app.page, "devices");
-    await app.page.getByLabel("在新设备粘贴邀请").fill(invitation);
+    await pasteInvitation(app.page, invitation);
     await expect(
       app.page.getByText(/快速新增草稿仅供核对和复制/),
     ).toBeVisible();

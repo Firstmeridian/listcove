@@ -123,7 +123,15 @@ export function transport(primary, execute) {
             ? "reminders-changed"
             : ["ai_create", "ai_revoke", "ai_grant"].includes(op)
               ? "access-changed"
-              : null;
+              : [
+                    "sync_invite",
+                    "sync_confirm",
+                    "sync_remove",
+                    "sync_join",
+                    "restore_backup",
+                  ].includes(op)
+                ? "invitation-changed"
+                : null;
         if (event)
           command = command.then(async (result) => {
             await Promise.all(

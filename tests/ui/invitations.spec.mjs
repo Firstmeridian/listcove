@@ -1,0 +1,421 @@
+import path from "node:path";
+import { test as base, expect, jump, startHost } from "./fixture.mjs";
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const create = (page) => button(page, "创建限时邀请");
+const copy = (page) => button(page, "复制邀请");
+
+// Never put the invitation in an assertion, locator, OS clipboard or attachment.
+// Only the isolated hosts receive it, even on the rejection paths.
+const test = base.extend({
+  devices: async ({ app }, use) => {
+    const b = startHost(path.join(app.directory, "B"));
+    const c = startHost(path.join(app.directory, "C"));
+    try {
+      for (const call of [app.call, b.command, c.command])
+        await call("sync_auto", { enabled: false });
+      const isolateClipboard = () => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: undefined,
+        });
+        document.execCommand = () => false;
+      };
+      await app.page.context().addInitScript(isolateClipboard);
+      await app.page.evaluate(isolateClipboard);
+      await app.page.clock.install();
+      await use({ b: b.command, c: c.command });
+    } finally {
+      await Promise.all([b.stop(), c.stop()]);
+    }
+  },
+});
+test.use({ screenshot: "off", video: "off", trace: "off" });
+
+const display = (page) =>
+  page.evaluate(() => ({
+    qr: !!document.querySelector("svg.invite-code"),
+    text: !!document.querySelector("textarea[readonly]"),
+    expiry: [...document.querySelectorAll("p")].some((p) =>
+      p.textContent.includes("有效至"),
+    ),
+    copy: [...document.querySelectorAll("button")].some(
+      (b) => b.textContent === "复制邀请" && !b.disabled,
+    ),
+  }));
+const shown = { qr: true, text: true, expiry: true, copy: true };
+const hidden = { qr: false, text: false, expiry: false, copy: false };
+const read = (page) =>
+  page.evaluate(() => document.querySelector("textarea[readonly]")?.value);
+
+async function issue(page) {
+  if (!(await create(page).count())) await jump(page, "devices");
+  await create(page).click();
+  await expect.poll(() => display(page)).toEqual(shown);
+  const invitation = await read(page);
+  expect(Boolean(invitation)).toBe(true);
+  return invitation;
+}
+
+async function join(call, invitation) {
+  const { workspace_id } = await call("workspace_meta");
+  return call("sync_join", { invitation, expected_workspace_id: workspace_id })
+    .then((r) => r.status)
+    .catch((e) =>
+      e.message.includes("request not accepted") ? "refused" : "unexpected",
+    );
+}
+
+async function poll(app) {
+  const received = app.observeReply("sync_status");
+  await app.page.clock.fastForward(5100);
+  await received;
+}
+
+async function delayedPoll(app) {
+  const poll = app.holdNextReply("sync_status");
+  await app.page.clock.fastForward(5100);
+  await poll.received;
+  return poll;
+}
+
+async function clipboard(page, mode = "writeText") {
+  await page.evaluate((mode) => {
+    const value = document.querySelector("textarea[readonly]").value;
+    window.copies = [];
+    const record = (text) =>
+      window.copies.push(
+        text === (mode === "selection" ? value.slice(2, 12) : value),
+      );
+    if (mode === "legacy") {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+      document.execCommand = (op) => {
+        if (op !== "copy") return false;
+        const field = document.activeElement;
+        record(field.value.slice(field.selectionStart, field.selectionEnd));
+        return true;
+      };
+      return;
+    }
+    Object.defineProperty(navigator, "clipboard", {
+      value:
+        mode === "item"
+          ? {
+              write: async ([entry]) =>
+                record(await (await entry.getType("text/plain")).text()),
+            }
+          : { writeText: async (text) => record(text) },
+    });
+  }, mode);
+  return () => page.evaluate(() => window.copies);
+}
+
+test("确认后撤下单次邀请，原设备可续配，第三台设备和移除后的直连被拒", async ({
+  app,
+  devices: { b, c },
+}) => {
+  const { page, call } = app;
+  const invitation = await issue(page);
+  expect(await join(b, invitation)).toBe("pending");
+  await poll(app);
+  await button(page, "确认此设备").click();
+  await expect(button(page, "移除")).toBeEnabled();
+  const confirmed = await display(page);
+  expect(await join(b, invitation)).toBe("paired");
+  await b("sync_now");
+  expect(await join(c, invitation)).toBe("refused");
+  expect((await c("sync_status")).peers.length).toBe(0);
+  expect((await call("sync_status")).peers.length).toBe(1);
+  await button(page, "移除").click();
+  await button(page, "确认移除此直连设备").click();
+  await expect(button(page, "移除")).toHaveCount(0);
+  const removed = await display(page);
+  await expect(b("sync_now")).rejects.toThrow();
+  expect(await join(b, invitation)).toBe("refused");
+  expect((await call("sync_status")).peers.length).toBe(0);
+  for (const op of ["sync_invite", "sync_confirm", "sync_remove"])
+    expect(app.requests(op).length).toBe(1);
+  expect({ confirmed, removed }).toEqual({
+    confirmed: hidden,
+    removed: hidden,
+  });
+});
+
+test("另一窗口换码时立即暂停展示，旧轮询迟到不能撤销新结果", async ({
+  app,
+  devices: { b, c },
+}) => {
+  const { page } = app;
+  const second = await app.openWindow();
+  try {
+    const previous = await issue(page);
+    await jump(second, "devices");
+    const old = await delayedPoll(app);
+    const check = app.holdNextReply("sync_status");
+    const next = await issue(second);
+    await check.received;
+    try {
+      await expect.poll(() => display(page)).toEqual(hidden);
+    } finally {
+      check.release();
+    }
+    await check.delivered;
+    await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+    old.release();
+    await old.delivered;
+    expect(await display(page)).toEqual(hidden);
+    expect(await display(second)).toEqual(shown);
+    expect(await join(b, previous)).toBe("refused");
+    expect(await join(c, next)).toBe("pending");
+    for (const view of [page, second])
+      expect(app.requests("sync_invite", view).length).toBe(1);
+  } finally {
+    await second.close();
+  }
+});
+
+for (const committed of [true, false])
+  test(
+    (committed ? "换码后丢回执" : "换码请求未送达") +
+      "且补读失败，重试仅重读并核对原码是否有效",
+    async ({ app, devices: { b, c } }) => {
+      const { page } = app;
+      const previous = await issue(page);
+      const old = await delayedPoll(app);
+      const lost = committed
+        ? app.dropNextReply("sync_invite")
+        : app.failNextRead("sync_invite");
+      app.failNextRead("sync_status");
+      await create(page).click();
+      const issued = await lost;
+      await expect(page.getByText(/尚未核对同步状态/)).toBeVisible();
+      old.release();
+      await old.delivered;
+      expect(await display(page)).toEqual(hidden);
+      const check = app.holdNextReply("sync_status");
+      try {
+        await button(page, "重试").click();
+        await check.received;
+        expect(await display(page)).toEqual(hidden);
+      } finally {
+        check.release();
+      }
+      await check.delivered;
+      await expect(create(page)).toBeEnabled();
+      expect(await display(page)).toEqual(committed ? hidden : shown);
+      if (committed) {
+        await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+        expect(await join(b, previous)).toBe("refused");
+        expect(await join(c, issued.invitation)).toBe("pending");
+      } else {
+        expect((await read(page)) === previous).toBe(true);
+        expect(await join(b, previous)).toBe("pending");
+        expect(await join(c, previous)).toBe("refused");
+      }
+      expect(app.requests("sync_invite").length).toBe(2);
+    },
+  );
+
+test("确认回执丢失后不重复确认，重启仍仅接受原设备完成配对", async ({
+  app,
+  devices: { b, c },
+}) => {
+  const { page } = app;
+  const invitation = await issue(page);
+  expect(await join(b, invitation)).toBe("pending");
+  await poll(app);
+  const accepted = app.dropNextReply("sync_confirm");
+  app.failNextRead("sync_status");
+  await button(page, "确认此设备").click();
+  expect((await accepted).status).toBe("accepted");
+  await expect(page.getByText(/尚未核对同步状态/)).toBeVisible();
+  expect(await display(page)).toEqual(hidden);
+  await button(page, "重试").click();
+  await expect(button(page, "移除")).toBeEnabled();
+  expect(await display(page)).toEqual(hidden);
+  for (const op of ["sync_invite", "sync_confirm"])
+    expect(app.requests(op).length).toBe(1);
+  await app.restart();
+  await jump(page, "devices");
+  await expect(button(page, "移除")).toBeEnabled();
+  expect(await display(page)).toEqual(hidden);
+  expect(await join(c, invitation)).toBe("refused");
+  expect(await join(b, invitation)).toBe("paired");
+  await b("sync_now");
+});
+
+test("切库后旧邀请与旧轮询失效，在新库重新签发可配对", async ({
+  app,
+  devices: { b, c },
+}) => {
+  const { page } = app;
+  const second = await app.openWindow();
+  try {
+    const previous = await issue(page);
+    const file = path.join(app.directory, "source.lcb");
+    await b("backup", { path: file });
+    await jump(second, "data");
+    app.files.open = file;
+    await button(second, "选择备份…").click();
+    const old = await delayedPoll(app);
+    await button(second, "恢复到本机").click();
+    await expect(second.getByText(/恢复完成/)).toBeVisible();
+    await app.notify();
+    await expect.poll(() => display(page)).toEqual(hidden);
+    old.release();
+    await old.delivered;
+    await expect(create(page)).toBeEnabled();
+    expect(await display(page)).toEqual(hidden);
+    expect(await join(c, previous)).toBe("refused");
+    const next = await issue(page);
+    expect(await join(c, next)).toBe("pending");
+    expect(app.requests("sync_invite").length).toBe(2);
+  } finally {
+    await second.close();
+  }
+});
+
+for (const mode of ["writeText", "item", "legacy", "selection"])
+  test(
+    {
+      writeText: "文本框复制",
+      item: "复制邀请",
+      legacy: "无剪贴板 API 时的复制",
+      selection: "复制所选片段",
+    }[mode] + "仅写入已核对的原码，换码尚未通知时也不写入旧码",
+    async ({ app, devices: { b, c } }) => {
+      const { page } = app;
+      const previous = await issue(page);
+      const copies = await clipboard(page, mode);
+      const activate = () =>
+        mode !== "writeText" && mode !== "selection"
+          ? copy(page).click()
+          : page.evaluate((mode) => {
+              const input = document.querySelector("textarea[readonly]");
+              input.select();
+              if (mode === "selection") input.setSelectionRange(2, 12);
+              input.dispatchEvent(
+                new ClipboardEvent("copy", {
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            }, mode);
+      const reads = app.requests("sync_status").length;
+      const check = app.holdNextReply("sync_status");
+      try {
+        await activate();
+        await check.received;
+        expect(await copies()).toEqual([]);
+        await expect.poll(() => display(page)).toEqual(hidden);
+      } finally {
+        check.release();
+      }
+      await check.delivered;
+      await expect(create(page)).toBeEnabled();
+      expect(await copies()).toEqual([true]);
+      await expect(
+        page.getByText(mode === "selection" ? "所选文字已复制" : "邀请已复制"),
+      ).toBeVisible();
+      expect(app.requests("sync_status").length - reads).toBe(1);
+      // A direct host command bypasses the fixture's window notifications.
+      const replacement = await app.call("sync_invite");
+      await activate();
+      await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+      expect(await display(page)).toEqual(hidden);
+      expect(await copies()).toEqual([true]);
+      expect(await join(b, previous)).toBe("refused");
+      expect(await join(c, replacement.invitation)).toBe("pending");
+      expect(app.requests("sync_invite").length).toBe(1);
+    },
+  );
+
+test("点击复制时刚好到期，未等下一轮刷新也不能复制", async ({
+  app,
+  devices,
+}) => {
+  const { page } = app;
+  const result = app.observeReply("sync_invite");
+  await issue(page);
+  const copies = await clipboard(page);
+  await page.evaluate(
+    (expiry) => {
+      document.addEventListener(
+        "click",
+        () => {
+          Date.now = () => expiry;
+        },
+        { capture: true, once: true },
+      );
+    },
+    (await result).expires_at * 1000,
+  );
+  await copy(page).click();
+  await expect(create(page)).toBeEnabled();
+  expect(await copies()).toEqual([]);
+  expect(await display(page)).toEqual(hidden);
+  expect(app.requests("sync_invite").length).toBe(1);
+});
+
+test("轮询尚未返回时按期撤下邀请码，迟到的有效状态不能重新显示", async ({
+  app,
+  devices,
+}) => {
+  const { page } = app;
+  await issue(page);
+  const old = await delayedPoll(app);
+  try {
+    await page.clock.fastForward(300000);
+    await expect.poll(() => display(page)).toEqual(hidden);
+    await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+  } finally {
+    old.release();
+  }
+  await old.delivered;
+  expect(await display(page)).toEqual(hidden);
+  expect(app.requests("sync_invite").length).toBe(1);
+});
+
+test("剪贴板拒绝写入时不报成功，期间换码也不恢复旧码或泄漏未处理错误", async ({
+  app,
+  devices: { b, c },
+}) => {
+  const { page } = app;
+  let errors = 0;
+  page.on("pageerror", () => errors++);
+  const previous = await issue(page);
+  await page.evaluate(() => {
+    window.fallbacks = 0;
+    document.execCommand = () => {
+      window.fallbacks++;
+      return false;
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        write: async () => {
+          throw Error("denied");
+        },
+      },
+    });
+  });
+  await copy(page).press("Space");
+  await expect(page.getByText("无法复制邀请。")).toBeVisible();
+  expect(await display(page)).toEqual(shown);
+  const check = app.holdNextRequest("sync_status");
+  let replacement;
+  try {
+    await copy(page).click();
+    await check.received;
+    replacement = await app.call("sync_invite");
+  } finally {
+    check.release();
+  }
+  await check.delivered;
+  await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+  await expect(page.getByText("邀请已复制")).toHaveCount(0);
+  expect(await display(page)).toEqual(hidden);
+  expect(await join(b, previous)).toBe("refused");
+  expect(await join(c, replacement.invitation)).toBe("pending");
+  expect(await page.evaluate(() => window.fallbacks)).toBe(0);
+  expect(errors).toBe(0);
+});

@@ -1,5 +1,12 @@
 import path from "node:path";
-import { test as base, expect, jump, newTask, startHost } from "./fixture.mjs";
+import {
+  test as base,
+  expect,
+  jump,
+  newTask,
+  pasteInvitation,
+  startHost,
+} from "./fixture.mjs";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const automatic = (page) => page.getByRole("checkbox", { name: "自动同步" });
@@ -27,7 +34,7 @@ async function confirm(app, peer) {
   const { page } = app;
   const { invitation } = await peer.call("sync_invite");
   await jump(page, "devices");
-  await page.getByLabel("在新设备粘贴邀请").fill(invitation);
+  await pasteInvitation(page, invitation);
   await button(page, "请求加入").click();
   await expect(button(page, "完成配对")).toBeEnabled();
   const { pending } = await peer.call("sync_status");
@@ -85,7 +92,7 @@ test("恢复同源备份后拒绝晚到的完成配对，重启后仅主动重�
   await automatic(page).press("Space");
   await expect(automatic(page)).not.toBeChecked();
   await expect(automatic(page)).toBeEnabled();
-  await page.getByLabel("在新设备粘贴邀请").fill(invitation);
+  await pasteInvitation(page, invitation);
   const retry = app.holdNextRequest("sync_join");
   try {
     await button(page, "请求加入").click();
@@ -233,7 +240,7 @@ test("同库重新配对又移除后，早先的完成请求不能恢复信任",
     await held.received;
     await jump(page, "all");
     await jump(page, "devices");
-    await page.getByLabel("在新设备粘贴邀请").fill(invitation);
+    await pasteInvitation(page, invitation);
     await button(page, "请求加入").click();
     await expect(page.getByText("已配对", { exact: true })).toBeVisible();
     await button(page, "移除").click();

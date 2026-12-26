@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { RefreshCw, Link2, Monitor } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { call, errorMessage, useText, useClock, useLanguage } from "./model";
@@ -23,6 +24,7 @@ type Status = {
   auto_sync: boolean;
   auto_revision: number;
   trust_revision: number;
+  active_invitation: string | null;
   discovery_error?: string;
   discovered: Device[];
   peers: Device[];
@@ -34,6 +36,54 @@ type DeviceProps = {
   quickDraft: boolean;
 };
 type PairResult = { workspace_id: string; id: string; status: string };
+type Invitation = {
+  workspace_id: string;
+  session: string;
+  invitation: string;
+  expires_at: number;
+};
+
+function valid(invite: Invitation, status: Status) {
+  return (
+    invite.workspace_id === status.workspace_id &&
+    !!invite.session &&
+    invite.session === status.active_invitation &&
+    Date.now() < invite.expires_at * 1000
+  );
+}
+
+// WebKit needs the clipboard call in the activating event. Supply the data
+// only once the host has confirmed this exact invitation is still live.
+async function copyVerified(text: Promise<string>) {
+  if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+    const type = "text/plain";
+    const data = text.then((value) => new Blob([value], { type }));
+    // Permission can be denied before the browser even reads the item.
+    // Observe both promises, including a simultaneous failed verification.
+    const write = async () =>
+      navigator.clipboard.write([new ClipboardItem({ [type]: data })]);
+    await Promise.all([data, write()]);
+  } else {
+    const value = await text;
+    if (navigator.clipboard?.writeText)
+      return navigator.clipboard.writeText(value);
+    // Older WebViews can still copy a selection. Only use this path if
+    // the Clipboard API is absent, never to retry a permission denial.
+    const active = document.activeElement;
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.value = value;
+    field.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+    document.body.append(field);
+    try {
+      field.select();
+      if (!document.execCommand("copy")) throw Error("copy unavailable");
+    } finally {
+      field.remove();
+      if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+    }
+  }
+}
 
 export function Devices(props: DeviceProps) {
   // Pairing can change the workspace before the acknowledgement arrives.
@@ -65,8 +115,17 @@ function WorkspaceDevices({
   const { checkbox, interruption } = useActivation();
   const target = { expected_workspace_id: workspaceId };
   const [status, setStatus] = useState<Status | null>(null),
-    [invite, setInvite] = useState(""),
-    [until, setUntil] = useState(0);
+    [invite, setInvite] = useState<Invitation | "withdrawn" | null>(null),
+    [verifying, setVerifying] = useState(false);
+  const [origin] = useState(() => crypto.randomUUID());
+  const visible =
+    status &&
+    !verifying &&
+    invite &&
+    invite !== "withdrawn" &&
+    valid(invite, status)
+      ? invite
+      : null;
   const [join, setJoin] = useState(""),
     [endpoint, setEndpoint] = useState(""),
     [operation, setOperation] = useState<"auto" | "other" | null>(null),
@@ -82,7 +141,7 @@ function WorkspaceDevices({
   const endpointInput = useDraftInput(endpoint);
   const busy = operation !== null;
   const generation = useRef(0);
-  const writing = useRef(false);
+  const writing = useRef(0);
   const reading = useRef(false);
   const autoIntent = useRef<boolean | undefined>(undefined);
   const load = useCallback(async () => {
@@ -93,10 +152,17 @@ function WorkspaceDevices({
       if (request !== generation.current) return;
       if (result.workspace_id !== workspaceId) {
         setStatus(null);
+        setInvite(null);
         refresh();
         return;
       }
       setStatus(result);
+      setInvite((value) =>
+        value && value !== "withdrawn" && !valid(value, result)
+          ? "withdrawn"
+          : value,
+      );
+      setVerifying(false);
       setReadError("");
       // A lost write receipt doesn't imply a failed write. Only a fresh
       // observation can establish that the requested setting took effect.
@@ -104,6 +170,7 @@ function WorkspaceDevices({
         autoIntent.current = undefined;
         setError("");
       }
+      return result;
     } catch (e) {
       if (request !== generation.current) return;
       setStatus(null);
@@ -113,20 +180,47 @@ function WorkspaceDevices({
     }
   }, [workspaceId, refresh]);
   useEffect(() => {
+    let active = true;
+    const initial = generation.current;
+    const subscription = listen<string>("invitation-changed", ({ payload }) => {
+      if (!active || payload === origin) return;
+      setVerifying(true);
+      // A pending command always finishes with a new read. If the read
+      // itself is already in flight, supersede its possibly stale result.
+      if (writing.current !== generation.current || !writing.current)
+        void load();
+    });
+    void subscription
+      .catch(() => {})
+      .then(() => {
+        if (active && initial === generation.current) void load();
+      });
     const tick = () => {
       if (!writing.current && !reading.current) void load();
     };
-    void load();
     const timer = setInterval(tick, 5000);
     return () => {
+      active = false;
       generation.current++;
       clearInterval(timer);
+      void subscription.then((off) => off()).catch(() => {});
     };
-  }, [load]);
+  }, [load, origin]);
+  useEffect(() => {
+    if (!invite || invite === "withdrawn") return;
+    const timer = setTimeout(
+      () => {
+        setInvite((value) => (value === invite ? "withdrawn" : value));
+      },
+      Math.max(0, invite.expires_at * 1000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [invite]);
   const run = async (fn: () => Promise<void>, auto?: boolean) => {
     if (writing.current || !status) return;
-    writing.current = true;
     const request = ++generation.current;
+    writing.current = request;
+    if (auto === undefined) setVerifying(true);
     autoIntent.current = auto;
     setOperation(auto === undefined ? "other" : "auto");
     setPaired(null);
@@ -144,9 +238,38 @@ function WorkspaceDevices({
       setError(detail);
     } finally {
       if (request === generation.current) await load();
-      writing.current = false;
+      writing.current = 0;
       setOperation(null);
     }
+  };
+  const copy = (issued: Invitation, text = issued.invitation) => {
+    if (!status || verifying || !valid(issued, status)) {
+      setInvite("withdrawn");
+      return;
+    }
+    void run(async () => {
+      const check = load();
+      const request = generation.current;
+      const current = (latest?: Status) =>
+        request === generation.current && latest && valid(issued, latest);
+      try {
+        await copyVerified(
+          check.then((latest) => {
+            if (!current(latest)) throw Error("invitation unavailable");
+            return text;
+          }),
+        );
+        if (current(await check))
+          setMessage(
+            text === issued.invitation
+              ? t("邀请已复制", "Invitation copied")
+              : t("所选文字已复制", "Selection copied"),
+          );
+      } catch {
+        if (current(await check))
+          setError(t("无法复制邀请。", "Could not copy the invitation."));
+      }
+    });
   };
   const { onChange, ...press } = checkbox(
     () => [workspaceId, status?.auto_sync, String(status?.auto_revision), busy],
@@ -246,44 +369,50 @@ function WorkspaceDevices({
           disabled={busy || !status}
           onClick={() =>
             void run(async () => {
-              const r = await call<{ invitation: string; expires_at: number }>(
-                "sync_invite",
-                target,
-              );
-              setInvite(r.invitation);
-              setUntil(r.expires_at);
+              setInvite((value) => value ?? "withdrawn");
+              setInvite(await call<Invitation>("sync_invite", target, origin));
             })
           }
         >
           {t("创建限时邀请", "Create temporary invitation")}
         </button>
-        {status && invite && Date.now() / 1000 < until && (
+        {status && !verifying && invite === "withdrawn" && (
+          <p className="meta" role="status">
+            {t(
+              "此窗口没有可用的邀请。如需配对新设备，请创建新邀请。",
+              "No invitation is available in this window. Create a new one to pair another device.",
+            )}
+          </p>
+        )}
+        {visible && (
           <div className="section-body">
             <QRCodeSVG
-              value={invite}
+              value={visible.invitation}
               size={292}
               marginSize={4}
               className="invite-code"
             />
             <p>
               {t("有效至", "Expires at")}{" "}
-              {new Date(until * 1000).toLocaleTimeString(lang, {
+              {new Date(visible.expires_at * 1000).toLocaleTimeString(lang, {
                 timeZone: zone,
               })}
             </p>
             <textarea
               readOnly
               aria-label={t("邀请文本", "Invitation")}
-              value={invite}
+              value={visible.invitation}
+              onCopy={(event) => {
+                event.preventDefault();
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                if (selectionEnd > selectionStart)
+                  copy(
+                    visible,
+                    visible.invitation.slice(selectionStart, selectionEnd),
+                  );
+              }}
             />
-            <button
-              onClick={() =>
-                void run(async () => {
-                  await navigator.clipboard.writeText(invite);
-                  setMessage(t("邀请已复制", "Invitation copied"));
-                })
-              }
-            >
+            <button disabled={busy} onClick={() => copy(visible)}>
               {t("复制邀请", "Copy invitation")}
             </button>
           </div>
@@ -329,12 +458,16 @@ function WorkspaceDevices({
             void run(async () => {
               if (!status) return;
               const revision = pendingSince ?? status.trust_revision;
-              const r = await call<PairResult>("sync_join", {
-                ...target,
-                expected_trust_revision: revision,
-                invitation: join.trim(),
-                ...(endpoint.trim() ? { endpoint: endpoint.trim() } : {}),
-              });
+              const r = await call<PairResult>(
+                "sync_join",
+                {
+                  ...target,
+                  expected_trust_revision: revision,
+                  invitation: join.trim(),
+                  ...(endpoint.trim() ? { endpoint: endpoint.trim() } : {}),
+                },
+                origin,
+              );
               setPendingSince(r.status === "pending" ? revision : null);
               if (r.status === "pending")
                 setMessage(
@@ -363,12 +496,16 @@ function WorkspaceDevices({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  await call("sync_confirm", {
-                    ...target,
-                    expected_trust_revision: status.trust_revision,
-                    id: d.id,
-                    session: d.session,
-                  });
+                  await call(
+                    "sync_confirm",
+                    {
+                      ...target,
+                      expected_trust_revision: status.trust_revision,
+                      id: d.id,
+                      session: d.session,
+                    },
+                    origin,
+                  );
                 })
               }
             >
@@ -421,11 +558,15 @@ function WorkspaceDevices({
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
-                        await call("sync_remove", {
-                          ...target,
-                          id: d.id,
-                          expected_trust_revision: removing.revision,
-                        });
+                        await call(
+                          "sync_remove",
+                          {
+                            ...target,
+                            id: d.id,
+                            expected_trust_revision: removing.revision,
+                          },
+                          origin,
+                        );
                         setRemoving(null);
                       })
                     }

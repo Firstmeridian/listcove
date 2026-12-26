@@ -7,6 +7,7 @@ import path from "node:path";
 import { transport } from "./transport.mjs";
 
 const quickDiagnostics = new WeakMap();
+const protectPage = new WeakMap();
 
 // The test substitutes only the WebView transport and the OS file picker.
 // Every business operation runs the same Rust local_command as the desktop.
@@ -65,6 +66,9 @@ const test = base.extend({
     });
     async function attachPage(page) {
       await channel.attach(page, files);
+      protectPage.set(page, () => {
+        sensitive = true;
+      });
       quickDiagnostics.set(page, () => {
         const changes = channel.checkpoint(page);
         const origin = host;
@@ -192,6 +196,19 @@ async function newTask(page, title) {
 const quick = (p) => p.locator(".composer");
 
 export { test, expect, jump, newTask, draftCategory, quick, startHost };
+
+// A failed locator.fill can print its argument. Mark the page sensitive
+// before the first input, even if the subsequent join is never dispatched.
+export async function pasteInvitation(page, invitation) {
+  protectPage.get(page)();
+  const input = page.getByLabel("在新设备粘贴邀请");
+  await expect(input).toBeEditable();
+  try {
+    await input.fill(invitation);
+  } catch {
+    throw Error("Unable to enter the temporary invitation");
+  }
+}
 
 export async function hold(page, control, keyboard = false) {
   await expect(control).toBeEnabled();

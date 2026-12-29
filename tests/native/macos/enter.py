@@ -23,7 +23,7 @@ EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
 DRAG = ("drag-reorder", "drag-note", "drag-pending")
 DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-rename", "retry-name",
-          "row-rename", "row-unrelated", "row-qualified", "row-unique")
+          "row-rename", "row-unrelated", "row-qualified", "row-unique", "label-list", "label-tag")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -85,6 +85,8 @@ def run_case(tmp, driver, mode):
         else:
             catalog = seed("create_list", name="Before")
         task = seed("save_task", task={"title": "WK", "list_id": catalog["id"]})
+        if mode == "label-tag":
+            tag = seed("create_tag", name="WK-tag")
         context = {"list": catalog["id"], "task": task["id"]}
         if mode in ("row-qualified", "row-unique"):
             context["parent"] = group["id"]
@@ -192,6 +194,9 @@ def run_case(tmp, driver, mode):
                      notes=next(t["notes"] for t in tasks if t["id"] == ids[0]))
     elif mode in DETAIL:
         root, = tasks
+        if mode.startswith("label-"):
+            expected = ("inbox", []) if mode == "label-list" else (catalog["id"], [tag["id"]])
+            trace.update(persisted=(root["id"] == task["id"] and (root["list_id"], root["tag_ids"]) == expected))
         events = seed("history", id=root["id"])["events"]
         trace.update(writes=writes, notes=root["notes"], steps=[[s["title"], s["completed"]] for s in root["steps"]],
                      state=root["state"],
@@ -227,6 +232,12 @@ def verify_space(mode, trace):
 
 
 def verify_detail(mode, trace):
+    if mode.startswith("label-"):
+        if (trace["errors"] or trace["submits"] != 1 or trace["writes"] != ["save_task"]
+                or trace.get("hit") != "LABEL" or not trace.get("down")
+                or not trace.get("forwarded") or not trace["persisted"]):
+            raise RuntimeError(f"Clicking the label failed at {mode}")
+        return
     if (trace["errors"] or trace["submits"] != int(mode == "retry-name") or not trace.get("focusKept") or trace["tags"]
             or any(not same or not trusted for _, same, _, trusted in trace["keys"])):
         raise RuntimeError(f"Unexpected focus, input or write at {mode}")

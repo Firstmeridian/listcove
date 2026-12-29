@@ -222,3 +222,49 @@ for (const kind of ["list", "group"])
       },
     );
   }
+
+for (const removed of [true, false]) {
+  test(
+    "导出分组归空 · " + (removed ? "原生选择时删除目标" : "主动清空"),
+    async ({ app }) => {
+      const { page, call } = app;
+      const a = await call("create_group", { name: "alpha" });
+      const b = await call("create_group", { name: "beta" });
+      await page.reload();
+      await jump(page, "data");
+      await page
+        .getByRole("combobox", { name: "范围", exact: true })
+        .selectOption("group");
+      const field = page.getByRole("combobox", {
+        name: "选择分组",
+        exact: true,
+      });
+      await field.selectOption(a.id);
+      const preview = button(page, "预览范围");
+      if (removed) {
+        await call("delete_group", { id: b.id });
+        await refreshDuringInput(app, field);
+        await field.press("b");
+        await expect(field).toHaveAttribute("data-native-input", b.id);
+        await field.press("Tab");
+      } else await field.selectOption("");
+      await expect(preview).toBeDisabled();
+      await expect(field).toHaveValue("");
+      expect(app.requests("preview_export")).toEqual([]);
+      const hint = page.getByText(/请重新选择导出范围/);
+      if (removed) await expect(hint).toBeVisible();
+      else
+        expect((await hint.allTextContents()).join("")).not.toMatch(
+          /已更改|不可用/,
+        );
+      await field.selectOption(a.id);
+      await expect(hint).toHaveCount(0);
+      const reply = app.observeReply("preview_export");
+      await preview.click();
+      await reply;
+      expect(app.requests("preview_export")).toMatchObject([
+        { group_id: a.id },
+      ]);
+    },
+  );
+}

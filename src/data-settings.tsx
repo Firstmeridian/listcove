@@ -287,10 +287,15 @@ export function DataSettings({
         {((scope === "list" && !list) ||
           (scope === "group" && chosenGroup !== undefined && !group)) && (
           <p className="meta" role="status">
-            {t(
-              "所选分类已更改或不可用，请重新选择导出范围。",
-              "This category changed or is unavailable. Choose the export scope again.",
-            )}
+            {scope === "group" && chosenGroup === ""
+              ? t(
+                  "未选择分组，请重新选择导出范围。",
+                  "No group selected. Choose the export scope again.",
+                )
+              : t(
+                  "所选分类已更改或不可用，请重新选择导出范围。",
+                  "This category changed or is unavailable. Choose the export scope again.",
+                )}
           </p>
         )}
         {scope === "filter" && notice && <p className="meta">{notice}</p>}

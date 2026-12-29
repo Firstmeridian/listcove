@@ -393,6 +393,38 @@ async function exerciseDetail() {
     native.press.postMessage("x");
     await waitFor(() => target.value === "x");
   }
+  if (mode.startsWith("label-")) {
+    const tag = mode === "label-tag";
+    const trigger = await button(tag ? "标签" : "所属清单");
+    const name = tag ? "WK-tag" : "收集箱";
+    trigger.click();
+    const label = await waitFor(() =>
+      Array.from(dialog.querySelectorAll(".pick-option")).find(
+        (el) => el.textContent.trim() === name,
+      ),
+    );
+    label.scrollIntoView({ block: "center", behavior: "instant" });
+    // Offscreen WebKit windows may suspend animation timelines. Check
+    // the actual hit target and avoid clicking the input directly.
+    const [x, y] = await waitFor(() => {
+      const box = label.getBoundingClientRect();
+      const point = [box.x + box.width / 2, box.y + box.height / 2];
+      return document.elementFromPoint(...point) === label && point;
+    });
+    trace.hit = document.elementFromPoint(x, y)?.tagName;
+    label.addEventListener("mousedown", (e) => (trace.down = e.isTrusted));
+    label.querySelector("input").addEventListener("click", (e) => {
+      trace.forwarded = e.isTrusted;
+    });
+    native.mouse.postMessage([x, y]);
+    await waitFor(() => trace.forwarded || !label.isConnected);
+    if (!trace.forwarded) return;
+    await waitFor(() => trigger.innerText.trim() === name);
+    if (label.isConnected) trigger.click();
+    (await button("保存")).click();
+    await waitFor(() => !dialog.isConnected);
+    return;
+  }
   if (mode === "retry-name") {
     await typeX("dialog textarea");
     (await button("保存")).click();

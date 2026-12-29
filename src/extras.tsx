@@ -1,3 +1,4 @@
+import { scopeOwner } from "./filter-scope";
 import {
   useState,
   useMemo,
@@ -31,6 +32,7 @@ import {
   labelOf,
   trimName,
   useLanguage,
+  type Attachment,
   type Category,
   type WorkspaceMeta,
   useText,
@@ -63,7 +65,7 @@ function hasFraction(text: string) {
 // The host reports domain errors as strings. Only recognize rejections
 // before commit. A lost or malformed reply still needs a fresh task read.
 function editRefusal(
-  op: keyof Edits,
+  op: keyof Edits | "file_attachment",
   message: string,
   t: ReturnType<typeof useText>,
 ) {
@@ -296,7 +298,9 @@ export function TaskExtras({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const { guard, checkbox, interruption } = useActivation(() => setNotice(""));
+  const { guard, checkbox, interruption, interrupt } = useActivation(() =>
+    setNotice(""),
+  );
   const currentList = task.active_list;
   const pendingList = currentList === undefined;
   const showTarget = review.pending || review.confirmed;
@@ -314,8 +318,34 @@ export function TaskExtras({
     return duplicate ? name + " · " + currentList.id : name;
   }, [currentList, lang, lists, showTarget]);
   // Capture both tokens in this handler, before a dialog can suspend it.
-  const writeTarget = writeBasis(review, task);
+  const basisForTask = writeBasis(review, task);
+  const writeTarget = basisForTask && {
+    ...basisForTask,
+    ...scopeOwner(snapshot),
+  };
   const blockChanges = readFailed || uncertain || !writeTarget;
+  // The native dialog outlives the click. An observed change (even one
+  // later reversed) or unmount retires this choice before dispatch.
+  const picker = useRef<{ file?: Attachment } | null>(null);
+  useLayoutEffect(
+    () => () => {
+      picker.current = null;
+    },
+    [confirmationKey, readFailed, snapshot.workspace_id, snapshot.writer_id],
+  );
+  useLayoutEffect(() => {
+    const selected = picker.current?.file;
+    if (
+      selected &&
+      !task.attachments.some(
+        (file) =>
+          file.id === selected.id &&
+          file.name === selected.name &&
+          file.sha256 === selected.sha256,
+      )
+    )
+      picker.current = null;
+  }, [task.attachments]);
   const discardWarning = (hasDraft || draft || trimName(step)) && (
     <p className="meta" role="status">
       {t(
@@ -335,7 +365,17 @@ export function TaskExtras({
     try {
       await fn();
     } catch (error) {
-      setErr(errorMessage(error));
+      const message = errorMessage(error);
+      if (message === "workspace_changed") {
+        setConfirmation(null);
+        refresh();
+        setErr(
+          t(
+            "工作区已切换，本次操作未执行。",
+            "Workspace changed. Nothing was applied.",
+          ),
+        );
+      } else setErr(message);
     } finally {
       setPending(null);
     }
@@ -346,6 +386,7 @@ export function TaskExtras({
       refresh(await editTask(op, writeTarget, input));
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
+      if (errorMessage(error) === "workspace_changed") throw error;
       const refusal = editRefusal(op, errorMessage(error), t);
       if (refusal) {
         refresh();
@@ -354,6 +395,42 @@ export function TaskExtras({
       setUncertain(true);
       refresh("verify");
       throw error;
+    }
+  };
+  const chooseFile = async (file?: Attachment) => {
+    const choice = { file };
+    picker.current = choice;
+    try {
+      const path = file
+        ? await save({ defaultPath: file.name })
+        : await open({ multiple: false });
+      if (!path) return;
+      if (picker.current !== choice) return interrupt();
+      if (!file) return changeItem("add_attachment", { path });
+      try {
+        await call("file_attachment", {
+          ...scopeOwner(snapshot),
+          id: task.id,
+          attachment_id: file.id,
+          path,
+          expected_target: {
+            title: task.title,
+            list_id: task.list_id,
+            list_name: currentList?.name ?? null,
+            deleted: task.deleted,
+            name: file.name,
+            sha256: file.sha256,
+          },
+        });
+        setNotice(t("文件已保存", "File saved"));
+      } catch (error) {
+        const refusal = editRefusal("file_attachment", errorMessage(error), t);
+        if (!refusal) throw error;
+        refresh();
+        throw Error(refusal);
+      }
+    } finally {
+      if (picker.current === choice) picker.current = null;
     }
   };
   const applyRule = async (op: "set_recurrence" | "generate_occurrences") => {
@@ -397,12 +474,18 @@ export function TaskExtras({
   const confirmChange = async (
     op: "delete_task" | "restore_field",
     version: string,
-    restoration?: { event_id: string; field: string },
+    restoration?: {
+      event_id: string;
+      field: string;
+      expected_names?: Record<string, string>;
+    },
   ) => {
     try {
       const receipt = await call<{ version: string }>(op, {
+        ...scopeOwner(snapshot),
         id: task.id,
         expected_version: version,
+        expected_list_name: currentList?.name ?? null,
         ...restoration,
       });
       saved(receipt.version);
@@ -665,20 +748,11 @@ export function TaskExtras({
                 <button
                   type="button"
                   className="icon"
+                  disabled={pendingList || readFailed}
                   aria-label={t("保存附件副本", "Save attachment copy")}
                   {...guard(
                     () => [confirmationKey, a.id, a.name, a.sha256],
-                    () =>
-                      void run(async () => {
-                        const path = await save({ defaultPath: a.name });
-                        if (!path) return;
-                        await call("file_attachment", {
-                          id: task.id,
-                          attachment_id: a.id,
-                          path,
-                        });
-                        setNotice(t("文件已保存", "File saved"));
-                      }),
+                    () => void run(() => chooseFile(a)),
                   )}
                 >
                   <Download size={16} />
@@ -708,11 +782,7 @@ export function TaskExtras({
             disabled={blockChanges}
             {...guard(
               () => [confirmationKey],
-              () =>
-                void run(async () => {
-                  const path = await open({ multiple: false });
-                  if (path) await changeItem("add_attachment", { path });
-                }),
+              () => void run(() => chooseFile()),
             )}
           >
             {t("选择文件…", "Choose file…")}
@@ -957,15 +1027,16 @@ export function TaskExtras({
             target={confirmationKey}
             task={task}
             snapshot={snapshot}
-            stale={staleSource || task.deleted || readFailed}
+            stale={staleSource || task.deleted || readFailed || pendingList}
             discardWarning={discardWarning}
             refresh={refresh}
-            restore={(event_id, field) =>
+            restore={(event_id, field, expected_names) =>
               void run(
                 () =>
                   confirmChange("restore_field", task.version, {
                     event_id,
                     field,
+                    expected_names,
                   }),
                 "close",
               )
@@ -988,6 +1059,7 @@ export function TaskExtras({
           <button
             type="button"
             className="danger"
+            disabled={pendingList || readFailed}
             {...guard(
               () => [confirmationKey, confirmation, !!discardWarning],
               () =>

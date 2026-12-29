@@ -18,6 +18,15 @@ pub fn directory() -> Result<PathBuf> {
         .join("workspace"))
 }
 
+// The writer belongs to the local directory. Restoring a snapshot keeps
+// its workspace UUID and heads but never adopts the other writer's identity.
+pub fn check_writer(writer: &str, input: &serde_json::Value) -> Result<()> {
+    if let Some(expected) = input.get("expected_writer_id") {
+        ensure!(expected == writer, "workspace_changed");
+    }
+    Ok(())
+}
+
 pub fn local_command(
     db: &mut listcove_core::Workspace,
     root: &std::path::Path,
@@ -30,16 +39,21 @@ pub fn local_command(
         op,
         "save_task" | "create_list" | "create_tag" | "create_group"
     );
-    let scoped = matches!(op, "stats" | "preview_export" | "file_export");
-    if ui_receipt || scoped || matches!(op, "file_import" | "backup" | "save_view") {
+    // The desktop envelope is common to reads and writes. Strip it before
+    // domain validation or idempotency hashing. Core and MCP calls don't use it.
+    if ui_receipt
+        || matches!(
+            op,
+            "stats" | "preview_export" | "file_export" | "file_import" | "backup" | "save_view"
+        )
+        || input.get("expected_workspace_id").is_some()
+        || input.get("expected_writer_id").is_some()
+    {
+        check_writer(db.writer_id(), &input)?;
         let fields = input.as_object_mut().context("invalid_object")?;
+        fields.remove("expected_writer_id");
         if let Some(expected) = fields.remove("expected_workspace_id") {
             ensure!(expected == db.workspace_id()?, "workspace_changed");
-        }
-        // Restoring the same snapshot into a new installation retains the
-        // workspace UUID and document heads, but not this local writer.
-        if scoped && let Some(expected) = fields.remove("expected_writer_id") {
-            ensure!(expected == db.writer_id(), "workspace_changed");
         }
         if op == "stats"
             && let Some(expected) = fields.remove("expected_revision")

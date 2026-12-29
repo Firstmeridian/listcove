@@ -65,16 +65,19 @@ fn main() -> Result<()> {
         let mut ws = state.lock().unwrap();
         let result = match op {
             _ if op.starts_with("sync_") => {
+                let checked = listcove_host::check_writer(ws.writer_id(), &input);
                 drop(ws);
                 drop(restore);
-                if lan.is_none() {
-                    lan = Some(Lan::start(
-                        &root.join("device"),
-                        "127.0.0.1:0".parse()?,
-                        Arc::new(Local(state.clone())),
-                    )?);
-                }
-                lan.as_ref().unwrap().command(op, input)
+                checked.and_then(|()| {
+                    if lan.is_none() {
+                        lan = Some(Lan::start(
+                            &root.join("device"),
+                            "127.0.0.1:0".parse()?,
+                            Arc::new(Local(state.clone())),
+                        )?);
+                    }
+                    lan.as_ref().unwrap().command(op, input)
+                })
             }
             _ if op.starts_with("reminder_") => {
                 drop(ws);

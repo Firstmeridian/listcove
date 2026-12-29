@@ -42,8 +42,31 @@ async function exerciseInvitation() {
   if (clipboard && mode !== "invite-text")
     clipboard.write = async ([item]) => {
       trace.attempts++;
-      if (mode.startsWith("invite-denied")) throw Error("Denied");
-      record(await (await item.getType("text/plain")).text());
+      const refresh = mode.endsWith("-refresh");
+      if (mode.startsWith("invite-denied") && !refresh) throw Error("Denied");
+      const text = await (await item.getType("text/plain")).text();
+      if (refresh) {
+        // Emulate an independent notification after verification. The
+        // permission prompt outlives a real read of the same session.
+        await waitFor(field);
+        const bridge = window.__TAURI_INTERNALS__;
+        const invoke = bridge.invoke;
+        let confirmed = false;
+        bridge.invoke = async (cmd, args) => {
+          const reply = await invoke(cmd, args);
+          if (cmd === "dispatch" && args.op === "sync_status") {
+            bridge.invoke = invoke;
+            await waitFor(hidden);
+            confirmed = true;
+          }
+          return reply;
+        };
+        window.refreshInvite();
+        await waitFor(() => confirmed && field());
+        trace.sameInvitation = field().value === original && text === original;
+        if (mode.startsWith("invite-denied")) throw Error("Denied");
+      }
+      record(text);
     };
   Object.defineProperty(navigator, "clipboard", { value: clipboard });
   if (navigator.clipboard !== clipboard)
@@ -78,7 +101,7 @@ async function exerciseInvitation() {
   await waitFor(() =>
     invalid
       ? hidden()
-      : mode === "invite-denied"
+      : mode.startsWith("invite-denied")
         ? el("[role=alert]")
         : copied(),
   );

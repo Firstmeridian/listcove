@@ -216,6 +216,7 @@ test("清空步骤后名称始终可见，改名后首次输入遇到无关刷�
       id: view.task.id,
       title: "n",
       expected_version: view.task.version,
+      ...(await app.owner()),
       expected_list_version: list.version,
     },
   ]);

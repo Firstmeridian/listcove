@@ -74,6 +74,7 @@ for (const edited of [false, true])
         if (!edited)
           expect(app.requests("rename_list")).toEqual([
             {
+              ...(await app.owner()),
               id: list.id,
               expected_version: list.version,
               ...(moveHere ? { group_id: to.id } : { name: "新名称" }),

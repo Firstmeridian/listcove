@@ -15,6 +15,7 @@ import {
   useText,
   type Query,
   type Task,
+  type WorkspaceMeta,
 } from "./model";
 
 function taskEntry(id: string, query: Query) {
@@ -28,6 +29,8 @@ type Props = {
   otherModal: boolean;
   refreshing?: DetailRefresh;
   workspace: string;
+  data: WorkspaceMeta;
+  refresh: () => void;
   workspaceError: boolean;
   workspaceRetry: RefObject<HTMLButtonElement | null>;
   open: (task: Task, query: Query) => void;
@@ -44,6 +47,8 @@ export function Calendar({
   otherModal,
   refreshing,
   workspace,
+  data,
+  refresh,
   workspaceError,
   workspaceRetry,
 }: Props) {
@@ -109,13 +114,20 @@ export function Calendar({
   }, [scope, targetKey]);
   // Choosing another day in this month reuses a single unpaginated query.
   const monthQuery = switching ? null : bounded(query, from, to);
-  const monthRead = useTaskRead(monthQuery, revision, refreshing, workspace);
+  const monthRead = useTaskRead(
+    monthQuery,
+    revision,
+    refreshing,
+    data,
+    refresh,
+  );
   const rows = monthQuery ? monthRead.value?.tasks : [];
   const undated = useTaskRead(
     !switching && day === "undated" ? target : null,
     revision,
     refreshing,
-    workspace,
+    data,
+    refresh,
   );
   useEffect(() => {
     localWrite("calendar.dimension", dim);

@@ -1,6 +1,11 @@
 import { DraftChoice, useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
-import { scopeOwner, useScopeQuery, type FilterScope } from "./filter-scope";
+import {
+  scopeOwner,
+  useScopeQuery,
+  type FilterScope,
+  type WorkspaceOwner,
+} from "./filter-scope";
 import { useLayoutEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileDown, FileUp, ArchiveRestore } from "lucide-react";
@@ -11,6 +16,8 @@ import {
   useText,
   type WorkspaceMeta,
 } from "./model";
+
+type FileChoice = { path: string; owner: WorkspaceOwner };
 
 type Counts = {
   tasks: number;
@@ -57,16 +64,34 @@ export function DataSettings({
     revision: string;
     data: WorkspaceMeta;
   } | null>(null);
-  const [incoming, setIncoming] = useState<{
-    workspace: string;
-    path: string;
-    report: Counts;
-    job: string;
-  } | null>(null);
-  const [restore, setRestore] = useState(""),
+  const [incoming, setIncoming] = useState<
+    | (FileChoice & {
+        report: Counts;
+        job: string;
+      })
+    | null
+  >(null);
+  const [restore, setRestore] = useState<FileChoice | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  // Native pickers and their previews may outlive the original installation.
+  // Preserve the decision across task edits, never across a change of writer.
+  const owner = scopeOwner(data);
+  const belongs = (other: WorkspaceOwner | null) =>
+    other?.expected_workspace_id === owner.expected_workspace_id &&
+    other.expected_writer_id === owner.expected_writer_id;
+  const current = useRef<WorkspaceOwner | null>(null);
+  useLayoutEffect(() => {
+    current.current = owner;
+    return () => {
+      current.current = null;
+    };
+  }, [data.workspace_id, data.writer_id]);
+  const pickerOwner = () => {
+    if (!belongs(current.current)) throw Error("workspace_changed");
+    return owner;
+  };
   // The browser falls back to the first option if the highlighted category
   // disappears before change. Always keep that option empty. Reconcile only
   // a changed choice: deleting the old ID must not erase a new native selection.
@@ -142,6 +167,7 @@ export function DataSettings({
         );
       } else if (message === "workspace_changed") {
         setIncoming(null);
+        setRestore(null);
         refresh();
         setError(
           t(
@@ -320,7 +346,7 @@ export function DataSettings({
                   revision: string;
                 }>("preview_export", {
                   ...options,
-                  ...scopeOwner(data),
+                  ...owner,
                 });
                 // Category labels and selected rows describe an earlier
                 // snapshot. A date-only query uses no names from that snapshot.
@@ -367,7 +393,7 @@ export function DataSettings({
                           throw Error("export_scope_changed");
                         await call("file_export", {
                           path,
-                          ...scopeOwner(data),
+                          ...owner,
                           expected_revision: preview.revision,
                           ...options,
                         });
@@ -397,10 +423,13 @@ export function DataSettings({
               const path = await open({ multiple: false, filters: jsonFilter });
               if (path) {
                 setIncoming(null);
-                const report = await call<Counts>("file_preview", { path });
-                setIncoming({
-                  workspace: data.workspace_id,
+                const choice = { path, owner: pickerOwner() };
+                const report = await call<Counts>("file_preview", {
                   path,
+                  ...choice.owner,
+                });
+                setIncoming({
+                  ...choice,
                   report,
                   job: crypto.randomUUID(),
                 });
@@ -410,7 +439,7 @@ export function DataSettings({
         >
           {t("选择并预览…", "Choose and preview…")}
         </button>
-        {incoming?.workspace === data.workspace_id && (
+        {incoming && belongs(incoming.owner) && (
           <div className="section-body">
             <code>{incoming.path}</code>
             <p>
@@ -461,7 +490,7 @@ export function DataSettings({
               onClick={() =>
                 void run(async () => {
                   await call("file_import", {
-                    expected_workspace_id: incoming.workspace,
+                    ...incoming.owner,
                     path: incoming.path,
                     digest: incoming.report.digest,
                     job_id: incoming.job,
@@ -500,10 +529,7 @@ export function DataSettings({
                   filters: backupFilter,
                 });
                 if (path) {
-                  await call("backup", {
-                    path,
-                    expected_workspace_id: data.workspace_id,
-                  });
+                  await call("backup", { path, ...pickerOwner() });
                   setMessage(path);
                 }
               })
@@ -518,16 +544,16 @@ export function DataSettings({
                   multiple: false,
                   filters: backupFilter,
                 });
-                if (path) setRestore(path);
+                if (path) setRestore({ path, owner: pickerOwner() });
               })
             }
           >
             {t("选择备份…", "Choose backup…")}
           </button>
         </div>
-        {restore && (
+        {restore && belongs(restore.owner) && (
           <>
-            <code>{restore}</code>
+            <code>{restore.path}</code>
             {quickDraft && (
               <p role="status" className="meta">
                 {t(
@@ -537,16 +563,19 @@ export function DataSettings({
               </p>
             )}
             <div className="inline">
-              <button onClick={() => setRestore("")}>
+              <button onClick={() => setRestore(null)}>
                 {t("取消", "Cancel")}
               </button>
               <button
                 className="primary"
                 onClick={() =>
                   void run(async () => {
-                    await call("restore_backup", { path: restore });
+                    await call("restore_backup", {
+                      path: restore.path,
+                      ...restore.owner,
+                    });
                     setIncoming(null);
-                    setRestore("");
+                    setRestore(null);
                     refresh();
                     setMessage(
                       t(

@@ -382,9 +382,7 @@ export function AiAccess({
     deferred.current = false;
     let next: Access;
     try {
-      next = await call<Access>("ai_state", {
-        expected_workspace_id: data.workspace_id,
-      });
+      next = await call<Access>("ai_state", scopeOwner(data));
     } catch (e) {
       if (id === request.current) {
         const message = errorMessage(e);
@@ -469,7 +467,14 @@ export function AiAccess({
       remember(key, input);
       setIssue({ kind: "pending", input });
       try {
-        const reply = await call<IssueReply>("ai_create", input, origin);
+        const reply = await call<IssueReply>(
+          "ai_create",
+          {
+            ...input,
+            expected_writer_id: data.writer_id,
+          },
+          origin,
+        );
         setName("");
         setIssue({ kind: "check", input, reply });
       } catch (e) {
@@ -722,7 +727,7 @@ export function AiAccess({
                       id: prior.id,
                       tools,
                       list_ids,
-                      expected_workspace_id: data.workspace_id,
+                      ...scopeOwner(data),
                       expected_paths: list_ids?.map((id) =>
                         active.paths.get(id),
                       ),
@@ -762,14 +767,7 @@ export function AiAccess({
                 // read verifies the grant, even if the first read also fails.
                 setRevoking((ids) => [...ids, id]);
                 try {
-                  await call(
-                    "ai_revoke",
-                    {
-                      id,
-                      expected_workspace_id: data.workspace_id,
-                    },
-                    origin,
-                  );
+                  await call("ai_revoke", { id, ...scopeOwner(data) }, origin);
                 } catch (e) {
                   if (errorMessage(e).includes("workspace_changed")) throw e;
                   // A lost reply must not leave a revoked credential visible.

@@ -71,6 +71,7 @@ pub fn settings(
         ensure!(expected == &wid, "workspace_changed");
     }
     let check = |ws: &Workspace| -> Result<()> {
+        crate::check_writer(ws.writer_id(), input)?;
         if op == "reminder_set" || op == "reminder_test" {
             ensure!(
                 input["expected_revision"].as_i64() == Some(revision(ws.connection(), &wid)?),
@@ -97,8 +98,8 @@ pub fn settings(
     let permission = permission();
     let ws = lock()?;
     ensure!(ws.workspace_id()? == wid, "workspace_changed");
+    check(&ws)?;
     if let Some(value) = update {
-        check(&ws)?;
         set(ws.connection(), &wid, value)?;
     }
     state(ws.connection(), &wid, permission)

@@ -1,3 +1,4 @@
+import type { scopeOwner } from "./filter-scope";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Category,
@@ -20,6 +21,7 @@ type RawTask = Omit<
   Task,
   "unassigned" | "editor_times" | "due_day" | "due_minute"
 >;
+type Owner = ReturnType<typeof scopeOwner>;
 type ReadInput = { id: string; timezone: string; expected_query?: Query };
 export type Fields = Partial<
   Pick<
@@ -40,10 +42,7 @@ export type SaveBody = {
   | { id: string; expected_version: string; task: Fields }
   | { id?: never; expected_version?: never; task: Fields & { title: string } }
 );
-export type SaveInput = SaveBody & {
-  idempotency_key: string;
-  expected_workspace_id?: string;
-};
+export type SaveInput = SaveBody & Owner & { idempotency_key: string };
 export type SaveReceipt = { kind: "saved"; input: SaveInput; task: RawTask };
 export type Basis = {
   id: string;
@@ -197,8 +196,11 @@ export function extensionResult(
   };
 }
 
-export async function getTask(input: ReadInput) {
-  if (!text(input.id) || !text(input.timezone))
+const bound = (input: Owner) =>
+  text(input.expected_workspace_id) && text(input.expected_writer_id);
+
+export async function getTask(input: ReadInput & Owner) {
+  if (!bound(input) || !text(input.id) || !text(input.timezone))
     throw Error("invalid_task_query");
   return readResult(
     input,
@@ -210,6 +212,7 @@ export async function getTask(input: ReadInput) {
 }
 export async function saveTask(input: SaveInput) {
   if (
+    !bound(input) ||
     !text(input.idempotency_key) ||
     !object(input.task) ||
     (input.id === undefined
@@ -224,10 +227,11 @@ export async function saveTask(input: SaveInput) {
 }
 export async function editTask<K extends keyof Edits>(
   op: K,
-  basis: Basis,
+  basis: Basis & Owner,
   change: Edits[K],
 ) {
   if (
+    !bound(basis) ||
     !text(basis.id) ||
     !text(basis.expected_version) ||
     !(basis.expected_list_version === null || text(basis.expected_list_version))

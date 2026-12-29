@@ -148,7 +148,12 @@ fn issue(ws: &Workspace, wid: &str, args: &Value, executable: &std::path::Path) 
     Ok(json!({"id":id,"token":token,"executable":executable,"workspace":workspace}))
 }
 
-pub fn settings(ws: &mut Workspace, op: &str, args: Value) -> Result<Value> {
+pub fn settings(ws: &mut Workspace, op: &str, mut args: Value) -> Result<Value> {
+    crate::check_writer(ws.writer_id(), &args)?;
+    // Keep the on-disk issuance digest compatible with outstanding requests.
+    if let Some(fields) = args.as_object_mut() {
+        fields.remove("expected_writer_id");
+    }
     let wid = ws.workspace_id()?;
     if let Some(expected) = args.get("expected_workspace_id") {
         ensure!(expected == &wid, "workspace_changed");

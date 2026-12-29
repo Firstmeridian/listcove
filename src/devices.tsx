@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { call, errorMessage, useText, useClock, useLanguage } from "./model";
 import { ActionCheckbox, useDraftInput } from "./controls";
 import { useActivation } from "./activation";
+import type { WorkspaceOwner } from "./filter-scope";
 
 type Device = {
   id: string;
@@ -31,7 +32,7 @@ type Status = {
   pending: Device[];
 };
 type DeviceProps = {
-  workspaceId: string;
+  owner: WorkspaceOwner;
   refresh: () => void;
   quickDraft: boolean;
 };
@@ -92,7 +93,7 @@ export function Devices(props: DeviceProps) {
   const [paired, setPaired] = useState<PairResult | null>(null);
   return (
     <WorkspaceDevices
-      key={props.workspaceId}
+      key={props.owner.expected_workspace_id}
       {...props}
       paired={paired}
       setPaired={setPaired}
@@ -101,7 +102,7 @@ export function Devices(props: DeviceProps) {
 }
 
 function WorkspaceDevices({
-  workspaceId,
+  owner: target,
   refresh,
   quickDraft,
   paired,
@@ -114,7 +115,8 @@ function WorkspaceDevices({
   const { zone } = useClock();
   const lang = useLanguage();
   const { checkbox, interruption } = useActivation();
-  const target = { expected_workspace_id: workspaceId };
+  const { expected_workspace_id: workspaceId, expected_writer_id: writerId } =
+    target;
   const [status, setStatus] = useState<Status | null>(null),
     [invite, setInvite] = useState<Invitation | "withdrawn" | null>(null),
     [verifying, setVerifying] = useState(false);
@@ -145,9 +147,14 @@ function WorkspaceDevices({
   const writing = useRef(0);
   const reading = useRef(false);
   const autoIntent = useRef<boolean | undefined>(undefined);
-  const [copyResult, setCopyResult] = useState<
-    "all" | "part" | "failed" | null
-  >(null);
+  const [receipt, setReceipt] = useState<{
+    session: string;
+    outcome: "all" | "part" | "failed";
+  } | null>(null);
+  // The component is workspace-bound. Only a currently verified invitation
+  // may display its receipt, even when an unrelated status read intervened.
+  const copyResult =
+    receipt && receipt.session === visible?.session ? receipt.outcome : null;
   // There is only one pending copy. If another window supersedes its read,
   // settle it with the newest observation, never with a stale reply.
   const copyCheck = useRef<((result?: Observation) => void) | null>(null);
@@ -156,7 +163,7 @@ function WorkspaceDevices({
     reading.current = true;
     let observed: Observation | undefined;
     try {
-      const result = await call<Status>("sync_status");
+      const result = await call<Status>("sync_status", target);
       if (request !== generation.current) return;
       if (result.workspace_id !== workspaceId) {
         setStatus(null);
@@ -182,7 +189,9 @@ function WorkspaceDevices({
     } catch (e) {
       if (request !== generation.current) return;
       setStatus(null);
-      setReadError(errorMessage(e));
+      const message = errorMessage(e);
+      if (message === "workspace_changed") refresh();
+      setReadError(message);
     } finally {
       if (request === generation.current) {
         reading.current = false;
@@ -190,7 +199,7 @@ function WorkspaceDevices({
         copyCheck.current = null;
       }
     }
-  }, [workspaceId, refresh]);
+  }, [workspaceId, writerId, refresh]);
   useEffect(() => {
     let active = true;
     const initial = generation.current;
@@ -240,7 +249,7 @@ function WorkspaceDevices({
     setPaired(null);
     setError("");
     setMessage("");
-    setCopyResult(null);
+    setReceipt(null);
     try {
       await fn();
     } catch (e) {
@@ -267,19 +276,31 @@ function WorkspaceDevices({
         copyCheck.current = resolve;
       });
       void load();
-      const current = (latest?: Observation) =>
-        latest?.request === generation.current && valid(issued, latest.status);
+      const verified = check.then((latest) => {
+        if (
+          latest?.request !== generation.current ||
+          !valid(issued, latest.status)
+        )
+          throw Error("invitation unavailable");
+        return text;
+      });
+      const session = issued.session;
       try {
-        await copyVerified(
-          check.then((latest) => {
-            if (!current(latest)) throw Error("invitation unavailable");
-            return text;
-          }),
-        );
-        if (current(await check))
-          setCopyResult(text === issued.invitation ? "all" : "part");
+        await copyVerified(verified);
+        setReceipt({
+          session,
+          outcome: text === issued.invitation ? "all" : "part",
+        });
       } catch {
-        if (current(await check)) setCopyResult("failed");
+        // Permission denial can precede the status check. Do not retry by
+        // a different API, or turn failed verification into a copy receipt.
+        if (
+          await verified.then(
+            () => true,
+            () => false,
+          )
+        )
+          setReceipt({ session, outcome: "failed" });
       }
     });
   };

@@ -21,6 +21,7 @@ SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
+DRAG = ("drag-reorder", "drag-note")
 DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-rename", "retry-name",
           "row-rename", "row-unrelated")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
@@ -58,15 +59,24 @@ def run_case(tmp, driver, mode):
     commands = COMMANDS.copy()
     context = {}
     invitation = mode in invitations.MODES
+
+    def seed(op, **fields):
+        return driver_input(driver, workspace, {"op": op, "input": fields})
+
     if mode in SPACE:
         peer = prepare_peer(driver, workspace, mode)
         commands.update({"set_step", "generate_occurrences", "test_merge_peer"})
     elif invitation:
         commands.update({"sync_status", "sync_confirm", "sync_invite"})
+    elif mode in DRAG:
+        list_id = seed("create_list", name="WK order")["id"]
+        context = {"list": list_id}
+        ids = [seed("save_task", task={"title": title, "list_id": list_id})["id"] for title in "ABC"]
+        seed("reorder", list_id=list_id, order=ids)
+        peer = (dict(op="reorder", input=dict(list_id=list_id, order=[ids[1], ids[0], ids[2]]))
+                if mode == "drag-reorder" else dict(op="update_task", input=dict(id=ids[0], notes="later")))
+        commands.update({"test_merge_peer", "reorder"})
     elif mode in DETAIL:
-        def seed(op, **fields):
-            return driver_input(driver, workspace, {"op": op, "input": fields})
-
         catalog = seed("create_list", name="Before")
         task = seed("save_task", task={"title": "WK", "list_id": catalog["id"]})
         context = {"list": catalog["id"], "task": task["id"]}
@@ -113,7 +123,7 @@ def run_case(tmp, driver, mode):
                 self.send_error(400)
                 return
             if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
-                                 "set_recurrence", "add_step", "resolve_step", "set_task_completed"):
+                                 "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder"):
                 writes.append(request["op"])
             if invitation:
                 body = pairing.dispatch(request)
@@ -141,7 +151,7 @@ def run_case(tmp, driver, mode):
             if "ok" not in json.loads(host.stdout.readline()):
                 raise RuntimeError(f"Could not prepare {op}")
 
-        if mode in SPACE or mode.startswith("decision"):
+        if mode in SPACE or mode in DRAG or mode.startswith("decision"):
             prepare("test_prepare_peer", [peer])
         if mode.startswith("decision"):
             prepare("remove_step", item)
@@ -168,7 +178,11 @@ def run_case(tmp, driver, mode):
         return trace
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
-    if mode in DETAIL:
+    if mode in DRAG:
+        view, = seed("workspace_meta")["views"]
+        trace.update(writes=writes, order="".join("ABC"[ids.index(i)] for i in view["order"]),
+                     notes=next(t["notes"] for t in tasks if t["id"] == ids[0]))
+    elif mode in DETAIL:
         root, = tasks
         events = seed("history", id=root["id"])["events"]
         trace.update(writes=writes, notes=root["notes"], steps=[[s["title"], s["completed"]] for s in root["steps"]],
@@ -234,6 +248,15 @@ def verify_detail(mode, trace):
         raise RuntimeError("Replaying the save lost the unconfirmed name or duplicated the write")
 
 
+def verify_drag(mode, trace):
+    stale = mode == "drag-reorder"
+    if (trace["errors"] or trace["submits"] or trace["writes"] != ["reorder"]
+            or trace["down"] != (["A", "B"] if stale else ["A"]) or trace["up"] != len(trace["down"])
+            or trace["accepted"] != ([False, True] if stale else [True])
+            or trace["order"] != ("ACB" if stale else "BCA") or trace["notes"] != ("" if stale else "later")):
+        raise RuntimeError(f"Unexpected pointer origin or persisted order at {mode}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", type=Path, help="New JSON evidence file")
@@ -267,6 +290,11 @@ def main():
             result["cases"][mode] = trace
             print(mode, trace, flush=True)
             verify_detail(mode, trace)
+        for mode in DRAG:
+            trace = run_case(tmp, driver, mode)
+            result["cases"][mode] = trace
+            print(mode, trace, flush=True)
+            verify_drag(mode, trace)
         for mode in invitations.MODES:
             trace = run_case(tmp, driver, mode)
             result["cases"][mode] = trace

@@ -198,5 +198,11 @@ export function useActivation(
     const { onClick, ...press } = guard(...args);
     return { ...press, onChange: onClick };
   }
-  return { guard, checkbox, interruption, interrupt };
+  return {
+    guard,
+    checkbox,
+    interruption,
+    interrupt,
+    clearInterruption: () => setInterrupted(false),
+  };
 }

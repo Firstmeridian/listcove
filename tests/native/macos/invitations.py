@@ -3,7 +3,7 @@ import json
 import subprocess
 
 MODES = ("invite-text", "invite-item", "invite-selection", "invite-expired", "invite-replaced",
-         "invite-denied", "invite-denied-replaced")
+         "invite-denied", "invite-denied-replaced", "invite-item-refresh", "invite-denied-refresh")
 
 
 def command(host, op, **fields):
@@ -52,10 +52,12 @@ class Pairing:
 
 
 def verify(mode, trace):
-    success = mode in ("invite-text", "invite-item", "invite-selection")
+    success = mode in ("invite-text", "invite-item", "invite-selection", "invite-item-refresh")
     expected = dict(issued=1, confirmed=1, pending=True, paired=True, rejected=True, hidden=True,
                     attempts=int(mode != "invite-expired"), trusted=True, focused=True,
-                    copies=int(success), match=success, success=success, alert=mode == "invite-denied")
+                    copies=int(success), match=success, success=success, alert=mode in ("invite-denied", "invite-denied-refresh"))
+    if mode.endswith("-refresh"):
+        expected["sameInvitation"] = True
     if mode.endswith("-replaced"):
         expected["oldRejected"] = True
     if trace["errors"] or trace["submits"] or any(trace.get(k) != v for k, v in expected.items()):

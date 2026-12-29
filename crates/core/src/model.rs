@@ -324,10 +324,23 @@ impl<'a> Edit<'a> {
         Ok(())
     }
     pub fn active_reference(&mut self, kind: &str, id: &str) -> Result<bool> {
+        self.reviewed_reference(kind, id, None)
+    }
+    // A name checked for this activation also proves membership for the
+    // subsequent assignment. Membership alone cannot prove the name.
+    pub fn reviewed_reference(
+        &mut self,
+        kind: &str,
+        id: &str,
+        name: Option<&Value>,
+    ) -> Result<bool> {
         let key = (kind.to_owned(), id.to_owned());
-        if !self.references.contains(&key) {
-            if self.active_row(kind, id)?.is_none() {
+        if name.is_some() || !self.references.contains(&key) {
+            let Some(row) = self.active_row(kind, id)? else {
                 return Ok(false);
+            };
+            if let Some(name) = name {
+                ensure!(name == &row["name"], "stale_version");
             }
             self.references.insert(key);
         }

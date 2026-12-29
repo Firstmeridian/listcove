@@ -5,6 +5,7 @@ import { call, errorMessage, useText, type Prefs } from "./model";
 import { AboutLink } from "./about";
 import { ActionCheckbox, useDraftSelect } from "./controls";
 import { useActivation } from "./activation";
+import type { WorkspaceOwner } from "./filter-scope";
 import { ZonePicker } from "./zone-picker";
 
 interface ReminderState {
@@ -16,10 +17,10 @@ interface ReminderState {
 }
 
 function ReminderSettings({
-  workspaceId,
+  owner,
   refresh,
 }: {
-  workspaceId: string;
+  owner: WorkspaceOwner;
   refresh: () => void;
 }) {
   const t = useText(),
@@ -29,6 +30,8 @@ function ReminderSettings({
     [settled, setSettled] = useState<number | null>(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  const { expected_workspace_id: workspaceId, expected_writer_id: writerId } =
+    owner;
   const generation = useRef(0);
   const [origin] = useState(() => crypto.randomUUID());
   const workspaceChanged = useCallback(() => {
@@ -42,9 +45,7 @@ function ReminderSettings({
     const request = ++generation.current;
     setSettled(null);
     try {
-      const state = await call<ReminderState>("reminder_state", {
-        expected_workspace_id: workspaceId,
-      });
+      const state = await call<ReminderState>("reminder_state", owner);
       if (request === generation.current) {
         setReminder(state);
         setReadError("");
@@ -62,7 +63,7 @@ function ReminderSettings({
     } finally {
       if (request === generation.current) setSettled(request);
     }
-  }, [workspaceId, workspaceChanged]);
+  }, [workspaceId, writerId, workspaceChanged]);
   useEffect(() => {
     let active = true;
     const start = generation.current;
@@ -89,6 +90,7 @@ function ReminderSettings({
   const blocked = () => busy || settled !== generation.current;
   const intent = () => [
     workspaceId,
+    writerId,
     reminder?.enabled,
     reminder?.revision?.toString(),
   ];
@@ -107,7 +109,7 @@ function ReminderSettings({
           op,
           {
             ...input,
-            expected_workspace_id: workspaceId,
+            ...owner,
             expected_revision: reminder?.revision,
           },
           origin,
@@ -252,13 +254,13 @@ function ReminderSettings({
 export function Settings({
   prefs,
   change,
-  workspaceId,
+  owner,
   refresh,
   showAbout,
 }: {
   prefs: Prefs;
   change: (p: Prefs) => void;
-  workspaceId: string;
+  owner: WorkspaceOwner;
   refresh: () => void;
   showAbout: () => void;
 }) {
@@ -335,8 +337,8 @@ export function Settings({
         </p>
       </section>
       <ReminderSettings
-        key={workspaceId}
-        workspaceId={workspaceId}
+        key={JSON.stringify(owner)}
+        owner={owner}
         refresh={refresh}
       />
       <AboutLink open={showAbout} />

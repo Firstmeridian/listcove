@@ -195,7 +195,10 @@ for (const key of ["鼠标", "空格键"]) {
         list_id: "inbox",
         sort: "manual",
         expected_version: saved.version,
-        expected_workspace_id: (await call("workspace_meta")).workspace_id,
+        ...(await app.owner()),
+        expected_list_name: (await call("workspace_meta")).lists.find(
+          (x) => x.id === "inbox",
+        ).name,
       },
     ]);
     await app.restart();
@@ -327,7 +330,10 @@ test("持续按 Enter 产生的重复按键不能越过排序核对", async ({ a
         list_id: "inbox",
         sort: "manual",
         expected_version: null,
-        expected_workspace_id: (await call("workspace_meta")).workspace_id,
+        ...(await app.owner()),
+        expected_list_name: (await call("workspace_meta")).lists.find(
+          (x) => x.id === "inbox",
+        ).name,
       },
     ]);
     expect((await call("workspace_meta")).views[0]).toEqual(latest);

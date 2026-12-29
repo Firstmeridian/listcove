@@ -140,8 +140,7 @@ async function adoptWorkspace(app, source, mode) {
   expect((await app.call("workspace_meta")).workspace_id).toBe(
     (await source.call("workspace_meta")).workspace_id,
   );
-  // A delayed list request can read the new host before the window has its
-  // new metadata. Wait for the adopted directory before leaving this view.
+  // Wait for the adopted directory before leaving this view.
   await expect(sourceList(page, source)).toBeVisible();
 }
 
@@ -511,11 +510,12 @@ for (const late of ["success", "failure"]) {
     app,
     source,
   }) => {
-    const { page } = app;
+    // Begin with a legitimate selection in the old renderer. A search
+    // against the new host with the old directory must itself be refused.
     const [row] = source.rows;
-    // A fresh host can adopt a workspace before the UI learns of the switch.
-    // Query the new host in that window and delay the old UI's selection.
     await app.call("restore_backup", source.backup);
+    const page = await app.openWindow();
+    const original = await app.owner();
     await jump(page, "planned");
     await expect(page.locator(".task-content")).toHaveAttribute(
       "id",
@@ -526,22 +526,36 @@ for (const late of ["success", "failure"]) {
     const success = late === "success";
     const held = (success ? app.holdNextReply : app.holdNextRequest)(
       "check_task_selection",
+      () => true,
+      page,
     );
     try {
       await box.check();
       await held.received;
+      await app.restart(true, { keepOtherWindows: true });
+      await app.call("restore_backup", source.backup);
+      const current = await app.owner();
+      expect(current.expected_workspace_id).toBe(
+        original.expected_workspace_id,
+      );
+      expect(current.expected_writer_id).not.toBe(original.expected_writer_id);
       if (!success)
         await app.call("update_task", { id: row.id, notes: "更新后的备注" });
       const read = app.observeReply(
         "search_tasks",
         (q) => q.view === "planned",
+        page,
       );
-      await app.notify();
+      await app.notify(page);
       await read;
       await expect(box).toBeEnabled();
       await expect(box).not.toBeChecked();
       if (!success) {
-        const accepted = app.observeReply("check_task_selection");
+        const accepted = app.observeReply(
+          "check_task_selection",
+          () => true,
+          page,
+        );
         await box.check();
         await accepted;
         await expect(box).toBeEnabled();
@@ -553,7 +567,7 @@ for (const late of ["success", "failure"]) {
       held.release();
     }
     if (success) await held.delivered;
-    else await expect(held.delivered).rejects.toThrow("stale_version");
+    else await expect(held.delivered).rejects.toThrow("workspace_changed");
     await expect(
       page.getByText((success ? 0 : 1) + " 项已选任务"),
     ).toBeVisible();
@@ -561,7 +575,7 @@ for (const late of ["success", "failure"]) {
     const preview = button(page, "预览范围");
     if (success) {
       await expect(preview).toBeDisabled();
-      expect(app.requests("preview_export")).toHaveLength(0);
+      expect(app.requests("preview_export", page)).toHaveLength(0);
     } else {
       await preview.click();
       app.files.save = join(app.directory, "new-selection.json");
@@ -815,79 +829,94 @@ test("另一个目录恢复相同快照，工作区和修订相同也须拒绝�
   expect(app.requests("file_export")).toHaveLength(1);
 });
 
-for (const mode of ["calendar", "today", "pinned"]) {
-  test(`选路径时已跨月但时钟回执迟到 · ${mode} · 自动日期须重新预览，手选日期可用`, async ({
-    app,
-  }) => {
-    const { page, files, directory } = app;
-    const tomorrow = "2026-12-01";
-    const { tasks } = await app.call("create_tasks", {
-      tasks: [
-        { title, planned_date: today },
-        { title, planned_date: tomorrow },
-        { title },
-      ],
-    });
-    await startCalendar(page, today);
-    if (mode === "today") await jump(page, "today");
-    else if (mode === "pinned") await page.locator("#day-" + today).click();
-    await jump(page, "data");
-    await scopePicker(page).selectOption("filter");
-    const preview = button(page, "预览范围"),
-      save = button(page, "保存 JSON…");
-    const before = app.observeReply("preview_export");
-    await preview.click();
-    let receipt = await before;
-    expect(receipt.tasks).toBe(1);
-    files.save = join(directory, "month.json");
-    await writeFile(files.save, "保留原文");
-    const afterMidnight = "2026-11-30T16:01:00.000Z";
-    const clock = app.holdNextReply(
-      "desktop_clock",
-      (q) => q.at === afterMidnight,
-    );
-    files.beforeSave = async () => {
-      await page.clock.setFixedTime(new Date(afterMidnight));
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await clock.received;
-    };
-    const pinned = mode === "pinned";
-    try {
-      await save.click();
-      expect((await clock.received).day).toBe(tomorrow);
-      await expect(scopePicker(page)).toBeEnabled();
-      if (!pinned) {
-        expect(app.requests("file_export")).toHaveLength(0);
-        expect(await readFile(files.save, "utf8")).toBe("保留原文");
-        await expect(save).toHaveCount(0);
-      }
-    } finally {
-      clock.release();
-    }
-    await clock.delivered;
-    await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
-    if (!pinned) {
-      const next = app.observeReply("preview_export");
+for (const fast of [false, true])
+  for (const mode of ["calendar", "today", "pinned"]) {
+    test(`选路径时已跨月${fast ? "且时钟先到" : "但时钟回执迟到"} · ${mode} · 自动日期须重新预览，手选日期可用`, async ({
+      app,
+    }) => {
+      const { page, files, directory } = app;
+      const tomorrow = "2026-12-01";
+      const { tasks } = await app.call("create_tasks", {
+        tasks: [
+          { title, planned_date: today },
+          { title, planned_date: tomorrow },
+          { title },
+        ],
+      });
+      await startCalendar(page, today);
+      if (mode === "today") await jump(page, "today");
+      else if (mode === "pinned") await page.locator("#day-" + today).click();
+      await jump(page, "data");
+      await scopePicker(page).selectOption("filter");
+      const preview = button(page, "预览范围"),
+        save = button(page, "保存 JSON…");
+      const before = app.observeReply("preview_export");
       await preview.click();
-      receipt = await next;
+      let receipt = await before;
       expect(receipt.tasks).toBe(1);
-      await save.click();
-    }
-    await expect(page.locator("main").getByRole("status")).toContainText(
-      "month.json",
-    );
-    expect(app.requests("file_export")).toHaveLength(1);
-    expect(app.requests("file_export")[0].expected_revision).toBe(
-      receipt.revision,
-    );
-    const doc = JSON.parse(await readFile(files.save, "utf8"));
-    expect(doc.tasks.map((t) => t.id)).toEqual([tasks[pinned ? 0 : 1].id]);
-    const day = pinned ? today : tomorrow;
-    expect(doc.scope.query).toMatchObject(
-      mode === "today" ? { view: "today", today: day } : { from: day, to: day },
-    );
-  });
-}
+      files.save = join(directory, "month.json");
+      await writeFile(files.save, "保留原文");
+      const afterMidnight = "2026-11-30T16:01:00.000Z";
+      const clock = app.holdNextReply(
+        "desktop_clock",
+        (q) => q.at === afterMidnight,
+      );
+      files.beforeSave = async () => {
+        await page.clock.setFixedTime(new Date(afterMidnight));
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await clock.received;
+        if (fast) {
+          clock.release();
+          await clock.delivered;
+          await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+        }
+      };
+      const pinned = mode === "pinned";
+      try {
+        await save.click();
+        expect((await clock.received).day).toBe(tomorrow);
+        await expect(scopePicker(page)).toBeEnabled();
+        if (pinned) {
+          expect(app.requests("file_export")).toHaveLength(1);
+          const doc = JSON.parse(await readFile(files.save, "utf8"));
+          expect(doc.tasks.map((t) => t.id)).toEqual([tasks[0].id]);
+        } else {
+          expect(app.requests("file_export")).toHaveLength(0);
+          expect(await readFile(files.save, "utf8")).toBe("保留原文");
+          await expect(save).toHaveCount(0);
+        }
+      } finally {
+        clock.release();
+      }
+      await clock.delivered;
+      await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+      if (!pinned) {
+        const next = app.observeReply("preview_export");
+        await preview.click();
+        receipt = await next;
+        expect(receipt.tasks).toBe(1);
+        await save.click();
+      }
+      await expect(page.locator("main").getByRole("status")).toContainText(
+        "month.json",
+      );
+      expect(app.requests("file_export")).toHaveLength(1);
+      expect(app.requests("file_export")[0].query).toEqual(
+        app.requests("preview_export").at(-1).query,
+      );
+      expect(app.requests("file_export")[0].expected_revision).toBe(
+        receipt.revision,
+      );
+      const doc = JSON.parse(await readFile(files.save, "utf8"));
+      expect(doc.tasks.map((t) => t.id)).toEqual([tasks[pinned ? 0 : 1].id]);
+      const day = pinned ? today : tomorrow;
+      expect(doc.scope.query).toMatchObject(
+        mode === "today"
+          ? { view: "today", today: day }
+          : { from: day, to: day },
+      );
+    });
+  }
 
 test("进入统计后跨月，刷新时钟尚未返回时不能再查昨天的自动日期", async ({
   app,
@@ -1057,4 +1086,124 @@ test("月末自动日期与下月边界无交集，重启后换区，统计与�
   expect(app.requests("file_export")[0].expected_revision).toBe(
     counts.revision,
   );
+});
+
+for (const mode of ["手选截止日期", "无日期", "列表日期区间"]) {
+  test("固定筛选收到新日时钟后才点保存 · " + mode, async ({ app }) => {
+    const { page, files, directory } = app;
+    const undated = mode === "无日期";
+    const list = mode === "列表日期区间";
+    const { tasks } = await app.call("create_tasks", {
+      tasks: [
+        {
+          title,
+          planned_date: today,
+          due: { at: "2026-11-30T15:59:59Z", timezone: "UTC" },
+        },
+        {
+          title,
+          planned_date: "2026-12-01",
+          due: { at: "2026-11-30T16:00:00Z", timezone: "UTC" },
+        },
+        { title },
+      ],
+    });
+    await startCalendar(
+      page,
+      undated ? "undated" : today,
+      list ? "planned" : "due",
+    );
+    if (list) {
+      await jump(page, "all");
+      await button(page, "筛选").click();
+      await page.getByLabel("从", { exact: true }).fill(today);
+      await page.getByLabel("至", { exact: true }).fill(today);
+    } else if (!undated)
+      await button(page, "今天").and(page.locator("main button")).click();
+    const id = tasks[undated ? 2 : 0].id;
+    await expect(
+      page.locator(
+        list ? ".tasks[aria-busy=false] .task-content" : ".calendar-task",
+      ),
+    ).toHaveAttribute("id", new RegExp(id + "$"));
+    await jump(page, "data");
+    await scopePicker(page).selectOption("filter");
+    const save = button(page, "保存 JSON…");
+    const before = app.requests("desktop_clock").length;
+    const first = app.observeReply("preview_export");
+    await button(page, "预览范围").click();
+    expect((await first).tasks).toBe(1);
+    await expect(save).toBeEnabled();
+    await page.clock.setFixedTime(new Date("2026-11-30T16:01:00Z"));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator(".eyeline")).toHaveText("2026年12月1日");
+    expect(await save.count()).toBe(1);
+    files.save = join(directory, "stable.json");
+    await save.click();
+    await expect(page.locator("main").getByRole("status")).toContainText(
+      "stable.json",
+    );
+    expect(app.requests("desktop_clock").length - before).toBe(1);
+    expect(app.requests("preview_export")).toHaveLength(1);
+    expect(app.requests("file_export")).toHaveLength(1);
+    const doc = JSON.parse(await readFile(files.save, "utf8"));
+    expect(doc.tasks.map((t) => t.id)).toEqual([id]);
+    expect(doc.scope.query).toEqual(app.requests("preview_export")[0].query);
+    await jump(page, "stats");
+    await expect(page.locator(".metric strong").first()).toHaveText("3");
+    await page.getByLabel("统计范围").selectOption("true");
+    await expect(page.locator(".metric strong").first()).toHaveText("1");
+    expect(app.requests("stats").at(-1)).toMatchObject(doc.scope.query);
+  });
+}
+
+test.describe("固定日期仍绑定时区", () => {
+  test.use({ timezoneId: "" });
+  test("选路径期间系统换区，未等到通知也不覆盖文件，新预览按新时区写一次", async ({
+    app,
+  }) => {
+    const { page, files, directory } = app;
+    const session = await page.context().newCDPSession(page);
+    const change = (timezoneId) =>
+      session.send("Emulation.setTimezoneOverride", { timezoneId });
+    await change("Asia/Hong_Kong");
+    const { tasks } = await app.call("create_tasks", {
+      tasks: [
+        { title, due: { at: "2026-11-29T16:30:00Z", timezone: "UTC" } },
+        { title, due: { at: "2026-11-30T16:30:00Z", timezone: "UTC" } },
+      ],
+    });
+    await startCalendar(page, today, "due");
+    await page.locator("#day-" + today).click();
+    await expect(page.locator(".calendar-task")).toHaveAttribute(
+      "id",
+      "calendar-due-" + today + "-" + tasks[0].id,
+    );
+    await jump(page, "data");
+    await scopePicker(page).selectOption("filter");
+    const preview = button(page, "预览范围");
+    const save = button(page, "保存 JSON…");
+    await preview.click();
+    files.save = join(directory, "protected.json");
+    await writeFile(files.save, "保留原文");
+    files.beforeSave = () => change("UTC");
+    await save.click();
+    await expect(page.getByRole("alert")).toContainText("时区已变化");
+    await expect(save).toHaveCount(0);
+    expect(app.requests("file_export")).toHaveLength(0);
+    expect(await readFile(files.save, "utf8")).toBe("保留原文");
+    await preview.click();
+    await save.click();
+    await expect(page.locator("main").getByRole("status")).toContainText(
+      "protected.json",
+    );
+    expect(app.requests("file_export")).toHaveLength(1);
+    const doc = JSON.parse(await readFile(files.save, "utf8"));
+    expect(doc.scope.query).toMatchObject({
+      from: today,
+      to: today,
+      timezone: "UTC",
+    });
+    expect(doc.tasks.map((t) => t.id)).toEqual([tasks[1].id]);
+  });
 });

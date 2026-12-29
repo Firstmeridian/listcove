@@ -327,12 +327,27 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
         }
         "reorder" | "save_view" => {
             if op == "reorder" {
-                keys(v, &["list_id", "order", "expected_version"])?;
+                keys(
+                    v,
+                    &[
+                        "list_id",
+                        "order",
+                        "expected_version",
+                        "expected_list_name",
+                        "expected_titles",
+                    ],
+                )?;
             } else {
-                keys(v, &["list_id", "sort", "expected_version"])?;
+                keys(
+                    v,
+                    &["list_id", "sort", "expected_version", "expected_list_name"],
+                )?;
             }
             let list = id(v, "list_id")?;
-            e.require("list", list)?;
+            let target = e.require("list", list)?;
+            if let Some(name) = v.get("expected_list_name") {
+                ensure!(name == &target["name"], "stale_version");
+            }
             // Explicit null means the editor observed no shared view. Check
             // that observation before creating anything in this edit. Omission
             // preserves the unconditional command used by internal callers.
@@ -363,10 +378,24 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 "manual_sort_required"
             );
             let ids = strings(&v["order"])?;
+            let titles = v
+                .get("expected_titles")
+                .map(|t| t.as_object().context("invalid_field: expected_titles"))
+                .transpose()?;
             let mut seen = std::collections::BTreeSet::new();
             for tid in &ids {
                 ensure!(seen.insert(tid), "duplicate_task");
-                ensure!(e.require("task", tid)?["list_id"] == list, "wrong_list");
+                let item = e.require("task", tid)?;
+                ensure!(item["list_id"] == list, "wrong_list");
+                if let Some(title) = titles.and_then(|t| t.get(tid)) {
+                    ensure!(title == &item["title"], "stale_version");
+                }
+            }
+            if let Some(titles) = titles {
+                ensure!(
+                    titles.len() == 2 && titles.keys().all(|id| seen.contains(id)),
+                    "invalid_field: expected_titles"
+                );
             }
             let mut order = ids.clone();
             if let Some(old) = current.get("order") {
@@ -385,6 +414,16 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
     let tid = id(v, "id")?;
     let row = project(e.doc, "task", tid)?;
     check_version(v, &row)?;
+    if matches!(op, "delete_task" | "restore_task" | "restore_field")
+        && let Some(name) = v.get("expected_list_name")
+    {
+        ensure!(
+            v.get("expected_version").is_some(),
+            "expected_version_required"
+        );
+        let active = e.reviewed_reference("list", id(&row, "list_id")?, Some(name))?;
+        ensure!(active != name.is_null(), "stale_version");
+    }
     if op != "restore_task" && op != "delete_task" {
         ensure!(row["deleted"] != true, "deleted_task");
     }
@@ -392,12 +431,15 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
     match op {
         "update_task" => return update(e, tid, &row, v),
         "delete_task" | "restore_task" => {
-            keys(v, &["id", "expected_version"])?;
+            keys(v, &["id", "expected_version", "expected_list_name"])?;
             let deleted = op == "delete_task";
-            field(
+            // The deletion-wins projection can hide a native null winner.
+            // Restoring it must still be a new decision on this branch.
+            choose_field(
                 e.doc,
                 "task",
                 tid,
+                &row,
                 "deleted",
                 &if deleted { json!(uid()) } else { Value::Null },
             )?;
@@ -416,18 +458,48 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
             changed["decision"] = decision;
         }
         "restore_field" => {
-            keys(v, &["id", "field", "event_id", "expected_version"])?;
+            keys(
+                v,
+                &[
+                    "id",
+                    "field",
+                    "event_id",
+                    "expected_version",
+                    "expected_list_name",
+                    "expected_names",
+                ],
+            )?;
             let mut event = read(e.doc, &format!("h|{tid}|{}", id(v, "event_id")?))?
                 .context("event_not_found")?;
             crate::history::complete(e.doc, tid, std::slice::from_mut(&mut event))?;
             let k = string(v, "field")?;
             let val = event["fields"].get(k).context("field_not_in_event")?;
+            let names = v
+                .get("expected_names")
+                .map(|n| n.as_object().context("invalid_field: expected_names"))
+                .transpose()?;
+            ensure!(
+                names.is_none() || matches!(k, "tag_ids" | "list_id"),
+                "invalid_field: expected_names"
+            );
+            let reviewed = |id: &str| {
+                names
+                    .map(|n| n.get(id).context("invalid_field: expected_names"))
+                    .transpose()
+            };
             if k == "tag_ids" {
                 let desired = std::collections::BTreeSet::from_iter(strings(val)?);
+                ensure!(
+                    names.is_none_or(|n| n.len() == desired.len()),
+                    "invalid_field: expected_names"
+                );
                 // A deleted tag may still be linked in the raw document. A
                 // difference-only check would let it replace valid user tags.
                 for tag in &desired {
-                    ensure!(e.active_reference("tag", tag)?, "restore_tag_unavailable");
+                    ensure!(
+                        e.reviewed_reference("tag", tag, reviewed(tag)?)?,
+                        "restore_tag_unavailable"
+                    );
                 }
                 let current = std::collections::BTreeSet::from_iter(strings(&row["tag_ids"])?);
                 tags(
@@ -446,8 +518,16 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 choose_field(e.doc, "task", tid, &row, k, val)?;
             } else {
                 if k == "list_id" {
+                    let target = val.as_str().context("list_id")?;
                     ensure!(
-                        e.active_reference("list", val.as_str().context("list_id")?)?,
+                        names.is_none_or(|n| n.len() == 1),
+                        "invalid_field: expected_names"
+                    );
+                    let name = reviewed(target)?;
+                    // Reuse the check above when restoring the current list.
+                    let checked = val == &row["list_id"] && name == v.get("expected_list_name");
+                    ensure!(
+                        e.reviewed_reference("list", target, if checked { None } else { name })?,
                         "restore_list_unavailable"
                     );
                 }

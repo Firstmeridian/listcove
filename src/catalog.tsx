@@ -1,5 +1,6 @@
 import { DraftChoice, useDraftInput, useDraftSelect } from "./controls";
 import { useQueryRead } from "./query-read";
+import { scopeOwner } from "./filter-scope";
 import { useId, useLayoutEffect, useMemo, useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
@@ -230,7 +231,7 @@ export function Catalog({
     setBusy(true);
     setError("");
     try {
-      await call(op, input);
+      await call(op, { ...input, ...scopeOwner(data) });
       updated();
       if (creating) {
         setRetry(undefined);
@@ -256,8 +257,8 @@ export function Catalog({
         refresh();
         setError(
           t(
-            "工作区已切换，本次创建未执行。",
-            "Workspace changed. Nothing was created.",
+            "工作区已切换，本次操作未执行。",
+            "Workspace changed. Nothing was applied.",
           ),
         );
       } else if (creating && message.startsWith("invalid_field: name")) {
@@ -320,10 +321,9 @@ export function Catalog({
     return totals;
   };
   const { value: counts, failure } = useQueryRead(
-    { projectTasks },
+    { projectTasks, data, refresh },
     { view: "all" },
     data.revision,
-    { workspace: JSON.stringify([data.workspace_id, data.writer_id]) },
   );
   return (
     <div className="page-stack">
@@ -355,7 +355,6 @@ export function Catalog({
           else if (trimName(name) && !missingGroup(group))
             void run(`create_${kind}`, {
               name,
-              expected_workspace_id: data.workspace_id,
               idempotency_key: crypto.randomUUID(),
               ...(kind === "list" && group ? { group_id: group } : {}),
             });

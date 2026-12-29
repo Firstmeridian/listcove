@@ -46,7 +46,7 @@ const TASK_IN_VIEW: &str = "
              WHERE json_extract(g.body, '$.deleted')=0),
            l.id,
            CASE WHEN ?2 THEN json_extract(l.body, '$.name') END,
-           CASE WHEN ?2 THEN json_extract(l.body, '$.version') END
+           CASE WHEN ?3 THEN json_extract(l.body, '$.version') END
       FROM object t
       LEFT JOIN object l ON l.kind='list' AND l.id=json_extract(t.body, '$.list_id')
                         AND json_extract(l.body, '$.deleted')=0
@@ -371,8 +371,16 @@ impl Workspace {
             .map(|x| Ok(serde_json::from_str(&x?)?))
             .collect()
     }
-    fn tasks(&self) -> Result<Vec<Value>> {
-        self.tasks_with(&self.rows("list")?, &self.rows("tag")?)
+    // workspace_meta and these version pairs have the same ID order. Only
+    // send the pairs when a search has overtaken a directory observation.
+    // A task-only edit need not force a second read of the whole workspace.
+    fn group_versions(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,json_extract(body,'$.version') FROM object WHERE kind='group' ORDER BY id",
+        )?;
+        Ok(stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
     }
     fn tasks_with(&self, lists: &[Value], tags: &[Value]) -> Result<Vec<Value>> {
         let active = |categories: &[Value]| {
@@ -394,31 +402,41 @@ impl Workspace {
         Ok(rows)
     }
     fn task_in_view(&self, v: &Value, include_list: bool) -> Result<Value> {
-        let (body, tags, assigned, list) = self
+        let expected_list = v.get("expected_list_name");
+        let read_list = include_list || expected_list.is_some();
+        let (body, tags, list_id, list_name, list_version) = self
             .conn
-            .query_row(TASK_IN_VIEW, (id(v, "id")?, include_list), |r| {
+            .query_row(TASK_IN_VIEW, (id(v, "id")?, read_list, include_list), |r| {
                 let list_id: Option<String> = r.get(2)?;
-                let list = match &list_id {
-                    Some(id) if include_list => json!({
-                        "id":id,"name":r.get::<_, String>(3)?,"version":r.get::<_, String>(4)?
-                    }),
-                    _ => Value::Null,
-                };
+                let list_name: Option<String> = r.get(3)?;
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
-                    list_id.is_some(),
-                    list,
+                    list_id,
+                    list_name,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             })
             .optional()?
             .context("not_found")?;
+        if let Some(expected) = expected_list {
+            ensure!(
+                match &list_name {
+                    Some(name) => expected == name,
+                    None => expected.is_null(),
+                },
+                "stale_version"
+            );
+        }
         let mut task: Value = serde_json::from_str(&body)?;
-        if !assigned {
+        if list_id.is_none() {
             task["unassigned"] = json!(true);
         }
         if include_list {
-            task["active_list"] = list;
+            task["active_list"] = match list_id {
+                Some(id) => json!({"id":id,"name":list_name,"version":list_version}),
+                None => Value::Null,
+            };
         }
         task["tag_ids"] = serde_json::from_str(&tags)?;
         // Check the clicked row against its original view in this
@@ -472,7 +490,9 @@ impl Workspace {
                 // command, then use the ordinary version-checked mutation.
                 ensure!(v.get("expected_version").is_some(), "missing task version");
                 self.task_in_view(&v, false)?;
-                v.as_object_mut().unwrap().remove("expected_query");
+                let fields = v.as_object_mut().unwrap();
+                fields.remove("expected_query");
+                fields.remove("expected_list_name");
                 self.change(op, v, None)
             }
             "get_task" | "check_task_selection" => {
@@ -501,29 +521,56 @@ impl Workspace {
             "desktop_clock" => editor_time::desktop_clock(&v),
             "list_timezones" => Ok(json!(zone::names().collect::<Vec<_>>())),
             "search_tasks" => {
-                let mut rows = query::search_for_display(&self.tasks()?, &v)?;
-                if v["sort"] == "manual" && v["list_ids"].as_array().is_some_and(|a| a.len() == 1) {
-                    let list = v["list_ids"][0].as_str().context("list_id")?;
-                    if let Some(order) = read(&self.doc, &format!("o|view|{list}|order"))? {
-                        let ranked: BTreeMap<_, _> = strings(&order)?
-                            .into_iter()
-                            .enumerate()
-                            .map(|(n, k)| (k, n))
-                            .collect();
-                        rows.sort_by_key(|r| {
-                            ranked
-                                .get(r["id"].as_str().unwrap())
-                                .copied()
-                                .unwrap_or(usize::MAX)
-                        });
-                    }
+                let revision = v
+                    .as_object_mut()
+                    .and_then(|q| q.remove("expected_revision"));
+                let lists = self.rows("list")?;
+                let tags = self.rows("tag")?;
+                let mut rows = query::search_for_display(&self.tasks_with(&lists, &tags)?, &v)?;
+                let manual = (v["sort"] == "manual"
+                    && v["list_ids"].as_array().is_some_and(|a| a.len() == 1))
+                .then(|| v["list_ids"][0].as_str().context("list_id"))
+                .transpose()?;
+                if let Some(list) = manual
+                    && let Some(order) = read(&self.doc, &format!("o|view|{list}|order"))?
+                {
+                    let ranked: BTreeMap<_, _> = strings(&order)?
+                        .into_iter()
+                        .enumerate()
+                        .map(|(n, k)| (k, n))
+                        .collect();
+                    rows.sort_by_key(|r| {
+                        ranked
+                            .get(r["id"].as_str().unwrap())
+                            .copied()
+                            .unwrap_or(usize::MAX)
+                    });
                 }
                 let total = rows.len();
                 let offset = v["offset"].as_u64().unwrap_or(0) as usize;
                 let limit = v["limit"].as_u64().unwrap_or(total as u64) as usize;
-                Ok(
-                    json!({"tasks":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":total}),
-                )
+                let mut result = json!({"tasks":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":total});
+                if let Some(revision) = revision
+                    && revision != self.sync_heads()?
+                {
+                    fn versions(rows: &[Value]) -> Vec<(&Value, &Value)> {
+                        rows.iter()
+                            .map(|row| (&row["id"], &row["version"]))
+                            .collect()
+                    }
+                    result["directory_versions"] = json!({
+                        "lists": versions(&lists), "tags": versions(&tags),
+                        "groups": self.group_versions()?,
+                    });
+                    if let Some(list) = manual {
+                        let version: Option<String> = self.conn.query_row(
+                            "SELECT json_extract(body,'$.version') FROM object WHERE kind='view' AND id=?",
+                            [list], |row| row.get(0),
+                        ).optional()?;
+                        result["directory_versions"]["manual"] = json!([list, version]);
+                    }
+                }
+                Ok(result)
             }
             "history" => {
                 let task = id(&v, "id")?;

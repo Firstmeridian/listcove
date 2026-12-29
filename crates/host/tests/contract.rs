@@ -85,6 +85,81 @@ fn desktop_and_direct_replays_keep_their_own_receipts_and_later_edits() -> Resul
 }
 
 #[test]
+fn desktop_reads_and_writes_check_owners_before_projection_or_file_access() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let saved = ws.command("save_task", json!({"task":{"title":"Only here"}}))?;
+    let meta = ws.command("workspace_meta", json!({}))?;
+    let owner = json!({"expected_workspace_id":meta["workspace_id"],"expected_writer_id":meta["writer_id"]});
+    let invoke = |ws: &mut Workspace, op, args| local_command(ws, dir.path(), op, args);
+    for op in [
+        "search_tasks",
+        "get_task",
+        "check_task_selection",
+        "history",
+        "restore_task",
+        "set_task_completed",
+        "update_task",
+        "delete_task",
+        "restore_field",
+        "add_step",
+        "reorder",
+        "rename_list",
+        "add_attachment",
+        "file_attachment",
+        "file_import",
+        "file_preview",
+        "backup",
+        "restore_backup",
+    ] {
+        for field in ["expected_workspace_id", "expected_writer_id"] {
+            let mut stale = owner.clone();
+            stale[field] = json!("previous");
+            // Commands requiring a path or specific target must reject the
+            // owner before consulting files, receipts, or the current row.
+            assert_eq!(
+                invoke(&mut ws, op, stale).unwrap_err().to_string(),
+                "workspace_changed",
+                "{op} {field}"
+            );
+        }
+    }
+    assert_eq!(ws.command("workspace_meta", json!({}))?, meta);
+    let mut query = owner.clone();
+    query["expected_revision"] = meta["revision"].clone();
+    let same = invoke(&mut ws, "search_tasks", query.clone())?;
+    assert!(same.get("directory_versions").is_none());
+    assert_eq!(same["tasks"][0]["id"], saved["id"]);
+    let group = ws.command("create_group", json!({"name":"New"}))?;
+    let moved = ws.command("rename_list", json!({"id":"inbox","group_id":group["id"]}))?;
+    let tag = ws.command("create_tag", json!({"name":"Tag"}))?;
+    let later = invoke(&mut ws, "search_tasks", query.clone())?;
+    assert_eq!(
+        later["directory_versions"],
+        json!({
+            "lists":[["inbox",moved["version"]]],
+            "groups":[[group["id"],group["version"]]],
+            "tags":[[tag["id"],tag["version"]]]
+        })
+    );
+    // Check both absence and presence of the one shared order used by
+    // this search. Ordinary queries do not include any view information.
+    query["sort"] = json!("manual");
+    query["list_ids"] = json!(["inbox"]);
+    assert_eq!(
+        invoke(&mut ws, "search_tasks", query.clone())?["directory_versions"]["manual"],
+        json!(["inbox", null])
+    );
+    let view = ws.command("save_view", json!({"list_id":"inbox","sort":"manual"}))?;
+    assert_eq!(
+        invoke(&mut ws, "search_tasks", query)?["directory_versions"]["manual"],
+        json!(["inbox", view["version"]])
+    );
+    assert_eq!(ws.command("search_tasks", json!({}))?, same);
+    Ok(())
+}
+
+#[test]
 fn desktop_creates_check_the_workspace_before_writes_and_replays() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut ws = Workspace::open(dir.path())?;
@@ -106,6 +181,13 @@ fn desktop_creates_check_the_workspace_before_writes_and_replays() -> Result<()>
         );
         assert_eq!(ws.sync_heads()?, heads);
         input["expected_workspace_id"] = json!(workspace);
+        input["expected_writer_id"] = json!("not this installation");
+        assert_eq!(
+            create(&mut ws, op, input.clone()).unwrap_err().to_string(),
+            "workspace_changed"
+        );
+        assert_eq!(ws.sync_heads()?, heads);
+        input["expected_writer_id"] = json!(ws.writer_id());
         let receipt = create(&mut ws, op, input.clone())?;
         if let Some(kind) = op.strip_prefix("create_") {
             ws.command(
@@ -121,12 +203,14 @@ fn desktop_creates_check_the_workspace_before_writes_and_replays() -> Result<()>
     let heads = ws.sync_heads()?;
     for (op, input, receipt) in saved {
         for wrong in [json!("other"), Value::Null, json!(1)] {
-            let mut stale = input.clone();
-            stale["expected_workspace_id"] = wrong;
-            assert_eq!(
-                create(&mut ws, op, stale).unwrap_err().to_string(),
-                "workspace_changed"
-            );
+            for field in ["expected_workspace_id", "expected_writer_id"] {
+                let mut stale = input.clone();
+                stale[field] = wrong.clone();
+                assert_eq!(
+                    create(&mut ws, op, stale).unwrap_err().to_string(),
+                    "workspace_changed"
+                );
+            }
         }
         assert_eq!(create(&mut ws, op, input.clone())?, receipt);
         let mut changed = input;
@@ -1061,5 +1145,180 @@ fn reminder_actions_require_the_reviewed_decision_before_and_after_permission() 
         }
     }
     assert_eq!(read()?["revision"], on["revision"]);
+    Ok(())
+}
+
+#[test]
+fn file_copy_requires_the_reviewed_source_before_replacing_a_destination() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("workspace");
+    let mut ws = Workspace::open(&root)?;
+    let input = dir.path().join("source.txt");
+    let output = dir.path().join("dest.txt");
+    std::fs::write(&input, "from source")?;
+    std::fs::write(&output, "preserve")?;
+    let list = ws.command("create_list", json!({"name":"Before"}))?;
+    let task = ws.command(
+        "save_task",
+        json!({"task":{"list_id":list["id"],"title":"One"}}),
+    )?;
+    let id = &task["id"];
+    let added = ws.command("add_attachment", json!({"id":id,"path":input}))?;
+    let item = &added["attachments"][0];
+    let mut request = json!({
+        "expected_workspace_id":ws.workspace_id()?, "expected_writer_id":ws.writer_id(),
+        "id":id,"attachment_id":item["id"],"path":output,
+        "expected_target":{"list_id":list["id"],"title":"One","list_name":"Before",
+                           "deleted":false,"name":"source.txt","sha256":item["sha256"]}
+    });
+    let copy = |db: &mut Workspace, args| local_command(db, &root, "file_attachment", args);
+    let heads = ws.sync_heads()?;
+    for key in ["title", "list_id", "list_name", "deleted", "name", "sha256"] {
+        let mut stale = request.clone();
+        stale["expected_target"][key] = Value::Null;
+        assert_eq!(
+            copy(&mut ws, stale).unwrap_err().to_string(),
+            "stale_version",
+            "{key}"
+        );
+        assert_eq!(std::fs::read_to_string(&output)?, "preserve");
+    }
+    assert_eq!(ws.sync_heads()?, heads);
+    ws.command("delete_list", json!({"id":list["id"]}))?;
+    assert_eq!(
+        copy(&mut ws, request.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    assert_eq!(std::fs::read_to_string(&output)?, "preserve");
+    request["expected_target"]["list_name"] = Value::Null;
+    drop(ws);
+    let mut ws = Workspace::open(&root)?;
+    let before = ws.sync_heads()?;
+    copy(&mut ws, request)?;
+    assert_eq!(std::fs::read_to_string(&output)?, "from source");
+    assert_eq!(ws.sync_heads()?, before);
+    Ok(())
+}
+
+#[test]
+fn history_checks_the_entire_reviewed_set_before_restoring_any_names() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let list = ws.command("create_list", json!({"name":"Origin"}))?;
+    let a = ws.command("create_tag", json!({"name":"A"}))?;
+    let b = ws.command("create_tag", json!({"name":"B"}))?;
+    let tag_a = a["id"].as_str().unwrap();
+    let tag_b = b["id"].as_str().unwrap();
+    let t = ws.command(
+        "save_task",
+        json!({"task":{"title":"Task","list_id":list["id"],"tag_ids":[tag_a,tag_b]}}),
+    )?;
+    let id = &t["id"];
+    let current = ws.command("update_task", json!({"id":id,"remove_tags":[tag_b]}))?;
+    let events = ws.command("history", json!({"id":id}))?;
+    let created = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["op"] == "create_task")
+        .unwrap();
+    let mut request = json!({
+        "id":id,"event_id":created["id"],"field":"tag_ids","expected_version":current["version"],
+        "expected_list_name":"Origin"
+    });
+    let heads = ws.sync_heads()?;
+    for (names, error) in [
+        (json!({tag_b:"B"}), "invalid_field: expected_names"),
+        (
+            json!({tag_b:"B","foreign":"A"}),
+            "invalid_field: expected_names",
+        ),
+        (json!({tag_a:"old",tag_b:"B"}), "stale_version"),
+        (json!({tag_a:"A",tag_b:"old"}), "stale_version"),
+    ] {
+        request["expected_names"] = names;
+        assert_eq!(
+            ws.command("restore_field", request.clone())
+                .unwrap_err()
+                .to_string(),
+            error
+        );
+        assert_eq!(ws.sync_heads()?, heads);
+        assert_eq!(ws.command("history", json!({"id":id}))?, events);
+    }
+    request["expected_names"] = json!({tag_a:"A",tag_b:"B"});
+    ws.command("restore_field", request)?;
+    drop(ws);
+    let mut ws = Workspace::open(dir.path())?;
+    let result = ws.command("get_task", json!({"id":id}))?;
+    assert_eq!(result["tag_ids"], t["tag_ids"]);
+    assert_eq!(
+        ws.command("history", json!({"id":id}))?["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    Ok(())
+}
+
+#[test]
+fn settings_check_the_local_writer_without_changing_prior_issuance_receipts() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut ws = Workspace::open(root.path())?;
+    access::init(ws.connection())?;
+    reminders::init(ws.connection())?;
+    let wid = ws.workspace_id()?;
+    let mut input = json!({
+        "expected_workspace_id":wid, "name":"Reader", "request_id": uuid::Uuid::new_v4().to_string()
+    });
+    // Simulate a pending request from the previous app version. On replay
+    // the same installation may find the original client but not its token.
+    let first = access::settings(&mut ws, "ai_create", input.clone())?;
+    input["expected_writer_id"] = json!("another directory");
+    for op in ["ai_create", "ai_state", "ai_grant", "ai_revoke"] {
+        let result = access::settings(&mut ws, op, input.clone());
+        assert_eq!(result.err().unwrap().to_string(), "workspace_changed");
+    }
+    input["expected_writer_id"] = json!(ws.writer_id());
+    let replay = access::settings(&mut ws, "ai_create", input)?;
+    assert!(replay["processed"] == true && replay.get("token").is_none());
+    assert_eq!(replay["id"], first["id"]);
+    let clients = access::settings(&mut ws, "ai_state", json!({}))?;
+    assert_eq!(clients["clients"].as_array().unwrap().len(), 1);
+
+    let other = tempfile::tempdir()?;
+    let mut next = Workspace::open(other.path())?;
+    next.join_workspace(&wid, &ws.sync_snapshot()?)?;
+    reminders::init(next.connection())?;
+    assert_eq!(ws.sync_heads()?, next.sync_heads()?);
+    assert_ne!(ws.writer_id(), next.writer_id());
+    let req = json!({"expected_workspace_id":wid,"expected_writer_id":ws.writer_id(),
+        "expected_revision":0,"enabled":true});
+    let db = std::sync::Mutex::new(ws);
+    let reply = reminders::settings(
+        &db,
+        "reminder_set",
+        &req,
+        || {
+            *db.try_lock().unwrap() = next;
+            Ok(())
+        },
+        || "authorized",
+        || panic!("unexpected notification"),
+    );
+    assert_eq!(reply.unwrap_err().to_string(), "workspace_changed");
+    for op in ["reminder_state", "reminder_set", "reminder_test"] {
+        let reply = reminders::settings(
+            &db,
+            op,
+            &req,
+            || panic!("stale prompt"),
+            || panic!("stale lookup"),
+            || panic!("stale test"),
+        );
+        assert_eq!(reply.unwrap_err().to_string(), "workspace_changed");
+    }
+    assert!(!reminders::enabled(db.lock().unwrap().connection(), &wid)?);
     Ok(())
 }

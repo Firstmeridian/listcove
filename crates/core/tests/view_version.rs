@@ -52,3 +52,57 @@ fn view_preconditions_guard_both_creation_and_update() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn first_order_checks_both_handles_and_the_named_list_before_creating_a_view() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let list = ws.command("create_list", json!({"name":"Before"}))?;
+    let mut add = |title| {
+        ws.command(
+            "save_task",
+            json!({"task":{"title":title,"list_id":list["id"]}}),
+        )
+    };
+    let (first, second) = (add("A")?, add("B")?);
+    let a = first["id"].as_str().unwrap();
+    let b = second["id"].as_str().unwrap();
+    let mut request = json!({
+        "list_id":list["id"],"expected_list_name":"Before","expected_version":null,"order":[b,a],
+        "expected_titles":{a:"A",b:"B"}
+    });
+    let before = ws.sync_heads()?;
+    for (titles, error) in [
+        (json!({a:"A"}), "invalid_field: expected_titles"),
+        (
+            json!({a:"A","elsewhere":"B"}),
+            "invalid_field: expected_titles",
+        ),
+        (json!({a:"A",b:"old"}), "stale_version"),
+        (json!({a:"old",b:"B"}), "stale_version"),
+    ] {
+        let mut stale = request.clone();
+        stale["expected_titles"] = titles;
+        assert_eq!(ws.command("reorder", stale).unwrap_err().to_string(), error);
+        assert_eq!(ws.sync_heads()?, before);
+    }
+    ws.command("rename_list", json!({"id":list["id"],"name":"After"}))?;
+    let after = ws.sync_heads()?;
+    assert_eq!(
+        ws.command("reorder", request.clone())
+            .unwrap_err()
+            .to_string(),
+        "stale_version"
+    );
+    assert_eq!(ws.sync_heads()?, after);
+    assert_eq!(ws.command("workspace_meta", json!({}))?["views"], json!([]));
+    request["expected_list_name"] = json!("After");
+    ws.command("reorder", request)?;
+    drop(ws);
+    let mut ws = Workspace::open(dir.path())?;
+    assert_eq!(
+        ws.command("workspace_meta", json!({}))?["views"][0]["order"],
+        json!([b, a])
+    );
+    Ok(())
+}

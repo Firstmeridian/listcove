@@ -1,3 +1,4 @@
+import { scopeOwner } from "./filter-scope";
 import {
   useCallback,
   useEffect,
@@ -496,7 +497,7 @@ export function Editor({
     const input = {
       ...body,
       idempotency_key: crypto.randomUUID(),
-      expected_workspace_id: snapshot.workspace_id,
+      ...scopeOwner(snapshot),
     };
     if (task) setReview(propose(seen, task, input, lists));
     void send({

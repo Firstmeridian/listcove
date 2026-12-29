@@ -134,7 +134,35 @@ impl Workspace {
         .context("attachment_not_found")
     }
     pub fn attachment_bytes(&self, task_id: &str, attachment_id: &str) -> Result<Vec<u8>> {
-        self.blob(&self.attachment_ref(task_id, attachment_id)?)
+        self.reviewed_attachment_bytes(task_id, attachment_id, None)
+    }
+    pub fn reviewed_attachment_bytes(
+        &self,
+        task_id: &str,
+        attachment_id: &str,
+        expected: Option<&Value>,
+    ) -> Result<Vec<u8>> {
+        let meta = self.attachment_ref(task_id, attachment_id)?;
+        // Saving a copy depends on this file and task, not on other edits
+        // such as a new note. Check before reading bytes or opening output.
+        if let Some(target) = expected {
+            let task = self.task_in_view(
+                &json!({
+                    "id":task_id,
+                    "expected_list_name":target.get("list_name").context("missing list name")?
+                }),
+                false,
+            )?;
+            ensure!(
+                target["title"] == task["title"]
+                    && target["list_id"] == task["list_id"]
+                    && target["deleted"] == task["deleted"]
+                    && target["name"] == meta["name"]
+                    && target["sha256"] == meta["sha256"],
+                "stale_version"
+            );
+        }
+        self.blob(&meta)
     }
     pub(crate) fn blob(&self, meta: &Value) -> Result<Vec<u8>> {
         let (hash, size) = validate_attachment(meta)?;

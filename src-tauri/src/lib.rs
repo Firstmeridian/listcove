@@ -68,10 +68,14 @@ impl Replica for Local {
 struct Desktop {
     _ipc: ipc::LocalServer,
     local: Arc<Local>,
+    // Immutable for this host, including across a join. Check it without
+    // holding the database lock while entering the LAN service.
+    writer: String,
     lan: Result<Lan, String>,
 }
 fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
     if op.starts_with("sync_") {
+        listcove_host::check_writer(&state.writer, &input)?;
         return state
             .lan
             .as_ref()
@@ -110,6 +114,11 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
     let mut db = state.local.lock()?;
     if op.starts_with("ai_") {
         return access::settings(&mut db, op, input);
+    }
+    // Pure projection reads already sample heads under this lock. They
+    // cannot cause a workspace notification.
+    if matches!(op, "workspace_meta" | "search_tasks" | "stats") {
+        return listcove_host::local_command(&mut db, &state.local.root, op, input);
     }
     let before = db.sync_heads()?;
     let result = listcove_host::local_command(&mut db, &state.local.root, op, input)?;
@@ -161,6 +170,7 @@ fn start(app: &mut tauri::App) -> Result<()> {
     }
     directory.create(&root)?;
     let ws = Workspace::open(&root)?;
+    let writer = ws.writer_id().to_owned();
     access::init(ws.connection())?;
     reminders::init(ws.connection())?;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -235,6 +245,7 @@ fn start(app: &mut tauri::App) -> Result<()> {
     });
     app.manage(Arc::new(Desktop {
         local,
+        writer,
         lan,
         _ipc: ipc,
     }));

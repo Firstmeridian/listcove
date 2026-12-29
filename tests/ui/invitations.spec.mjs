@@ -517,3 +517,273 @@ for (const same of [true, false]) {
     },
   );
 }
+
+// Accept the verified bytes, but settle the permission prompt independently.
+// Keep only booleans and counters outside this page, including on failure.
+async function waitForPermission(page, selection = false) {
+  await page.evaluate((partial) => {
+    const input = document.querySelector("textarea[readonly]");
+    const expected = partial ? input.value.slice(2, 12) : input.value;
+    const counts = (window.copyCounts = {
+      calls: 0,
+      matches: 0,
+      completed: 0,
+      fallback: 0,
+    });
+    const deliver = async (read) => {
+      counts.calls++;
+      if ((await read()) === expected) counts.matches++;
+      if (counts.calls !== 1) return;
+      return new Promise((resolve, reject) => {
+        window.settleCopy = (denied) => {
+          counts.completed++;
+          if (denied) reject(new Error("denied"));
+          else resolve();
+        };
+      });
+    };
+    const fallback = () => {
+      counts.fallback++;
+      return false;
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: partial
+        ? { writeText: (text) => deliver(() => text) }
+        : {
+            write: ([item]) =>
+              deliver(async () => (await item.getType("text/plain")).text()),
+            writeText: fallback,
+          },
+    });
+    document.execCommand = fallback;
+    if (partial) {
+      input.setSelectionRange(2, 12);
+      input.dispatchEvent(
+        new ClipboardEvent("copy", { bubbles: true, cancelable: true }),
+      );
+    }
+  }, selection);
+  if (!selection) await copy(page).click();
+  await page.waitForFunction(() => typeof window.settleCopy === "function");
+  await expect(create(page)).toBeDisabled();
+}
+const finishCopy = (page, denied) =>
+  page.evaluate((deny) => window.settleCopy(deny), denied);
+async function checkFeedback(page, expected) {
+  const counts = await page.evaluate(() => window.copyCounts);
+  expect(counts).toEqual({ calls: 1, matches: 1, completed: 1, fallback: 0 });
+  const feedback = await page.evaluate(() =>
+    [...document.querySelectorAll('[role="status"],[role="alert"]')]
+      .map((el) => el.textContent)
+      .filter((text) =>
+        ["无法复制邀请。", "邀请已复制", "所选文字已复制"].includes(text),
+      ),
+  );
+  expect(feedback).toEqual(expected ? [expected] : []);
+}
+
+for (const denied of [true, false]) {
+  for (const mode of ["不变", "移除无关设备", "换码"]) {
+    test(
+      "复制回执 · " + (denied ? "拒绝" : "成功") + " · " + mode,
+      async ({ app, devices: { b, c } }) => {
+        const { page } = app;
+        const other = await app.openWindow();
+        try {
+          const original = await issue(page);
+          expect(await join(b, original)).toBe("pending");
+          await jump(other, "devices");
+          await button(other, "确认此设备").click();
+          await expect(button(other, "移除")).toBeEnabled();
+          expect(await join(b, original)).toBe("paired");
+          await b("sync_now");
+          const live = await issue(page);
+          expect(await join(c, live)).toBe("pending");
+          const before = (await app.call("sync_status")).active_invitation;
+          const reads = app.requests("sync_status").length;
+          await waitForPermission(page);
+          const replaced = mode === "换码";
+          let replacement;
+          if (mode !== "不变") {
+            const observed = app.observeReply("sync_status");
+            if (replaced) replacement = await issue(other);
+            else {
+              await button(other, "移除").click();
+              await button(other, "确认移除此直连设备").click();
+              await expect(button(other, "移除")).toHaveCount(0);
+            }
+            const latest = await observed;
+            expect(latest.active_invitation === before).toBe(!replaced);
+            expect(latest.pending.length).toBe(replaced ? 0 : 1);
+          }
+          await finishCopy(page, denied);
+          await expect(create(page)).toBeEnabled();
+          expect(await display(page)).toEqual(replaced ? hidden : shown);
+          expect(app.requests("sync_status").length - reads).toBe(
+            mode === "不变" ? 1 : 2,
+          );
+          await checkFeedback(
+            page,
+            replaced ? null : denied ? "无法复制邀请。" : "邀请已复制",
+          );
+          if (replaced) {
+            expect(await join(c, live)).toBe("refused");
+            expect(await join(c, replacement)).toBe("pending");
+          } else {
+            // A second deliberate activation must recheck this same invitation.
+            await copy(page).press("Enter");
+            await expect(create(page)).toBeEnabled();
+            expect(await page.evaluate(() => window.copyCounts)).toEqual({
+              calls: 2,
+              matches: 2,
+              completed: 1,
+              fallback: 0,
+            });
+            await expect(page.getByText("邀请已复制")).toHaveCount(1);
+            await expect(page.getByText("无法复制邀请。")).toHaveCount(0);
+            expect(app.requests("sync_status").length - reads).toBe(
+              mode === "不变" ? 2 : 3,
+            );
+          }
+        } finally {
+          await other.close();
+        }
+      },
+    );
+  }
+}
+
+for (const change of ["消费", "过期", "切库", "核对延迟", "核对失败"]) {
+  test(
+    "选区复制等待回执时" + change + "，仅为核实有效的邀请反馈",
+    async ({ app, devices: { b, c } }) => {
+      const { page } = app;
+      const other = await app.openWindow();
+      const valid = change.startsWith("核对");
+      const delayed = change === "核对延迟";
+      const failed = change === "核对失败";
+      let held;
+      try {
+        const live = await issue(page);
+        if (change === "消费") {
+          expect(await join(b, live)).toBe("pending");
+          await jump(other, "devices");
+          await expect(button(other, "确认此设备")).toBeEnabled();
+        }
+        await waitForPermission(page, true);
+        if (change === "消费") {
+          await button(other, "确认此设备").click();
+          await expect(button(other, "移除")).toBeEnabled();
+          expect(await join(b, live)).toBe("paired");
+        } else if (change === "过期") {
+          await page.clock.fastForward(300000);
+        } else if (change === "切库") {
+          const file = path.join(app.directory, "new.lcb");
+          await b("backup", { path: file });
+          await jump(other, "data");
+          app.files.open = file;
+          await button(other, "选择备份…").click();
+          await button(other, "恢复到本机").click();
+          await expect(other.getByText(/恢复完成/)).toBeVisible();
+          await app.notify();
+          await expect(create(page)).toBeEnabled();
+        } else {
+          if (delayed) held = app.holdNextReply("sync_status");
+          else app.failNextRead("sync_status");
+          await page.evaluate(() =>
+            window.listcoveNotify("invitation-changed"),
+          );
+          if (held) await held.received;
+          else await expect(page.getByText(/尚未核对同步状态/)).toBeVisible();
+        }
+        await expect.poll(() => display(page)).toEqual(hidden);
+        await finishCopy(page, failed);
+        if (failed) await expect(button(page, "重试")).toBeEnabled();
+        else await expect(create(page)).toBeEnabled();
+        await checkFeedback(page, null);
+        if (held) {
+          held.release();
+          await held.delivered;
+        }
+        if (failed) await button(page, "重试").click();
+        if (valid) {
+          await expect.poll(() => display(page)).toEqual(shown);
+          await checkFeedback(
+            page,
+            failed ? "无法复制邀请。" : "所选文字已复制",
+          );
+          expect(await join(c, live)).toBe("pending");
+        } else {
+          expect(await display(page)).toEqual(hidden);
+          if (change === "过期") {
+            // Only the browser clock advanced. Re-align it with the issuing
+            // host, then check that a new read cannot revive the expired UI.
+            await page.clock.setFixedTime(new Date());
+            const latest = app.observeReply("sync_status");
+            await page.evaluate(() =>
+              window.listcoveNotify("invitation-changed"),
+            );
+            await latest;
+            await expect(page.getByText(/请创建新邀请/)).toBeVisible();
+            expect(await display(page)).toEqual(hidden);
+          }
+          const next = await issue(page);
+          expect(await join(c, next)).toBe("pending");
+          await checkFeedback(page, null);
+        }
+      } finally {
+        held?.release();
+        await other.close();
+      }
+    },
+  );
+}
+
+for (const replaced of [true, false]) {
+  test(
+    "邀请等待回执 · " + (replaced ? "同快照换写入者" : "原写入者只改任务"),
+    async ({ app, devices: { c } }) => {
+      const old = await app.openWindow();
+      try {
+        const { id } = await app.call("save_task", {
+          task: { title: "同一任务" },
+        });
+        const backup = { path: path.join(app.directory, "same.lcb") };
+        await app.call("backup", backup);
+        const meta = await app.call("workspace_meta");
+        await issue(old);
+        await waitForPermission(old);
+        if (replaced) {
+          await app.restart(true, { keepOtherWindows: true });
+          await app.call("restore_backup", backup);
+        } else await app.call("update_task", { id, notes: "无关编辑" });
+        const refreshed = app.observeReply("workspace_meta", () => true, old);
+        await app.notify(old);
+        const current = await refreshed;
+        expect(current.workspace_id).toBe(meta.workspace_id);
+        expect(current.revision === meta.revision).toBe(replaced);
+        expect(current.writer_id !== meta.writer_id).toBe(replaced);
+        // Release after the directory has rendered, without sending a
+        // separate invitation event. Even a stale UI must settle the copy.
+        await old.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        await finishCopy(old, false);
+        await expect(create(old)).toBeEnabled();
+        expect(await display(old)).toEqual(replaced ? hidden : shown);
+        await checkFeedback(old, replaced ? null : "邀请已复制");
+        if (replaced) {
+          const next = await issue(old);
+          expect(await join(c, next)).toBe("pending");
+          await checkFeedback(old, null);
+        } else expect(await join(c, await read(old))).toBe("pending");
+      } finally {
+        await old.close();
+      }
+    },
+  );
+}

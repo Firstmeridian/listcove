@@ -387,6 +387,7 @@ async function saveAndReopen(app, ui, current, withFile = false) {
           id,
           path: app.files.open,
           expected_version: version,
+          ...(await app.owner()),
           expected_list_version: listVersion,
         },
       ]);
@@ -415,6 +416,7 @@ async function saveAndReopen(app, ui, current, withFile = false) {
       id,
       title: stepTitle,
       expected_version: version,
+      ...(await app.owner()),
       expected_list_version: listVersion,
     },
   ]);

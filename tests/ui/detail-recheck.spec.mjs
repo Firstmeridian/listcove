@@ -73,6 +73,7 @@ for (const deleted of [false, true]) {
             id: task.id,
             title: step,
             expected_version: task.version,
+            ...(await app.owner()),
             expected_list_version: deleted ? null : changed.version,
           },
         ]);

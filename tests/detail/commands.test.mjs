@@ -19,15 +19,22 @@ import {
 } from "../../src/detail-session.ts";
 
 const list = { id: "L", name: "List", version: "L1" };
-const read = { id: "t", timezone: "UTC" };
+const owner = { expected_workspace_id: "w", expected_writer_id: "a" };
+const read = { ...owner, id: "t", timezone: "UTC" };
 const input = {
+  ...owner,
   id: "t",
   expected_version: "v1",
   task: { notes: "B" },
   new_tags: [],
   idempotency_key: "k",
 };
-const basis = { id: "t", expected_version: "v1", expected_list_version: "L1" };
+const basis = {
+  ...owner,
+  id: "t",
+  expected_version: "v1",
+  expected_list_version: "L1",
+};
 const raw = {
   id: "t",
   title: "Task",
@@ -61,7 +68,14 @@ const meta = {
 };
 
 test("the editor rejects incomplete inputs before invoking the bridge", async () => {
-  await assert.rejects(getTask({ id: "t" }), /invalid_task_query/);
+  await assert.rejects(getTask({ ...owner, id: "t" }), /invalid_task_query/);
+  for (const key of Object.keys(owner)) {
+    await assert.rejects(getTask({ ...read, [key]: "" }), /invalid_task_query/);
+    await assert.rejects(
+      saveTask({ ...input, [key]: undefined }),
+      /invalid_task_request/,
+    );
+  }
   for (const invalid of [
     { ...input, idempotency_key: undefined },
     { ...input, expected_version: null },

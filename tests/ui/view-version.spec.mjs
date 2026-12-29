@@ -80,16 +80,21 @@ test("拖动期间另一窗口提交新排列并刷新后，旧拖动不能覆�
   await expect(labels).toHaveText(["A", "B", "C"]);
   const drag = await page.evaluateHandle(() => new DataTransfer());
   const row = page.locator(".task-row");
-  await row
-    .first()
-    .locator("[draggable=true]")
-    .dispatchEvent("dragstart", { dataTransfer: drag });
+  const handle = row.first().locator("[draggable=true]");
+  await handle.dispatchEvent("pointerdown", { isPrimary: true, button: 0 });
+  await handle.dispatchEvent("dragstart", { dataTransfer: drag });
+  expect(
+    await drag.evaluate((data) => data.getData("application/x-listcove-task")),
+  ).toBe(tasks[0].id);
   const order = [tasks[0].id, tasks[2].id, tasks[1].id];
   await call("reorder", { list_id: "inbox", order, expected_version: null });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(labels).toHaveText(["A", "C", "B"]);
   await row.last().dispatchEvent("drop", { dataTransfer: drag });
-  await expect(page.getByRole("alert")).toContainText("已更新");
+  await expect(
+    page.getByRole("status").filter({ hasText: "操作期间内容已更新" }),
+  ).toBeVisible();
+  expect(app.requests("reorder")).toHaveLength(0);
   expect((await call("workspace_meta")).views[0].order).toEqual(order);
   await row.first().locator("[draggable=true]").dragTo(row.last());
   await expect(labels).toHaveText(["C", "B", "A"]);

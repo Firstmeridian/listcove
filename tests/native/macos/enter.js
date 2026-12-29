@@ -35,6 +35,7 @@ localStorage.setItem(
 );
 let notify,
   expires,
+  dragRead = 0,
   holdRow = false,
   replaceAtRead = false,
   serial = 0,
@@ -50,6 +51,13 @@ window.__TAURI_INTERNALS__ = {
           payload: null,
         });
     }
+    if (cmd === "plugin:event|listen" && args.event === "invitation-changed")
+      window.refreshInvite = () =>
+        callbacks.get(args.handler)({
+          event: args.event,
+          id: 2,
+          payload: null,
+        });
     if (cmd === "plugin:event|listen" && args.event === "show-about")
       window.openAbout = () =>
         callbacks.get(args.handler)({ event: args.event, payload: null });
@@ -73,6 +81,12 @@ window.__TAURI_INTERNALS__ = {
     });
     const result = await response.json();
     if (result.error) throw Error(result.error);
+    if (
+      mode.startsWith("drag-") &&
+      args.op === "search_tasks" &&
+      args.input.sort === "manual"
+    )
+      dragRead++;
     if (holdRow && args.op === "search_tasks") {
       holdRow = false;
       await waitFor(() => document.querySelector(".tasks")?.inert);
@@ -221,6 +235,84 @@ async function exerciseSpace() {
       .querySelector(".extras [role=status]")
       ?.textContent.includes(merge ? "未执行" : "本机已保存"),
   );
+}
+
+// Exercise the native pointer that arms the handle. Dispatch only the
+// transfer phase locally, without starting a system-wide macOS drag.
+async function exerciseDrag() {
+  const stale = mode === "drag-reorder";
+  const native = window.webkit.messageHandlers;
+  (await find('[data-nav="list/' + context.list + '"]')).click();
+  const order = () =>
+    Array.from(
+      document.querySelectorAll(".tasks:not([inert]) .task-row strong"),
+      (node) => node.textContent,
+    ).join("");
+  const handle = () => document.querySelector(".tasks [draggable=true]");
+  await waitFor(() => dragRead && order() === "ABC" && handle());
+  trace.down = [];
+  trace.up = 0;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.isTrusted && e.isPrimary && e.button === 0)
+        trace.down.push(
+          e.target.closest(".task-row")?.querySelector("strong").textContent,
+        );
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.isTrusted) trace.up++;
+    },
+    true,
+  );
+  async function press() {
+    const rect = handle().getBoundingClientRect();
+    const position = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+    const count = trace.down.length;
+    native.mouseDown.postMessage(position);
+    await waitFor(() => trace.down.length === count + 1);
+    return async () => {
+      native.mouseUp.postMessage(position);
+      await waitFor(() => trace.up === count + 1);
+    };
+  }
+  let release = await press();
+  await window.__TAURI_INTERNALS__.invoke("dispatch", {
+    op: "test_merge_peer",
+    input: {},
+  });
+  const previous = dragRead;
+  notify();
+  await waitFor(
+    () => dragRead > previous && order() === (stale ? "BAC" : "ABC"),
+  );
+  const transfer = () => {
+    const dataTransfer = new DataTransfer();
+    const send = (node, type) =>
+      node.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+      );
+    const from = handle();
+    if (!send(from, "dragstart")) return false;
+    const to = document.querySelector(".tasks .task-row:last-child");
+    send(to, "dragover");
+    send(to, "drop");
+    send(from, "dragend");
+    return true;
+  };
+  trace.accepted = [transfer()];
+  await release();
+  if (stale) {
+    await waitFor(() => document.body.textContent.includes("本次操作未执行"));
+    release = await press();
+    trace.accepted.push(transfer());
+    await release();
+  }
+  await waitFor(() => order() === (stale ? "ACB" : "BCA"));
 }
 
 async function exerciseDetail() {
@@ -421,6 +513,10 @@ async function exerciseAbout(title) {
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.startsWith("drag-")) {
+      await exerciseDrag();
+      return;
+    }
     if (mode.startsWith("invite-")) {
       await exerciseInvitation();
       return;

@@ -69,7 +69,7 @@ import {
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import { Calendar } from "./calendar";
-import { useTaskScope } from "./filter-scope";
+import { scopeOwner, useTaskScope, activeListName } from "./filter-scope";
 import { Settings } from "./settings";
 import { About, appIcon, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
@@ -251,23 +251,6 @@ function Workspace({
     setQuickId((x) => x + 1);
   };
   const key = JSON.stringify([workspace, query]);
-  const taskRead = useTaskRead(
-    taskPage && data ? query : null,
-    revision,
-    detailRefresh,
-    workspace,
-    60,
-  );
-  const ready = !switching && !!taskRead.value;
-  useEntryReturn({
-    scope: workspace + page,
-    busy: !taskPage || drawer || !!detail,
-    opener:
-      taskPage && !drawer && detail?.id ? "task-entry-" + detail.id : undefined,
-    ready,
-    fallback: () => document.querySelector(".filters input[type=search]"),
-    retry: taskRead.awaiting && loadError ? workspaceRetry : taskRead.retry,
-  });
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -323,6 +306,24 @@ function Workspace({
       void load();
     }, 30);
   }, [load]);
+  const taskRead = useTaskRead(
+    taskPage ? query : null,
+    revision,
+    detailRefresh,
+    data,
+    refresh,
+    60,
+  );
+  const ready = !switching && !!taskRead.value;
+  useEntryReturn({
+    scope: workspace + page,
+    busy: !taskPage || drawer || !!detail,
+    opener:
+      taskPage && !drawer && detail?.id ? "task-entry-" + detail.id : undefined,
+    ready,
+    fallback: () => document.querySelector(".filters input[type=search]"),
+    retry: taskRead.awaiting && loadError ? workspaceRetry : taskRead.retry,
+  });
   useEffect(() => {
     void load();
     let off: UnlistenFn | undefined,
@@ -395,7 +396,9 @@ function Workspace({
   const write = async (op: ListWrite, input: Record<string, unknown>) => {
     setError("");
     try {
-      await call(op, input);
+      if (!data || !sameWorkspace(latestMeta.current, data)) return;
+      await call(op, { ...input, ...scopeOwner(data) });
+      if (!sameWorkspace(latestMeta.current, data)) return;
       if (op === "save_view")
         setSort((current) => {
           const key = "list/" + input.list_id;
@@ -407,7 +410,9 @@ function Workspace({
       saved();
     } catch (e) {
       if (
-        /stale_version|task_left_query|workspace_changed/.test(errorMessage(e))
+        /stale_version|task_left_query|workspace_changed|wrong_list|not_found|manual_sort_required/.test(
+          errorMessage(e),
+        )
       ) {
         refresh();
         setError(
@@ -508,11 +513,12 @@ function Workspace({
   };
   useEffect(() => {
     const id = detail?.id;
-    if (!id || waitingForClock) return;
+    if (!id || !data || waitingForClock) return;
     const readVersion = detail.task?.version;
     const identity = currentIdentity.current;
     let active = true;
     void getTask({
+      ...scopeOwner(data),
       id,
       timezone: zone,
       // A row can move before the workspace change notification arrives.
@@ -556,6 +562,19 @@ function Workspace({
       })
       .catch((e) => {
         if (identity !== currentIdentity.current) return;
+        if (active && errorMessage(e).includes("workspace_changed")) {
+          refresh();
+          if (!detail.task) {
+            finishDetail({ recheck: true });
+            setError(
+              t(
+                "工作区已更新，请重新选择任务。",
+                "Workspace changed. Choose the task again.",
+              ),
+            );
+            return;
+          }
+        }
         if (active && errorMessage(e).includes("task_left_query")) {
           finishDetail({ recheck: true });
           setError(
@@ -591,7 +610,7 @@ function Workspace({
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
   const selectTask = async (task: Task, checked: boolean) => {
-    if (!sameWorkspace(latestMeta.current, data)) return;
+    if (!data || !sameWorkspace(latestMeta.current, data)) return;
     const mark = (state?: "checking" | "selected") =>
       setSelection((previous) => {
         const next = new Map(previous);
@@ -605,6 +624,8 @@ function Workspace({
     mark("checking");
     try {
       await call("check_task_selection", {
+        ...scopeOwner(data),
+        expected_list_name: activeListName(data, task.list_id),
         id: task.id,
         expected_query: query,
         expected_version: task.version,
@@ -617,7 +638,7 @@ function Workspace({
       mark();
       refresh();
       setError(
-        /task_left_query|stale_version/.test(errorMessage(e))
+        /task_left_query|stale_version|workspace_changed/.test(errorMessage(e))
           ? t(
               "任务已更新，未选中该任务。请核对后重新选择。",
               "This task changed and was not selected. Review it and select again.",
@@ -807,10 +828,7 @@ function Workspace({
                         return undefined;
                       }}
                       saved={() => {
-                        if (
-                          latestMeta.current?.workspace_id !== data.workspace_id
-                        )
-                          return;
+                        if (!sameWorkspace(latestMeta.current, data)) return;
                         clearQuick();
                         saved();
                       }}
@@ -858,6 +876,8 @@ function Workspace({
                     otherModal={drawer}
                     refreshing={detailRefresh}
                     workspace={workspace}
+                    data={data}
+                    refresh={refresh}
                     workspaceError={!!loadError}
                     workspaceRetry={workspaceRetry}
                     open={openTask}
@@ -877,7 +897,7 @@ function Workspace({
                   <Settings
                     prefs={prefs}
                     change={setPrefs}
-                    workspaceId={data.workspace_id}
+                    owner={scopeOwner(data)}
                     refresh={refresh}
                     showAbout={showAbout}
                   />
@@ -890,7 +910,8 @@ function Workspace({
                 )}
                 {page === "devices" && (
                   <Devices
-                    workspaceId={data.workspace_id}
+                    key={data.writer_id}
+                    owner={scopeOwner(data)}
                     quickDraft={quickDraft}
                     refresh={refresh}
                   />

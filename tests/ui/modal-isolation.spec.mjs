@@ -95,7 +95,7 @@ for (const revised of [false, true]) {
         );
         expect(app.requests("reminder_test")).toEqual([
           {
-            expected_workspace_id: (await call("workspace_meta")).workspace_id,
+            ...(await app.owner()),
             expected_revision: original.revision,
           },
         ]);

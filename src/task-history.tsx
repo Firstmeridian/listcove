@@ -1,3 +1,4 @@
+import { scopeOwner } from "./filter-scope";
 import { useDraftSelect } from "./controls";
 import type { useActivation } from "./activation";
 import {
@@ -117,7 +118,11 @@ export function TaskHistory({
   stale: boolean;
   discardWarning: ReactNode;
   refresh: () => void;
-  restore: (eventId: string, field: string) => void;
+  restore: (
+    eventId: string,
+    field: string,
+    names?: Record<string, string>,
+  ) => void;
 }) {
   const t = useText(),
     formatDate = useDate();
@@ -151,6 +156,7 @@ export function TaskHistory({
   useEffect(() => {
     let active = true;
     void call<{ events: EventRecord[]; task_version: string }>("history", {
+      ...scopeOwner(snapshot),
       id,
     }).then(
       (result) => {
@@ -168,7 +174,17 @@ export function TaskHistory({
         setEvents(result.events);
       },
       (e) => {
-        if (active) setError(errorMessage(e));
+        if (!active) return;
+        const message = errorMessage(e);
+        if (message === "workspace_changed") {
+          setError(
+            t(
+              "工作区已切换，请重新打开任务。",
+              "Workspace changed. Reopen the task.",
+            ),
+          );
+          updateTask();
+        } else setError(message);
       },
     );
     return () => {
@@ -229,6 +245,16 @@ export function TaskHistory({
   const value = selected?.fields[field];
   const preview =
     selected && field ? displayValue(field, value, t, categories) : "";
+  // Bind just the referenced names shown in this preview, on activation.
+  // A move into another group doesn't change the name or ID shown here.
+  const reviewedNames = () => {
+    if (field === "list_id" && typeof value === "string")
+      return { [value]: categories.lists.get(value)!.name };
+    if (field === "tag_ids" && Array.isArray(value))
+      return Object.fromEntries(
+        value.map((id) => [id, categories.tags.get(id)!.name]),
+      );
+  };
   const unavailable =
     field === "list_id" &&
     typeof value === "string" &&
@@ -341,7 +367,7 @@ export function TaskHistory({
                           preview,
                           !!discardWarning,
                         ],
-                        () => restore(eventId, field),
+                        () => restore(eventId, field, reviewedNames()),
                       )}
                     >
                       <RotateCcw size={15} />

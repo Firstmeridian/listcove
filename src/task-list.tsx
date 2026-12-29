@@ -12,6 +12,7 @@ import {
   AlertCircle,
   GripVertical,
 } from "lucide-react";
+import { activeListName } from "./filter-scope";
 import { taskTarget, useActivation } from "./activation";
 import { useCategoryLabels } from "./category-labels";
 import {
@@ -347,7 +348,7 @@ export function TaskList({
       return;
     if (select.value !== sort) select.value = sort;
     displayed.current = { sort, version: expectedVersion };
-  }, [sort, expectedVersion, list, data.workspace_id]);
+  }, [sort, expectedVersion, list, data.workspace_id, data.writer_id]);
   const savedSort = shared?.sort || shared?.base?.sort || "created";
   const reviewSort =
     choiceVersion !== undefined &&
@@ -359,15 +360,56 @@ export function TaskList({
       : savedSort === "due"
         ? t("截止日期", "Due date")
         : t("创建顺序", "Created order");
+  const listName = list ? lists.get(list) : undefined;
   const drag = useRef<{
-    id: string;
-    list?: string;
-    title: string;
+    from: number;
+    rows: Task[];
+    over?: number;
+    list: string;
     name?: string;
     changed: boolean;
+    started: boolean;
+    workspace: string;
     writer: string;
     version: string | null;
+    events: AbortController;
   } | null>(null);
+  const releaseDrag = () => {
+    drag.current?.events.abort();
+    drag.current = null;
+  };
+  useLayoutEffect(() => releaseDrag, []);
+  const begin = (from: number) => {
+    releaseDrag();
+    if (!ready || !canMove || !list) return;
+    const events = new AbortController();
+    const start = (drag.current = {
+      from,
+      rows,
+      list,
+      name: listName,
+      changed: false,
+      started: false,
+      workspace: data.workspace_id,
+      writer: data.writer_id,
+      version: expectedVersion,
+      events,
+    });
+    // Browsers cancel the pointer stream when native dragging takes over.
+    // Before that handoff, a click or cancelled press must not arm a drag.
+    const options = { signal: events.signal, capture: true };
+    window.addEventListener("pointerup", releaseDrag, options);
+    window.addEventListener(
+      "pointercancel",
+      () => {
+        if (!start.started) releaseDrag();
+      },
+      options,
+    );
+    window.addEventListener("pointerdown", releaseDrag, options);
+    window.addEventListener("blur", releaseDrag, { signal: events.signal });
+    window.addEventListener("dragend", releaseDrag, options);
+  };
   const move = (from: number, to: number, version = expectedVersion) => {
     if (
       !ready ||
@@ -382,37 +424,61 @@ export function TaskList({
     const [id] = order.splice(from, 1);
     order.splice(to, 0, id);
     pendingMove.current = { id, from, to };
+    clearInterruption();
     void write("reorder", {
       list_id: list,
       order,
       expected_version: version,
+      expected_list_name: activeListName(data, list),
+      expected_titles: {
+        [id]: rows[from].title,
+        [rows[to].id]: rows[to].title,
+      },
     });
   };
   const inTrash = query.view === "trash";
-  const { guard, checkbox, interruption, interrupt } = useActivation(
-    undefined,
-    container,
-  );
-  const listName = list ? lists.get(list) : undefined;
+  const { guard, checkbox, interruption, interrupt, clearInterruption } =
+    useActivation(undefined, container);
   useLayoutEffect(() => {
     const start = drag.current;
     if (!start || start.changed) return;
     // A visible change and reversal is still a change to this gesture.
     if (
+      !canMove ||
       start.list !== list ||
+      start.workspace !== data.workspace_id ||
       start.writer !== data.writer_id ||
       start.name !== listName ||
-      (ready && rows.find((row) => row.id === start.id)?.title !== start.title)
+      start.version !== expectedVersion ||
+      (ready &&
+        rows !== start.rows &&
+        (rows.length !== start.rows.length ||
+          rows[start.from]?.title !== start.rows[start.from].title ||
+          (start.over !== undefined &&
+            rows[start.over]?.title !== start.rows[start.over].title) ||
+          rows.some((row, index) => row.id !== start.rows[index].id)))
     )
       start.changed = true;
-  }, [list, data.writer_id, listName, ready, rows]);
+  }, [
+    list,
+    data.workspace_id,
+    data.writer_id,
+    listName,
+    ready,
+    rows,
+    canMove,
+    expectedVersion,
+  ]);
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
+    expected_list_name: activeListName(data, task.list_id),
     expected_query: query,
   });
   return (
-    <section className="task-section" hidden={failed}>
+    <section className="task-section">
+      {/* A query can overtake the directory during native select input.
+          Keep local choices mounted and focused. Only rows and writes wait. */}
       <div className="list-tools">
         <h2>
           {t("任务", "Tasks")} <small>{ready ? rows.length : "…"}</small>
@@ -429,7 +495,7 @@ export function TaskList({
           <select
             className="sort"
             aria-label={t("排序方式", "Sort order")}
-            key={JSON.stringify([data.workspace_id, list])}
+            key={JSON.stringify([data.workspace_id, data.writer_id, list])}
             defaultValue={sort}
             ref={sortSelect}
             onChange={(e) => setSort(e.target.value, displayed.current.version)}
@@ -443,6 +509,7 @@ export function TaskList({
           {list && (
             <button
               className="subtle"
+              disabled={failed}
               {...guard(
                 () => [
                   data.workspace_id,
@@ -458,7 +525,7 @@ export function TaskList({
                     list_id: list,
                     sort,
                     expected_version: expectedVersion,
-                    expected_workspace_id: data.workspace_id,
+                    expected_list_name: activeListName(data, list),
                   }),
               )}
             >
@@ -498,7 +565,13 @@ export function TaskList({
       )}
       {/* Keep the scroll geometry during a refresh without leaving the
           preceding revision's controls available to the mouse or keyboard. */}
-      <div className="tasks" ref={container} inert={!ready} aria-busy={!ready}>
+      <div
+        className="tasks"
+        ref={container}
+        hidden={failed}
+        inert={!ready}
+        aria-busy={!ready}
+      >
         {rows.map((task, i) => {
           const done = task.state === "completed";
           const due = dueDay(task);
@@ -524,21 +597,31 @@ export function TaskList({
               key={task.id}
               className={"task-row " + (done ? "done" : "")}
               onDragOver={(e) => {
-                if (ready && canMove) e.preventDefault();
+                const start = drag.current;
+                if (ready && canMove && start?.started) {
+                  start.over = i;
+                  e.preventDefault();
+                }
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 const start = drag.current;
-                drag.current = null;
+                releaseDrag();
                 const id = e.dataTransfer.getData(
                   "application/x-listcove-task",
                 );
-                if (!start || start.id !== id) return;
-                if (start.changed || !ready) return interrupt();
-                const from = rows.findIndex((x) => x.id === id);
+                if (!start?.started || start.rows[start.from].id !== id) return;
+                if (
+                  start.changed ||
+                  !ready ||
+                  !canMove ||
+                  start.rows[i]?.id !== task.id ||
+                  start.rows[i].title !== task.title
+                )
+                  return interrupt();
                 // A workspace refresh while dragging must not advance the
                 // precondition to a version the user did not start from.
-                if (from >= 0) move(from, i, start.version);
+                move(start.from, i, start.version);
               }}
             >
               {selection && (
@@ -603,8 +686,8 @@ export function TaskList({
                     <span>
                       {task.unassigned
                         ? t("未归属清单", "Unassigned")
-                        : lists.get(task.list_id) ||
-                          t("未归属清单", "Unassigned")}
+                        : (lists.get(task.list_id) ??
+                          t("正在核对清单…", "Checking list…"))}
                     </span>
                   )}
                   {task.planned_date && (
@@ -666,23 +749,28 @@ export function TaskList({
                 <div className="move-buttons">
                   <span
                     draggable
+                    onPointerDown={(e) => {
+                      if (e.button === 0 && e.isPrimary) begin(i);
+                    }}
                     onDragStart={(e) => {
-                      drag.current = {
-                        id: task.id,
-                        list,
-                        title: task.title,
-                        name: listName,
-                        changed: false,
-                        writer: data.writer_id,
-                        version: expectedVersion,
-                      };
+                      const start = drag.current;
+                      if (
+                        !start ||
+                        start.started ||
+                        start.changed ||
+                        !ready ||
+                        start.from !== i ||
+                        start.rows[i]?.id !== task.id
+                      ) {
+                        e.preventDefault();
+                        releaseDrag();
+                        return interrupt();
+                      }
+                      start.started = true;
                       e.dataTransfer.setData(
                         "application/x-listcove-task",
                         task.id,
                       );
-                    }}
-                    onDragEnd={() => {
-                      drag.current = null;
                     }}
                     title={t("拖动排序", "Drag to reorder")}
                   >

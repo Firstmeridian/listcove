@@ -21,6 +21,16 @@ export function scopeOwner(data: WorkspaceMeta) {
     expected_writer_id: data.writer_id,
   };
 }
+export type WorkspaceOwner = ReturnType<typeof scopeOwner>;
+
+// The row and order depend on the stored name, not all edits of the
+// list (e.g. regrouping). Resolve it once on activation. Null means the
+// confirmed directory showed no active list for this ID.
+export function activeListName(data: WorkspaceMeta, id: string) {
+  return (
+    data.lists.find((list) => list.id === id && !list.deleted)?.name ?? null
+  );
+}
 
 function readScope() {
   const saved = localRead<SavedScope | FilterScope | undefined>(
@@ -121,7 +131,10 @@ export function useScopeQuery(scope: FilterScope | undefined) {
   const relative =
     !!scope && ("calendarToday" in scope || scope.view === "today");
   return {
-    query: { ...query, timezone: zone, today: day },
+    // Only a relative scope consumes the current civil day. For fixed
+    // filters keep the original observation, including in the exported
+    // scope, so a clock tick cannot invalidate an otherwise exact preview.
+    query: { ...query, timezone: zone, today: relative ? day : query.today },
     notice: null,
     verifyClock: async () => {
       if (!(await checkClock(relative)))

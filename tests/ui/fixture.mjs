@@ -96,8 +96,18 @@ const test = base.extend({
           return workspace;
         },
         call: (...args) => host.command(...args),
-        restart: async (fresh = false) => {
-          channel.cancel();
+        owner: async () => {
+          const { workspace_id, writer_id } =
+            await host.command("workspace_meta");
+          return {
+            expected_workspace_id: workspace_id,
+            expected_writer_id: writer_id,
+          };
+        },
+        restart: async (fresh = false, { keepOtherWindows = false } = {}) => {
+          // A secondary renderer can outlive the original directory. Keep
+          // that window's gated messages only when testing this boundary.
+          channel.cancel(keepOtherWindows ? page : undefined);
           await host.stop();
           if (fresh) workspace = path.join(directory, "fresh");
           host = startHost(workspace);

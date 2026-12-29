@@ -247,3 +247,194 @@ fn concurrent_sort_choices_survive_a_second_merge() -> Result<()> {
 fn concurrent_order_choices_survive_a_second_merge() -> Result<()> {
     check_view_choices(true)
 }
+
+// Compare the union of the two independent event streams, not just their
+// lengths. Repeated transmission must not replace one decision by another.
+fn events(w: &mut Workspace, id: &Value) -> Result<std::collections::BTreeMap<String, Value>> {
+    let history = w.command("history", json!({"id": id}))?;
+    let mut result = std::collections::BTreeMap::new();
+    for item in history["events"].as_array().unwrap() {
+        assert_eq!(&item["task_id"], id);
+        assert!(
+            result
+                .insert(item["id"].as_str().unwrap().to_owned(), item.clone())
+                .is_none()
+        );
+    }
+    Ok(result)
+}
+
+#[test]
+fn independent_restores_survive_redeletion_in_both_native_orders() -> Result<()> {
+    for restore_last in [false, true] {
+        let (left, right) = (tempdir()?, tempdir()?);
+        let (mut a, mut b) = (
+            Workspace::open(left.path())?,
+            Workspace::open(right.path())?,
+        );
+        let id = &a.command("save_task", json!({"task":{"title":"Decision"}}))?["id"];
+        let get = |w: &mut Workspace| w.command("get_task", json!({"id":id}));
+        b.join_workspace(&a.workspace_id()?, &a.sync_snapshot()?)?;
+        // Bias the operation counters, then *assert* the actual order. The
+        // visible result is deleted in both cases, even when null sorts last.
+        let first = if restore_last { &mut a } else { &mut b };
+        for i in 0..4 {
+            first.command("update_task", json!({"id":id,"notes":i.to_string()}))?;
+        }
+        a.command("delete_task", json!({"id":id}))?;
+        a.command("restore_task", json!({"id":id}))?;
+        b.command("delete_task", json!({"id":id}))?;
+        exchange(&mut a, &mut b)?;
+        let before = get(&mut a)?;
+        assert_eq!(before, get(&mut b)?);
+        assert_eq!(before["deleted"], true);
+        assert_eq!(
+            before["conflicts"]["deleted"],
+            json!([restore_last, !restore_last])
+        );
+        let seen = json!({"id":id, "expected_version":before["version"]});
+        // Retiring the observed register and writing the new choice form
+        // one decision. A failed persistence must leave both candidates.
+        let initial_events = events(&mut a, id)?;
+        assert_eq!(events(&mut b, id)?, initial_events);
+        let initial_heads = a.sync_heads()?;
+        a.connection().execute_batch("CREATE TEMP TRIGGER fail_restore BEFORE INSERT ON native BEGIN SELECT RAISE(ABORT,'restore rollback'); END;")?;
+        assert!(
+            a.command("restore_task", seen.clone())
+                .unwrap_err()
+                .to_string()
+                .contains("restore rollback")
+        );
+        a.connection().execute("DROP TRIGGER fail_restore", [])?;
+        assert_eq!(a.sync_heads()?, initial_heads);
+        assert_eq!(get(&mut a)?, before);
+        assert_eq!(events(&mut a, id)?, initial_events);
+        // Both have observed the first conflict. Neither has observed the
+        // other peer's latest decision. Vary the order of local actions too.
+        let restore = |w: &mut Workspace| -> Result<Value> {
+            let restored = w.command("restore_task", seen.clone())?;
+            assert_eq!(restored["deleted"], false);
+            assert!(restored["conflicts"].get("deleted").is_none());
+            Ok(restored)
+        };
+        if !restore_last {
+            restore(&mut a)?;
+        }
+        let restored = restore(&mut b)?;
+        b.command(
+            "delete_task",
+            json!({"id":id,"expected_version":restored["version"]}),
+        )?;
+        if restore_last {
+            restore(&mut a)?;
+        }
+        let mut expected = events(&mut a, id)?;
+        expected.extend(events(&mut b, id)?);
+        assert_eq!(expected.len(), 11);
+        for (op, value) in [("delete_task", true), ("restore_task", false)] {
+            assert_eq!(
+                expected
+                    .values()
+                    .filter(|ev| ev["op"] == op && ev["fields"]["deleted"] == value)
+                    .count(),
+                3
+            );
+        }
+        let (a2, b2) = (a.sync_snapshot()?, b.sync_snapshot()?);
+        let check = |w: &mut Workspace| -> Result<Value> {
+            let row = get(w)?;
+            assert_eq!(row["deleted"], true);
+            assert_eq!(row["notes"], "3");
+            assert_eq!(events(w, id)?, expected);
+            let mut choices: Vec<_> = row["conflicts"]["deleted"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|x| x.as_bool().unwrap())
+                .collect();
+            choices.sort();
+            assert_eq!(
+                choices,
+                [false, true],
+                "first candidates: {}",
+                before["conflicts"]["deleted"]
+            );
+            let trash = w.command("search_tasks", json!({"view":"trash"}))?;
+            assert_eq!(
+                trash["tasks"][0]["conflicts"]["deleted"],
+                row["conflicts"]["deleted"]
+            );
+            Ok(row)
+        };
+        let mut merged = None;
+        for _ in 0..2 {
+            if restore_last {
+                b.sync_merge(&a2)?;
+                a.sync_merge(&b2)?;
+            } else {
+                a.sync_merge(&b2)?;
+                b.sync_merge(&a2)?;
+            }
+            assert_eq!(a.sync_heads()?, b.sync_heads()?);
+            let row = check(&mut a)?;
+            assert_eq!(row, check(&mut b)?);
+            assert_eq!(merged.get_or_insert_with(|| row.clone()), &row);
+        }
+        drop((a, b));
+        let (mut a, mut b) = (
+            Workspace::open(left.path())?,
+            Workspace::open(right.path())?,
+        );
+        let row = check(&mut a)?;
+        assert_eq!(row, check(&mut b)?);
+        assert_eq!(Some(&row), merged.as_ref());
+        let action = if restore_last {
+            "restore_task"
+        } else {
+            "delete_task"
+        };
+        let heads = a.sync_heads()?;
+        assert_eq!(
+            a.command(action, seen).unwrap_err().to_string(),
+            "stale_version"
+        );
+        assert_eq!(heads, a.sync_heads()?);
+        assert_eq!(row, check(&mut a)?);
+        let resolved = a.command(action, json!({"id":id,"expected_version":row["version"]}))?;
+        assert_eq!(resolved["deleted"], !restore_last);
+        assert!(resolved["conflicts"].get("deleted").is_none());
+        exchange(&mut a, &mut b)?;
+        drop((a, b));
+        let mut final_events = None;
+        for dir in [&left, &right] {
+            let mut w = Workspace::open(dir.path())?;
+            let heads = w.sync_heads()?;
+            // A delayed copy of either branch must not revoke the resolution.
+            w.sync_merge(&b2)?;
+            w.sync_merge(&a2)?;
+            assert_eq!(heads, w.sync_heads()?);
+            assert_eq!(get(&mut w)?, resolved);
+            let history = events(&mut w, id)?;
+            assert_eq!(history.len(), expected.len() + 1);
+            assert!(expected.iter().all(|(id, ev)| history.get(id) == Some(ev)));
+            let (_, choice) = history
+                .iter()
+                .find(|(id, _)| !expected.contains_key(*id))
+                .unwrap();
+            assert_eq!(choice["op"], action);
+            assert_eq!(choice["fields"]["deleted"], !restore_last);
+            assert_eq!(
+                final_events.get_or_insert_with(|| history.clone()),
+                &history
+            );
+        }
+        println!(
+            "deletion: first={} second={} deleted=true histories={} final={action} histories={}",
+            before["conflicts"]["deleted"],
+            row["conflicts"]["deleted"],
+            expected.len(),
+            final_events.unwrap().len()
+        );
+    }
+    Ok(())
+}

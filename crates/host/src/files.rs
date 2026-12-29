@@ -88,12 +88,12 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
             Ok(json!({"tasks":doc["tasks"].as_array().map(Vec::len)}))
         }
         "file_attachment" => {
-            let bytes = ws.attachment_bytes(
-                input["id"].as_str().context("task id required")?,
-                input["attachment_id"]
-                    .as_str()
-                    .context("attachment id required")?,
-            )?;
+            let id = input["id"].as_str().context("task id required")?;
+            let attachment = input["attachment_id"]
+                .as_str()
+                .context("attachment id required")?;
+            let bytes =
+                ws.reviewed_attachment_bytes(id, attachment, input.get("expected_target"))?;
             write(destination, |w| Ok(w.write_all(&bytes)?))?;
             Ok(json!({"size":bytes.len()}))
         }

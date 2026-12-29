@@ -314,3 +314,91 @@ test("详情尚未获知其他窗口的写入时，恢复需在提交时核对�
   await app.restart();
   expect((await app.call("get_task", { id })).title).toBe("后改标题");
 });
+
+for (const which of [
+  "删除任务",
+  "恢复标题",
+  "恢复清单",
+  "恢复标签",
+  "无关清单",
+]) {
+  test("详情确认送达前改名 · " + which, async ({ app }) => {
+    const { call, page } = app;
+    const old = await call("create_list", { name: "原始清单" });
+    const live = await call("create_list", { name: "当前清单" });
+    const tag = await call("create_tag", { name: "原始标签" });
+    const { id } = await call("save_task", {
+      task: { title: "原始标题", list_id: old.id, tag_ids: [tag.id] },
+    });
+    const initial = (await call("history", { id })).events[0];
+    await call("update_task", {
+      id,
+      title: "新标题",
+      list_id: live.id,
+      remove_tags: [tag.id],
+    });
+    const deleteTask = which === "删除任务",
+      tags = which === "恢复标签",
+      list = which === "恢复清单",
+      allow = which === "无关清单";
+    const target = tags ? tag : list || allow ? old : live;
+    const op = deleteTask ? "delete_task" : "restore_field";
+    const d = page.getByRole("dialog");
+    const prepare = async () => {
+      await page.locator(".task-content").click();
+      if (deleteTask) await button(d, "删除任务").click();
+      else {
+        await panel(d).click();
+        await selectField(
+          d,
+          initial.id,
+          tags ? "tag_ids" : list ? "list_id" : "title",
+        );
+        await expect(d.locator("pre")).toContainText(
+          tags || list ? target.id : "原始标题",
+        );
+      }
+    };
+    const action = button(d, deleteTask ? "移至回收站" : "恢复此字段");
+    await page.reload();
+    await prepare();
+    const pending = app.holdNextRequest(op);
+    await action.click();
+    await pending.received;
+    let before;
+    try {
+      await call(tags ? "rename_tag" : "rename_list", {
+        id: target.id,
+        name: "改名后",
+      });
+      before = await call("workspace_meta");
+    } finally {
+      pending.release();
+    }
+    if (allow) await pending.delivered;
+    else {
+      await expect(pending.delivered).rejects.toThrow("stale_version");
+      await expect(d.getByRole("alert")).toContainText("本次操作未执行");
+      expect(await call("workspace_meta")).toEqual(before);
+      expect((await call("history", { id })).events).toHaveLength(2);
+      await app.restart();
+      await prepare();
+      await expect(
+        tags || list ? d.locator("pre") : button(d, "所属清单"),
+      ).toContainText("改名后");
+      const applied = app.observeReply(op);
+      await action.click();
+      await applied;
+    }
+    await app.restart();
+    expect(await call("get_task", { id })).toMatchObject({
+      title: deleteTask || tags || list ? "新标题" : "原始标题",
+      deleted: deleteTask,
+      list_id: list ? old.id : live.id,
+      tag_ids: tags ? [tag.id] : [],
+    });
+    expect(
+      (await call("history", { id })).events.filter((e) => e.op === op),
+    ).toHaveLength(1);
+  });
+}

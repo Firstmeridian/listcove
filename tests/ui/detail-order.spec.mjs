@@ -37,6 +37,7 @@ async function setup(app) {
         id,
         title: draft,
         expected_version: version,
+        ...(await app.owner()),
         expected_list_version: list.version,
       },
     ]);
@@ -148,6 +149,7 @@ for (const rename of [true, false]) {
           id,
           title: draft,
           expected_version: task.version,
+          ...(await app.owner()),
           expected_list_version: a.version,
         });
         if (rename)

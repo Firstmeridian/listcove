@@ -67,6 +67,7 @@ for (const [label, keyboard] of [
         {
           id,
           expected_version: before.version,
+          ...(await app.owner()),
           expected_list_version: latest.version,
           ...(remove
             ? { step_id: step.id }
@@ -120,6 +121,7 @@ test("冲突候选不变时备注刷新不应中断长按，重复按键只保�
       step_id: conflict.id,
       candidate,
       expected_version: note.version,
+      ...(await app.owner()),
       expected_list_version: list.version,
     },
   ]);
@@ -353,7 +355,12 @@ for (const timing of ["核对前", "派发后"]) {
       const op = "generate_occurrences";
       const before = timing === "核对前";
       const request = !before && app.holdNextRequest(op);
-      const initial = { id, through, expected_version: original.version };
+      const initial = {
+        ...(await app.owner()),
+        id,
+        through,
+        expected_version: original.version,
+      };
       if (request) {
         await generate.click();
         await request.received;
@@ -491,7 +498,13 @@ test("拖动开始后清单改名不能重排，再拖动可保存", async ({ ap
   const rows = page.locator(".tasks[aria-busy=false] .task-row");
   const drag = rows.first().locator("[draggable=true]");
   const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await drag.dispatchEvent("pointerdown", { isPrimary: true, button: 0 });
   await drag.dispatchEvent("dragstart", { dataTransfer });
+  expect(
+    await dataTransfer.evaluate((data) =>
+      data.getData("application/x-listcove-task"),
+    ),
+  ).toBe(items[0]);
   await call("rename_list", { id: list.id, name: "清单 B" });
   await app.notify();
   await expect(page.locator("h1")).toHaveText("清单 B");
@@ -507,4 +520,81 @@ test("拖动开始后清单改名不能重排，再拖动可保存", async ({ ap
   expect(
     (await call("workspace_meta")).views.find((v) => v.id === list.id).order,
   ).toEqual(items.reverse());
+});
+
+test("回收站恢复后再合并独立恢复和重删，重启仍可核对冲突并单独解决", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "再合并" } });
+  const read = () => call("get_task", { id });
+  const history = async () => (await call("history", { id })).events;
+  const offline = (...ops) =>
+    call(
+      "test_prepare_peer",
+      ops.map((op) => ({ op, input: { id } })),
+    );
+  await offline("delete_task");
+  // The original restore wins the native register but delete takes priority
+  // in the UI. A restore here must create a decision of its own.
+  for (let i = 0; i < 4; i++)
+    await call("update_task", { id, notes: "原备注" + i });
+  await call("delete_task", { id });
+  await call("restore_task", { id });
+  await call("test_merge_peer");
+  const start = await read();
+  expect(start.conflicts.deleted).toEqual([true, false]);
+  expect(start.deleted).toBe(true);
+  await offline("restore_task", "delete_task");
+  await page.reload();
+  await jump(page, "trash");
+  const restore = button(page, "恢复任务");
+  const row = page.locator(".tasks[aria-busy=false] .task-content");
+  await expect(row).toContainText("有冲突待处理");
+  const saved = app.observeReply("restore_task");
+  await restore.press("Space");
+  await saved;
+  await expect(page.locator(".tasks .empty")).toBeVisible();
+  const after = await read();
+  expect(after.deleted).toBe(false);
+  expect(after.conflicts.deleted).toBeUndefined();
+  expect(app.requests("restore_task")).toMatchObject([
+    { id, expected_version: start.version },
+  ]);
+  await call("test_merge_peer");
+  const merged = await read();
+  await call("test_merge_peer");
+  await app.restart();
+  expect(await read()).toEqual(merged);
+  expect(merged.deleted).toBe(true);
+  expect(merged.conflicts.deleted?.slice().sort()).toEqual([false, true]);
+  await expect(row).toHaveAttribute("id", "task-entry-" + id);
+  await expect(row).toContainText("有冲突待处理");
+  const before = await history();
+  expect(before.filter((e) => e.op === "restore_task")).toHaveLength(3);
+  const decision = app.observeReply("restore_task");
+  await restore.click();
+  await decision;
+  await expect(page.locator(".tasks .empty")).toBeVisible();
+  await jump(page, "all");
+  await expect(row).toHaveAttribute("id", "task-entry-" + id);
+  await expect(row).not.toContainText("有冲突待处理");
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("备注")).toHaveValue("原备注3");
+  await dialog.getByLabel("备注").fill("解决后继续编辑");
+  const committed = app.observeReply("save_task");
+  await button(dialog, "保存").click();
+  await committed;
+  expect(app.requests("restore_task")).toHaveLength(2);
+  await app.restart();
+  expect(await read()).toMatchObject({
+    notes: "解决后继续编辑",
+    deleted: false,
+  });
+  expect((await read()).conflicts.deleted).toBeUndefined();
+  const final = await history();
+  expect(final).toHaveLength(before.length + 2);
+  expect(final).toEqual(expect.arrayContaining(before));
+  expect(final.filter((e) => e.op === "restore_task")).toHaveLength(4);
 });

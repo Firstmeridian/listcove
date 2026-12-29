@@ -103,6 +103,7 @@ export function displayValue(
 // that version invalidates both the request and the reviewed field selection.
 export function TaskHistory({
   guard,
+  stepLabels,
   directory,
   target,
   task,
@@ -113,6 +114,7 @@ export function TaskHistory({
   restore,
 }: {
   guard: ReturnType<typeof useActivation>["guard"];
+  stepLabels: ReadonlyMap<string, string>;
   directory: EditorLists;
   target: string;
   task: Task;
@@ -301,6 +303,7 @@ export function TaskHistory({
         <div key={k} className="conflict">
           {t("冲突版本", "Conflicting versions")} ·{" "}
           {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
+          {stepLabels.has(k) && " · " + stepLabels.get(k)}
           <ul>
             {v.map((val, i) => (
               <li key={i}>{displayValue(k, val, t, categories)}</li>

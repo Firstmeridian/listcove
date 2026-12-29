@@ -1,4 +1,5 @@
 import {
+  identityCodes,
   listLabel,
   listEvidence,
   rowHints,
@@ -205,9 +206,32 @@ export function TaskExtras({
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
   const [uncertain, setUncertain] = useState(false);
-  const stepConflicts = Object.entries(task.conflicts ?? {}).filter(([key]) =>
-    key.startsWith("step."),
-  );
+  // A removed winner has no row in task.steps. Identify every unresolved
+  // step from its field, including when two decisions have the same text.
+  const { stepConflicts, stepLabels } = useMemo(() => {
+    const entries = Object.entries(task.conflicts ?? {}).filter(([key]) =>
+      key.startsWith("step."),
+    );
+    const codes = identityCodes(
+      entries.map(([key]) => key.slice("step.".length)),
+    );
+    const labels = new Map<string, string>();
+    entries.forEach(([key, choices], i) => {
+      const titles = new Set<string>();
+      for (const value of choices)
+        if (
+          value &&
+          typeof value === "object" &&
+          "title" in value &&
+          typeof value.title === "string"
+        )
+          titles.add(value.title);
+      // Don't ascribe a particular name to a removal if the names diverged.
+      const name = titles.size === 1 ? [...titles][0] : "";
+      labels.set(key, [name, codes[i]].filter(Boolean).join(" · "));
+    });
+    return { stepConflicts: entries, stepLabels: labels };
+  }, [task.conflicts]);
   const { zone, day, switching } = useClock();
   const [generatedThrough, setGeneratedThrough] = useState<string>();
   const selectedThrough =
@@ -687,10 +711,8 @@ export function TaskExtras({
         <div className="section-body">
           {stepConflicts.map(([key, choices]) => (
             <div className="conflict" key={key}>
-              {t(
-                "步骤冲突，请选择保留的结果",
-                "Step conflict. Choose the result to keep.",
-              )}
+              {t("步骤冲突", "Step conflict")} ·{" "}
+              <span id={key + "-context"}>{stepLabels.get(key)}</span>
               {choices.map((candidate, i) => (
                 <div key={i} className="line">
                   <span id={key + "-" + i}>
@@ -699,11 +721,12 @@ export function TaskExtras({
                   <button
                     type="button"
                     disabled={blockChanges}
-                    aria-describedby={key + "-" + i}
+                    aria-describedby={key + "-" + i + " " + key + "-context"}
                     {...guard(
                       () => [
                         confirmationKey,
                         key,
+                        stepLabels.get(key),
                         JSON.stringify(choices),
                         JSON.stringify(candidate),
                       ],
@@ -1095,6 +1118,7 @@ export function TaskExtras({
         {historyOpen && (
           <TaskHistory
             key={task.id + ":" + task.version}
+            stepLabels={stepLabels}
             guard={guard}
             directory={directory}
             target={confirmationKey}

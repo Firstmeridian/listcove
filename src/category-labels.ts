@@ -17,6 +17,12 @@ function collisions(values: Iterable<string>) {
   return repeated;
 }
 
+export function identityCodes(ids: readonly string[]) {
+  const short = ids.map((id) => id.slice(-8));
+  const ambiguous = collisions(short);
+  return short.map((code, i) => "#" + (ambiguous.has(code) ? ids[i] : code));
+}
+
 // Supplemental text for otherwise identical rows. Derive it from the
 // displayed snapshot, never a row index, and never use it to dispatch an edit.
 export function rowHints<T extends { id: string }>(
@@ -37,13 +43,11 @@ export function rowHints<T extends { id: string }>(
     if (group.length < 2) continue;
     const labels = group.map(describe);
     const repeated = collisions(labels);
-    const short = group.map((row) => row.id.slice(-8));
-    const ambiguous = collisions(short);
+    const codes = identityCodes(group.map((row) => row.id));
     group.forEach(({ id }, i) => {
       const detail = labels[i];
-      const code = ambiguous.has(short[i]) ? id : short[i];
       const hint = repeated.has(visibleKey(detail))
-        ? [detail, "#" + code].filter(Boolean).join(" · ")
+        ? [detail, codes[i]].filter(Boolean).join(" · ")
         : detail;
       hints.set(id, hint);
       const caption = title + " · " + visibleKey(hint);

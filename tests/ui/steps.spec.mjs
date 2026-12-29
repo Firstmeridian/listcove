@@ -79,6 +79,102 @@ test("步骤完成暂时胜出时可确认移除，过期选择不会覆盖后�
   expect(task.conflicts).toEqual({});
 });
 
+for (const same of [true, false]) {
+  test(
+    "同时解决两个步骤冲突 · " + (same ? "同名先移除" : "异名先保留"),
+    async ({ app }) => {
+      const { call, page } = app;
+      const { id } = await call("save_task", { task: { title: "发票" } });
+      const add = (title) => call("add_step", { id, title });
+      const [a] = (await add("核对")).steps;
+      const b = (await add(same ? "核对" : "提交")).steps.find(
+        (s) => s.id !== a.id,
+      );
+      await call(
+        "test_prepare_peer",
+        [a, b].map((s) => ({
+          op: "set_step",
+          input: { id, step_id: s.id, completed: true },
+        })),
+      );
+      for (const s of [b, a]) await call("remove_step", { id, step_id: s.id });
+      await call("test_merge_peer");
+      const task = () => call("get_task", { id });
+      const key = (s) => "step." + s.id;
+      const code = (s) => "#" + s.id.slice(-8);
+      const initial = await task();
+      expect(Object.keys(initial.conflicts).sort()).toEqual(
+        [key(a), key(b)].sort(),
+      );
+      // One removal is the visible winner. Its ID is absent from the steps array.
+      expect(initial.steps).toHaveLength(1);
+      const before = await call("history", { id });
+      await page.reload();
+      await page.locator("#task-entry-" + id).click();
+      const d = page.getByRole("dialog");
+      await d.locator("summary").filter({ hasText: "有冲突待处理" }).click();
+      await d.getByText("历史与字段恢复", { exact: true }).click();
+      const panels = (label) =>
+        d.locator(".conflict").filter({ hasText: label });
+      const choices = panels("步骤冲突"),
+        history = panels("冲突版本");
+      await expect(choices).toHaveCount(2);
+      await expect(history).toHaveCount(2);
+      // Count descriptions on the actual controls before looking up a marker.
+      const remove = d.getByRole("button", { name: "确认移除", exact: true });
+      await expect(remove).toHaveCount(2);
+      const descriptions = await remove.evaluateAll((nodes) =>
+        nodes.map((node) =>
+          node
+            .getAttribute("aria-describedby")
+            .split(/\s+/)
+            .map((key) => document.getElementById(key).textContent)
+            .join(" "),
+        ),
+      );
+      expect(new Set(descriptions).size).toBe(2);
+      for (const step of [a, b]) {
+        const pattern = new RegExp(step.title + ".*" + code(step));
+        const row = choices.filter({ hasText: code(step) });
+        await expect(history.filter({ hasText: code(step) })).toHaveCount(1);
+        for (const name of ["确认移除", "保留此版本"])
+          await expect(
+            row.getByRole("button", { name }),
+          ).toHaveAccessibleDescription(pattern);
+      }
+      const resolve = async (step) => {
+        const saved = app.observeReply("resolve_step");
+        await choices
+          .filter({ hasText: code(step) })
+          .getByRole("button", { name: step === a ? "确认移除" : "保留此版本" })
+          .press("Space");
+        await saved;
+      };
+      const [first, second] = same ? [a, b] : [b, a];
+      await resolve(first);
+      await expect(choices).toHaveCount(1);
+      await expect(choices).toContainText(code(second));
+      expect((await task()).conflicts).toEqual({
+        [key(second)]: initial.conflicts[key(second)],
+      });
+      await resolve(second);
+      await expect(choices).toHaveCount(0);
+      expect(app.requests("resolve_step").map((x) => x.step_id)).toEqual([
+        first.id,
+        second.id,
+      ]);
+      await call("test_merge_peer");
+      await app.restart();
+      const final = await task();
+      expect(final.steps).toEqual([{ ...b, completed: true }]);
+      expect(final.conflicts).toEqual({});
+      expect((await call("history", { id })).events).toHaveLength(
+        before.events.length + 2,
+      );
+    },
+  );
+}
+
 test("附件刚保存且详情回读未返回时仍可连续添加和勾选步骤", async ({ app }) => {
   const { page, call, files, directory } = app;
   const { id } = await call("save_task", { task: { title: "交付" } });

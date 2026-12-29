@@ -49,7 +49,7 @@ export async function openCalendarTask(
   const selected = page.locator("#day-" + date);
   await expect(selected).toHaveAttribute("aria-pressed", "true");
   const prefix = `calendar-${dimension}-${date}-`;
-  // Deliberately open the second of two identical labels, even on a timestamp tie.
+  // Deliberately open the second of two identical titles, even on a timestamp tie.
   const rows = panel.locator(".calendar-task");
   await expect(rows).toHaveCount(duplicate ? 2 : 1);
   const { id, version } =
@@ -59,7 +59,11 @@ export async function openCalendarTask(
   const entryId = prefix + id;
   const entry = panel.locator("#" + entryId);
   const dialog = page.getByRole("dialog");
-  await expect(entry).toHaveText(task.title);
+  await expect(entry).toHaveText(
+    duplicate
+      ? task.title + " · " + list.name + " · #" + id.slice(-8)
+      : task.title,
+  );
   await entry.focus();
   await page.keyboard.press("Enter");
   await expect(dialog.getByLabel("计划日期")).toHaveValue(

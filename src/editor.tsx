@@ -161,7 +161,7 @@ export function Editor({
   // A task opened from an old row can already know about a rename or
   // deletion that hasn't reached the sidebar. Show the same evidence we use.
   const labels = useCategoryLabels();
-  const { lists, listChoices, listLabels } = useMemo(() => {
+  const directory = useMemo(() => {
     const options = available(snapshot.lists);
     const current = task?.active_list;
     let changed = false;
@@ -189,6 +189,7 @@ export function Editor({
     }
     const choices = newLists.length ? [...options, ...newLists] : options;
     return {
+      detailAhead: changed,
       lists: options,
       listChoices: choices,
       listLabels:
@@ -204,6 +205,7 @@ export function Editor({
     lang,
     newLists,
   ]);
+  const { lists, listChoices, listLabels } = directory;
   const { catalog } = snapshot;
   const tagChoices = useMemo(
     () =>
@@ -512,8 +514,30 @@ export function Editor({
     };
     const targets: [string, Pick<Category, "name" | "qualifiers"> | null][] =
       [];
-    if (task && task.active_list !== undefined)
+    if (task && task.active_list !== undefined) {
       targets.push([task.list_id, task.active_list]);
+    } else if (task && (newList || task.list_id !== effectiveList)) {
+      // A successful creation can precede both directory reads. Only the
+      // accepted receipt for this exact task and list can supply the name.
+      // The host must still reject a rename or newly ambiguous source.
+      const source = seen.accepted;
+      if (
+        source?.id !== task.id ||
+        source.list !== task.list_id ||
+        !source.name ||
+        source.qualifier !== undefined
+      ) {
+        setError(
+          t(
+            "正在核对原清单，请稍后再保存归属修改。",
+            "Checking the original list. Try saving the move again shortly.",
+          ),
+        );
+        refresh();
+        return;
+      }
+      targets.push([task.list_id, { name: source.name }]);
+    }
     if (!newList && task?.list_id !== effectiveList) {
       const selectedList = lists.find((l) => l.id === effectiveList);
       if (selectedList) targets.push([effectiveList, selectedList]);
@@ -1128,7 +1152,7 @@ export function Editor({
           onConfirm={() => setReview(confirm(seen, task ?? original, lang))}
           readFailed={readFailed}
           missingAttachments={missingAttachments}
-          lists={listChoices}
+          directory={directory}
           snapshot={snapshot}
           drafts={drafts}
           hasDraft={hasUnsavedChanges}

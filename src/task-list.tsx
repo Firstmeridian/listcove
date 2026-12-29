@@ -13,7 +13,7 @@ import {
   GripVertical,
 } from "lucide-react";
 import { taskTarget, useActivation } from "./activation";
-import { useCategoryLabels } from "./category-labels";
+import { rowHints, useCategoryLabels } from "./category-labels";
 import {
   Picker,
   ActionCheckbox,
@@ -310,6 +310,19 @@ export function TaskList({
     format = useDate(),
     [selection, setSelection] = useState(false);
   const { lists, tags, targets, review } = useCategoryLabels();
+  const hints = useMemo(
+    () =>
+      rowHints(rows, (task) =>
+        [
+          task.unassigned ? "" : task.list_id,
+          task.planned_date,
+          dueDay(task),
+          task.due_minute,
+          task.title,
+        ].join("\0"),
+      ),
+    [rows],
+  );
   const container = useRef<HTMLDivElement>(null);
   const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
     null,
@@ -580,6 +593,7 @@ export function TaskList({
         aria-busy={!ready}
       >
         {rows.map((task, i) => {
+          const description = "task-meta-" + task.id;
           const done = task.state === "completed";
           const due = dueDay(task);
           const ids = task.tag_ids || [];
@@ -636,6 +650,7 @@ export function TaskList({
                 <ActionCheckbox
                   inert={!ready}
                   aria-label={t("选择任务", "Select task") + " " + task.title}
+                  aria-describedby={description}
                   checked={selected.has(task.id)}
                   disabled={selected.get(task.id) === "checking"}
                   {...checkbox(
@@ -651,6 +666,7 @@ export function TaskList({
                   className="icon"
                   title={t("恢复", "Restore")}
                   aria-label={t("恢复任务", "Restore task")}
+                  aria-describedby={"task-entry-" + task.id}
                   {...guard(
                     () => [...target(), task.version],
                     () => void write("restore_task", rowContext(task)),
@@ -663,6 +679,7 @@ export function TaskList({
                 <button
                   inert={!ready}
                   className={"toggle-complete " + (done ? "checked" : "")}
+                  aria-describedby={description}
                   aria-label={
                     (done ? t("重新打开", "Reopen") : t("完成", "Complete")) +
                     " " +
@@ -696,7 +713,7 @@ export function TaskList({
                 onClick={() => ready && open(task)}
               >
                 <strong>{task.title}</strong>
-                <span className="task-meta">
+                <span className="task-meta" id={description}>
                   {!list && (
                     <span>
                       {task.unassigned
@@ -705,6 +722,7 @@ export function TaskList({
                           t("正在核对清单…", "Checking list…"))}
                     </span>
                   )}
+                  {hints.has(task.id) && <span>{hints.get(task.id)}</span>}
                   {task.planned_date && (
                     <span>
                       {t("计划", "Planned")} {format(task.planned_date)}
@@ -742,6 +760,7 @@ export function TaskList({
                     t("标记重要", "Mark important") + " " + task.title
                   }
                   aria-pressed={task.priority === "important"}
+                  aria-describedby={description}
                   {...guard(
                     () => [
                       ...target(),
@@ -797,6 +816,7 @@ export function TaskList({
                     inert={!ready}
                     className="icon"
                     aria-label={t("上移", "Move up") + " " + task.title}
+                    aria-describedby={description}
                     disabled={i === 0}
                     {...moveButton(i - 1)}
                   >
@@ -806,6 +826,7 @@ export function TaskList({
                     inert={!ready}
                     className="icon"
                     aria-label={t("下移", "Move down") + " " + task.title}
+                    aria-describedby={description}
                     disabled={i === rows.length - 1}
                     {...moveButton(i + 1)}
                   >

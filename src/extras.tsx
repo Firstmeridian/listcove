@@ -1,4 +1,9 @@
-import { listLabel, listEvidence } from "./category-labels";
+import {
+  listLabel,
+  listEvidence,
+  rowHints,
+  type EditorLists,
+} from "./category-labels";
 import { scopeOwner } from "./filter-scope";
 import {
   useState,
@@ -34,7 +39,6 @@ import {
   trimName,
   useLanguage,
   type Attachment,
-  type Category,
   type WorkspaceMeta,
   useText,
   type Task,
@@ -170,7 +174,7 @@ export function TaskExtras({
   onConfirm,
   readFailed,
   missingAttachments,
-  lists,
+  directory,
   snapshot,
   drafts,
   editorVersion,
@@ -186,7 +190,7 @@ export function TaskExtras({
   onConfirm: () => void;
   readFailed: boolean;
   missingAttachments?: string[];
-  lists: Category[];
+  directory: EditorLists;
   snapshot: WorkspaceMeta;
   drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
@@ -299,6 +303,19 @@ export function TaskExtras({
     if (value !== selectedThrough) drafts.setThrough(value);
   }
   const [historyOpen, setHistoryOpen] = useState(false);
+  const stepHints = useMemo(
+    () => rowHints(task.steps ?? [], (step) => step.title),
+    [task.steps],
+  );
+  const fileHints = useMemo(
+    () =>
+      rowHints(
+        task.attachments ?? [],
+        (file) => file.size + " " + file.name,
+        (file) => "SHA-256 " + file.sha256.slice(0, 8),
+      ),
+    [task.attachments],
+  );
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const { guard, checkbox, interruption, interrupt } = useActivation(() =>
@@ -323,12 +340,12 @@ export function TaskExtras({
   const reviewList = useMemo(() => {
     if (!showTarget || !currentList) return null;
     const name = labelOf(currentList, lang);
-    const duplicate = lists.some(
+    const duplicate = directory.listChoices.some(
       (l) => !l.deleted && l.id !== currentList.id && labelOf(l, lang) === name,
     );
     const label = listLabel(currentList, lang);
     return duplicate ? label + " · " + currentList.id : label;
-  }, [currentList, lang, lists, showTarget]);
+  }, [currentList, lang, directory.listChoices, showTarget]);
   // Capture both tokens in this handler, before a dialog can suspend it.
   const basisForTask = writeBasis(review, task, lang);
   const listTarget = () => listEvidence(lang, [[task.list_id, currentList]]);
@@ -521,10 +538,7 @@ export function TaskExtras({
         ...(restored && restored !== task.list_id
           ? listEvidence(lang, [
               [task.list_id, currentList],
-              [
-                restored,
-                snapshot.lists.find((l) => l.id === restored && !l.deleted),
-              ],
+              [restored, directory.lists.find((l) => l.id === restored)],
             ])
           : listTarget()),
         ...scopeOwner(snapshot),
@@ -733,13 +747,19 @@ export function TaskExtras({
                     checked={s.completed}
                     onChange={onChange}
                   />
-                  {s.title}
+                  <span id={"step-label-" + s.id}>
+                    {s.title}
+                    {stepHints.has(s.id) && (
+                      <small> · {stepHints.get(s.id)}</small>
+                    )}
+                  </span>
                 </label>
                 <button
                   type="button"
                   className="icon"
                   disabled={blockChanges}
                   aria-label={t("移除步骤", "Remove step")}
+                  aria-describedby={"step-label-" + s.id}
                   {...guard(
                     intent,
                     () =>
@@ -786,8 +806,9 @@ export function TaskExtras({
         <div className="section-body">
           {task.attachments?.map((a) => (
             <div className="line" key={a.id}>
-              <span>
+              <span id={"file-label-" + a.id}>
                 {a.name} <small>{a.size.toLocaleString()} B</small>
+                {fileHints.has(a.id) && <small> · {fileHints.get(a.id)}</small>}
               </span>
               <div className="inline">
                 <button
@@ -799,6 +820,7 @@ export function TaskExtras({
                     missingAttachments?.includes(a.id)
                   }
                   aria-label={t("保存附件副本", "Save attachment copy")}
+                  aria-describedby={"file-label-" + a.id}
                   {...guard(
                     () => [confirmationKey, a.id, a.name, a.sha256],
                     () => void run(() => chooseFile(a)),
@@ -811,6 +833,7 @@ export function TaskExtras({
                   className="icon"
                   disabled={blockChanges || missingAttachments?.includes(a.id)}
                   aria-label={t("移除附件", "Remove attachment")}
+                  aria-describedby={"file-label-" + a.id}
                   {...guard(
                     () => [confirmationKey, a.id, a.name, a.sha256],
                     () =>
@@ -1073,6 +1096,7 @@ export function TaskExtras({
           <TaskHistory
             key={task.id + ":" + task.version}
             guard={guard}
+            directory={directory}
             target={confirmationKey}
             task={task}
             snapshot={snapshot}

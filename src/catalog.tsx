@@ -1,7 +1,7 @@
-import { DraftChoice, useDraftInput, useDraftSelect } from "./controls";
+import { DraftChoice, useDraftInput, useCategorySelect } from "./controls";
 import { useQueryRead } from "./query-read";
 import { scopeOwner } from "./filter-scope";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
@@ -151,26 +151,7 @@ function GroupSelect({
 }) {
   const t = useText();
   const { groups } = useCategoryLabels();
-  const input = useDraftSelect(value);
-  const previousGroups = useRef(groups);
-  useLayoutEffect(() => {
-    // A read can commit after a native selection but before React receives
-    // change. Compare only the actually selected option, including that gap.
-    const select = input.ref.current;
-    const selected = select?.value;
-    if (
-      selected &&
-      selected !== value &&
-      groups.has(selected) &&
-      previousGroups.current.get(selected) !== groups.get(selected)
-    ) {
-      // A second interrupted choice has the same draft value. Restore the
-      // native selection too so its pending change can't re-enable submit.
-      if (value === reselect) select.value = reselect;
-      else change(reselect);
-    }
-    previousGroups.current = groups;
-  }, [groups, value, change, input.ref]);
+  const input = useCategorySelect(value, groups, reselect, change);
   const [held, hold] = useState<ReadonlySet<string>>();
   const ids = useMemo(() => {
     const options = new Set(held);

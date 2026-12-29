@@ -17,6 +17,39 @@ function collisions(values: Iterable<string>) {
   return repeated;
 }
 
+// Supplemental text for otherwise identical rows. Derive it from the
+// displayed snapshot, never a row index, and never use it to dispatch an edit.
+export function rowHints<T extends { id: string }>(
+  rows: readonly T[],
+  label: (row: T) => string,
+  describe: (row: T) => string = () => "",
+) {
+  const byLabel = new Map<string, T[]>();
+  const hints = new Map<string, string>();
+  for (const row of rows) {
+    const key = visibleKey(label(row));
+    const group = byLabel.get(key);
+    if (group) group.push(row);
+    else byLabel.set(key, [row]);
+  }
+  for (const group of byLabel.values()) {
+    if (group.length < 2) continue;
+    const labels = group.map(describe);
+    const repeated = collisions(labels);
+    const short = group.map((row) => row.id.slice(-8));
+    const ambiguous = collisions(short);
+    group.forEach(({ id }, i) => {
+      const detail = labels[i];
+      const code = ambiguous.has(short[i]) ? id : short[i];
+      const hint = repeated.has(visibleKey(detail))
+        ? [detail, "#" + code].filter(Boolean).join(" · ")
+        : detail;
+      hints.set(id, hint);
+    });
+  }
+  return hints;
+}
+
 function withId(id: string, label: string, used: Set<string>) {
   const short = id.replace(/^draft-/, "").slice(0, 8);
   let name = label + " · " + short;
@@ -42,6 +75,15 @@ export function choiceLabels(items: Category[], lang: Lang, reserved?: string) {
   }
   return labels;
 }
+
+// Only listChoices includes drafts. Field recovery must use the same
+// resolved lists and labels as the editor, without offering draft targets.
+export type EditorLists = {
+  detailAhead: boolean;
+  lists: Category[];
+  listChoices: Category[];
+  listLabels: ReadonlyMap<string, string>;
+};
 
 // A detail may be newer than the directory, and a draft isn't part of
 // either. Keep the task's observed label, then live choices before drafts.

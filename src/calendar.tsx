@@ -1,8 +1,15 @@
 import { useDraftSelect } from "./controls";
+import { rowHints, useCategoryLabels } from "./category-labels";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
 import { bounded, type FilterScope } from "./filter-scope";
-import { useContext, useState, useEffect, type RefObject } from "react";
+import {
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  type RefObject,
+} from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   dueDay,
@@ -132,18 +139,35 @@ export function Calendar({
   useEffect(() => {
     localWrite("calendar.dimension", dim);
   }, [dim]);
-  const counts = new Map<string, number>(),
-    matching: Task[] = [];
-  for (const row of rows ?? []) {
-    const d = dim === "planned" ? row.planned_date : dueDay(row);
-    if (d) counts.set(d, (counts.get(d) || 0) + 1);
-    if (d === day) matching.push(row);
-  }
+  const { lists } = useCategoryLabels();
+  const { counts, matching } = useMemo(() => {
+    const counts = new Map<string, number>(),
+      matching: Task[] = [];
+    for (const row of rows ?? []) {
+      const d = dim === "planned" ? row.planned_date : dueDay(row);
+      if (d) counts.set(d, (counts.get(d) || 0) + 1);
+      if (d === day) matching.push(row);
+    }
+    return { counts, matching };
+  }, [rows, dim, day]);
   const daily = !target
     ? []
     : day === "undated"
       ? undated.value?.tasks
       : rows && matching;
+  const unassigned = t("未归属清单", "Unassigned");
+  const hints = useMemo(
+    () =>
+      rowHints(
+        daily ?? [],
+        (task) =>
+          task.title +
+          (dim === "due" && task.due_minute ? " · " + task.due_minute : ""),
+        (task) =>
+          task.unassigned ? unassigned : (lists.get(task.list_id) ?? ""),
+      ),
+    [daily, dim, unassigned, lists],
+  );
   const read = day === "undated" ? undated : monthRead;
   const awaiting = !!target && read.awaiting;
   const failed = (awaiting && workspaceError) || !!read.failure;
@@ -294,6 +318,9 @@ export function Calendar({
             {task.title}
             {dim === "due" && task.due_minute && (
               <span className="meta"> · {task.due_minute}</span>
+            )}
+            {hints.has(task.id) && (
+              <span className="meta"> · {hints.get(task.id)}</span>
             )}
           </button>
         ))}

@@ -39,6 +39,34 @@ export function useDraftInput<
 
 export const useDraftSelect = useDraftInput<HTMLSelectElement>;
 
+// A directory refresh can commit after a native selection but before
+// React receives change. Check the option the browser actually selected,
+// including another attempt while the draft already says "select again".
+export function useCategorySelect(
+  value: string,
+  targets: ReadonlyMap<string, string>,
+  invalid: string,
+  change: (id: string) => void,
+) {
+  const input = useDraftSelect(value);
+  const previous = useRef(targets);
+  useLayoutEffect(() => {
+    const select = input.ref.current;
+    const selected = select?.value;
+    if (
+      selected &&
+      selected !== value &&
+      targets.has(selected) &&
+      previous.current.get(selected) !== targets.get(selected)
+    ) {
+      if (value === invalid) select.value = invalid;
+      else change(invalid);
+    }
+    previous.current = targets;
+  }, [targets, value, invalid, change, input.ref]);
+  return input;
+}
+
 export function useDraftCheckbox(checked: boolean) {
   const ref = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -254,6 +282,12 @@ export function Picker({
     if (!open) return;
     searchInput.ref.current?.focus();
     const outside = (e: Event) => {
+      // Pressing a label's text inside a modal can first focus the dialog
+      // itself. Keep the option mounted until its native forwarded click.
+      // An outside press is still handled by pointerdown, and Tab moves
+      // focus to the actual destination control.
+      if (e.type === "focusin" && e.target === root.current?.closest("dialog"))
+        return;
       if (outsideControl(root.current, e)) close();
     };
     document.addEventListener("pointerdown", outside);

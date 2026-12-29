@@ -1,4 +1,4 @@
-import { useCategoryLabels } from "./category-labels";
+import { useCategoryLabels, type EditorLists } from "./category-labels";
 import { scopeOwner } from "./filter-scope";
 import { useDraftSelect } from "./controls";
 import type { useActivation } from "./activation";
@@ -103,6 +103,7 @@ export function displayValue(
 // that version invalidates both the request and the reviewed field selection.
 export function TaskHistory({
   guard,
+  directory,
   target,
   task,
   snapshot,
@@ -112,6 +113,7 @@ export function TaskHistory({
   restore,
 }: {
   guard: ReturnType<typeof useActivation>["guard"];
+  directory: EditorLists;
   target: string;
   task: Task;
   snapshot: WorkspaceMeta;
@@ -134,14 +136,26 @@ export function TaskHistory({
   const eventSelect = useDraftSelect(eventId);
   const fieldSelect = useDraftSelect(field);
   const updateTask = useEffectEvent(refresh);
-  const { lists: listLabels, targets } = useCategoryLabels();
+  // The detail attests its own list only. Bring other destinations and
+  // concurrent choices up to date as well, without polling on every render.
+  useEffect(() => {
+    if (directory.detailAhead) updateTask();
+  }, [directory.detailAhead]);
+  const { targets } = useCategoryLabels();
+  const lists = useMemo(() => {
+    const live = new Map(directory.lists.map((item) => [item.id, item]));
+    // Keep the old name of a known tombstone solely for display.
+    for (const item of snapshot.lists)
+      if (item.deleted && !live.has(item.id)) live.set(item.id, item);
+    return live;
+  }, [directory.lists, snapshot.lists]);
   const categories = useMemo(
     () => ({
-      listLabels,
-      lists: new Map(snapshot.lists.map((item) => [item.id, item])),
+      listLabels: directory.listLabels,
+      lists,
       tags: new Map(snapshot.tags.map((item) => [item.id, item])),
     }),
-    [snapshot.lists, snapshot.tags, listLabels],
+    [lists, snapshot.tags, directory.listLabels],
   );
   // Keystrokes in the surrounding editor should not reformat every event.
   const activity = useMemo(
@@ -367,7 +381,9 @@ export function TaskHistory({
                           eventId,
                           field,
                           preview,
-                          field === "list_id" && typeof value === "string"
+                          field === "list_id" &&
+                          typeof value === "string" &&
+                          value !== task.list_id
                             ? targets.get(value)
                             : undefined,
                           !!discardWarning,

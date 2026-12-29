@@ -1,4 +1,4 @@
-import { DraftChoice, useDraftSelect } from "./controls";
+import { DraftChoice, useCategorySelect, useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
 import {
   scopeOwner,
@@ -51,7 +51,7 @@ export function DataSettings({
     `${n} ${t(zh, n === 1 ? en : en + "s")}`;
   const [scope, setScope] = useState("all"),
     [chosenList, setList] = useState("inbox"),
-    [chosenGroup, setGroup] = useState("");
+    [chosenGroup, setGroup] = useState<string>();
   const [completed, setCompleted] = useState(true),
     [deleted, setDeleted] = useState(false),
     [files, setFiles] = useState(false),
@@ -99,10 +99,18 @@ export function DataSettings({
   const lists = scope === "list" ? available(data.lists) : [],
     groups = scope === "group" ? available(data.groups) : [],
     list = lists.some((l) => l.id === chosenList) ? chosenList : "",
-    group = groups.some((g) => g.id === chosenGroup) ? chosenGroup : "";
+    group =
+      chosenGroup && groups.some((g) => g.id === chosenGroup)
+        ? chosenGroup
+        : "";
   const scopeInput = useDraftSelect(scope);
-  const groupInput = useDraftSelect(chosenGroup);
-  const listInput = useDraftSelect(chosenList);
+  const groupInput = useCategorySelect(
+    chosenGroup ?? "",
+    labels.groups,
+    "",
+    setGroup,
+  );
+  const listInput = useCategorySelect(chosenList, labels.targets, "", setList);
   const { query, notice, verifyClock } = useScopeQuery(filterScope);
   const filter = scope === "filter" ? query : null;
   const canPreview =
@@ -277,11 +285,11 @@ export function DataSettings({
           </select>
         )}
         {((scope === "list" && !list) ||
-          (scope === "group" && chosenGroup && !group)) && (
-          <p className="meta">
+          (scope === "group" && chosenGroup !== undefined && !group)) && (
+          <p className="meta" role="status">
             {t(
-              "分类已不可用，请重新选择导出范围。",
-              "This category is unavailable. Choose the export scope again.",
+              "所选分类已更改或不可用，请重新选择导出范围。",
+              "This category changed or is unavailable. Choose the export scope again.",
             )}
           </p>
         )}

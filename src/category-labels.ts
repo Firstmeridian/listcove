@@ -32,7 +32,8 @@ export function rowHints<T extends { id: string }>(
     if (group) group.push(row);
     else byLabel.set(key, [row]);
   }
-  for (const group of byLabel.values()) {
+  const captions = new Map<string, string[]>();
+  for (const [title, group] of byLabel) {
     if (group.length < 2) continue;
     const labels = group.map(describe);
     const repeated = collisions(labels);
@@ -45,7 +46,22 @@ export function rowHints<T extends { id: string }>(
         ? [detail, "#" + code].filter(Boolean).join(" · ")
         : detail;
       hints.set(id, hint);
+      const caption = title + " · " + visibleKey(hint);
+      const matches = captions.get(caption);
+      if (matches) matches.push(id);
+      else captions.set(caption, [id]);
     });
+  }
+  // A literal title can equal another row's title plus its generated hint.
+  // Reserve both kinds before resolving ties, regardless of display order.
+  let used: Set<string> | undefined;
+  for (const [caption, ids] of captions) {
+    if (ids.length === 1 && !byLabel.has(caption)) continue;
+    used ??= new Set([...byLabel.keys(), ...captions.keys()]);
+    for (const id of ids) {
+      const suffix = withId(id, caption, used).slice(caption.length);
+      hints.set(id, hints.get(id)! + suffix);
+    }
   }
   return hints;
 }

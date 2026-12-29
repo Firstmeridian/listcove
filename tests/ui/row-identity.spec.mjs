@@ -36,6 +36,72 @@ test("无日期的同题日历入口显示各自归属，换组后按新路径�
   expect((await call("get_task", { id: a.id })).notes).toBe("");
 });
 
+test("日历标题与另一项的路径说明重名，按文字打开和保存原项", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const { a, b } = await listPair(app);
+  const title = "回执 · 工作 / 项目";
+  const literal = await call("save_task", { task: { title } });
+  await page.reload();
+  await jump(page, "calendar");
+  await button(page, "无计划日期").click();
+  const rows = page.locator(".calendar-task");
+  await expect(rows).toHaveCount(3);
+  expect(new Set(await rows.allInnerTexts()).size).toBe(3);
+  await expect(button(page, title)).toHaveCount(1);
+  await expect(button(page, "回执 · 个人 / 项目")).toHaveCount(1);
+  await button(page, title).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("备注").fill("原样标题");
+  const saved = app.observeReply("save_task");
+  await button(dialog, "保存").click();
+  await saved;
+  await app.restart();
+  for (const { id } of [a, b, literal]) {
+    expect((await call("get_task", { id })).notes).toBe(
+      id === literal.id ? "原样标题" : "",
+    );
+  }
+});
+
+test("步骤标题包含另一项的短标识时仍可分别完成和移除", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "晚餐" } });
+  const add = (title) => call("add_step", { id, title });
+  const [a] = (await add("预定")).steps;
+  const b = (await add("预定")).steps.find((step) => step.id !== a.id);
+  const title = "预定 · #" + suffix(a.id);
+  const literal = (await add(title)).steps.find((step) => step.title === title);
+  await page.reload();
+  await page.locator("#task-entry-" + id).click();
+  const d = page.getByRole("dialog");
+  await d.locator("summary").filter({ hasText: "任务步骤" }).click();
+  const labels = d.locator("label.check").filter({ hasText: "预定" });
+  await expect(labels).toHaveCount(3);
+  expect(new Set(await labels.allInnerTexts()).size).toBe(3);
+  const check = d.getByRole("checkbox", { name: title, exact: true });
+  await expect(check).toHaveCount(1);
+  const saved = app.observeReply("set_step");
+  await check.press("Space");
+  await saved;
+  await expect(check).toBeChecked();
+  const first = page.locator("#step-label-" + a.id);
+  const remove = button(d.locator(".line").filter({ has: first }), "移除步骤");
+  await expect(remove).toHaveAccessibleDescription(await first.innerText());
+  await remove.click();
+  await expect(labels).toHaveCount(2);
+  await app.restart();
+  const { steps } = await call("get_task", { id });
+  expect(steps).toHaveLength(2);
+  expect(steps).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: literal.id, title, completed: true }),
+      expect.objectContaining({ id: b.id, title: "预定", completed: false }),
+    ]),
+  );
+});
+
 test("同清单的同题行有可辨识的操作描述，重排不交换身份", async ({ app }) => {
   const { page, call } = app;
   const task = { title: "回执" };

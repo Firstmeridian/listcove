@@ -1,4 +1,4 @@
-import { test, expect, hold, jump } from "./fixture.mjs";
+import { reviewedList, test, expect, hold, jump } from "./fixture.mjs";
 
 const start = "2026-12-01",
   through = "2026-12-15";
@@ -190,15 +190,17 @@ for (const key of ["鼠标", "空格键"]) {
     if (key === "鼠标") await confirm.click();
     else await confirm.press("Space");
     await receipt;
+    const inbox = (await call("workspace_meta")).lists.find(
+      (x) => x.id === "inbox",
+    );
     expect(app.requests("save_view")).toEqual([
       {
         list_id: "inbox",
         sort: "manual",
         expected_version: saved.version,
         ...(await app.owner()),
-        expected_list_name: (await call("workspace_meta")).lists.find(
-          (x) => x.id === "inbox",
-        ).name,
+        expected_list_name: inbox.name,
+        ...reviewedList(inbox),
       },
     ]);
     await app.restart();
@@ -325,15 +327,17 @@ test("持续按 Enter 产生的重复按键不能越过排序核对", async ({ a
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
     await page.evaluate(() => new Promise(requestAnimationFrame));
+    const inbox = (await call("workspace_meta")).lists.find(
+      (x) => x.id === "inbox",
+    );
     expect(app.requests("save_view")).toEqual([
       {
         list_id: "inbox",
         sort: "manual",
         expected_version: null,
         ...(await app.owner()),
-        expected_list_name: (await call("workspace_meta")).lists.find(
-          (x) => x.id === "inbox",
-        ).name,
+        expected_list_name: inbox.name,
+        ...reviewedList(inbox),
       },
     ]);
     expect((await call("workspace_meta")).views[0]).toEqual(latest);

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, hold, jump } from "./fixture.mjs";
+import { reviewedList, test, expect, hold, jump } from "./fixture.mjs";
 import { seed } from "./detail-actions.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -68,6 +68,7 @@ for (const [label, keyboard] of [
           id,
           expected_version: before.version,
           ...(await app.owner()),
+          ...reviewedList(latest, true),
           expected_list_version: latest.version,
           ...(remove
             ? { step_id: step.id }
@@ -122,6 +123,7 @@ test("冲突候选不变时备注刷新不应中断长按，重复按键只保�
       candidate,
       expected_version: note.version,
       ...(await app.owner()),
+      ...reviewedList(list, true),
       expected_list_version: list.version,
     },
   ]);
@@ -188,7 +190,11 @@ test("冲突决定已派发后清单改名，由宿主拒绝旧前提，重新�
   await saved;
   expect(app.requests("resolve_step")).toEqual([
     attempted,
-    { ...attempted, expected_list_version: latest.version },
+    {
+      ...attempted,
+      ...reviewedList(latest, true),
+      expected_list_version: latest.version,
+    },
   ]);
 });
 
@@ -317,6 +323,11 @@ for (const [panel, label, op] of [
       expect(app.requests(op)).toEqual([]);
       expect(await call("history", { id })).toEqual(before);
       await expect(interrupted(dialog)).toBeVisible();
+      if (op === "delete_task") {
+        // Re-establish the first click under the new list name.
+        await expect(action).toHaveCount(0);
+        await button(dialog, "删除任务").click();
+      }
       const retry = await hold(page, action, true);
       const read = app.observeReply("get_task");
       await call("create_tag", { name: "其他修改" });
@@ -381,7 +392,13 @@ for (const timing of ["核对前", "派发后"]) {
       expect((await call("workspace_meta")).revision).toEqual(revision);
       const first = before
         ? []
-        : [{ ...initial, expected_list_version: list.version }];
+        : [
+            {
+              ...initial,
+              ...reviewedList(list, true),
+              expected_list_version: list.version,
+            },
+          ];
       expect(app.requests(op)).toEqual(first);
       await expect(generate).toBeDisabled();
       if (request)
@@ -393,7 +410,11 @@ for (const timing of ["核对前", "派发后"]) {
       expect((await done).ids).toHaveLength(1);
       expect(app.requests(op)).toEqual([
         ...first,
-        { ...initial, expected_list_version: renamed.version },
+        {
+          ...initial,
+          ...reviewedList(renamed, true),
+          expected_list_version: renamed.version,
+        },
       ]);
       await expect(dialog.getByLabel("步骤名称")).toHaveValue("未提交步骤");
       await app.restart();

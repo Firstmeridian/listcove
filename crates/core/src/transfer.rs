@@ -319,6 +319,7 @@ impl Workspace {
         persist(&tx, &mut next, None)?;
         tx.commit()?;
         batch.committed();
+        self.directory_labels.take();
         self.doc = next;
         Ok(())
     }
@@ -363,6 +364,7 @@ impl Workspace {
         tx.execute("DELETE FROM command_receipt", [])?;
         persist(&tx, &mut doc, None)?;
         tx.commit()?;
+        self.directory_labels.take();
         self.doc = doc;
         Ok(())
     }

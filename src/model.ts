@@ -19,7 +19,10 @@ export function useText() {
   const lang = useLanguage();
   return (zh: string, en: string) => (lang === "en" ? en : zh);
 }
+export type ListQualifier = { label: string; group_id?: string | null };
 export type Category = {
+  // Present only for a list whose live display needs disambiguation.
+  qualifiers?: Partial<Record<Lang, ListQualifier>>;
   id: string;
   name: string;
   deleted: boolean;

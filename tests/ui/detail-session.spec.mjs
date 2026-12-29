@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.mjs";
+import { reviewedList, test, expect } from "./fixture.mjs";
 
 async function open(app, list) {
   const { page, call } = app;
@@ -80,6 +80,7 @@ test("打开后删除原清单，主动重选并保存可立即提交独立草�
         title: "重选后添加",
         expected_version: updated.version,
         ...(await app.owner()),
+        ...reviewedList(b, true),
         expected_list_version: b.version,
       },
     ]);

@@ -1,7 +1,7 @@
 import { DraftChoice, useDraftInput, useDraftSelect } from "./controls";
 import { useQueryRead } from "./query-read";
 import { scopeOwner } from "./filter-scope";
-import { useId, useLayoutEffect, useMemo, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
@@ -16,6 +16,7 @@ import {
 } from "./model";
 import { PageHelp } from "./page-help";
 import { useCategoryLabels } from "./category-labels";
+import { useActivation } from "./activation";
 
 function CategoryHelp() {
   const t = useText();
@@ -116,6 +117,25 @@ function ConflictChoice({
   );
 }
 
+// Only an explicit destination depends on the group label. Keep a separate
+// disabled option until the user selects again, even if the name changes back.
+const reselect = "review-group";
+function useDestination(groups: Map<string, string>, original?: string | null) {
+  const [choice, setChoice] = useState<{ id: string; label?: string }>({
+    id: "",
+  });
+  const id = choice.id;
+  const stale =
+    id !== original && groups.has(id) && groups.get(id) !== choice.label;
+  useLayoutEffect(() => {
+    if (stale) setChoice({ id: reselect });
+  }, [stale]);
+  return [
+    stale ? reselect : id,
+    (id: string) => setChoice({ id, label: groups.get(id) }),
+  ] as const;
+}
+
 // Keep native option identities through a keyboard/pointer selection. If an
 // option disappears between input and change, removing its DOM node would
 // silently select "Ungrouped" instead. Retire it on blur after React has
@@ -132,6 +152,25 @@ function GroupSelect({
   const t = useText();
   const { groups } = useCategoryLabels();
   const input = useDraftSelect(value);
+  const previousGroups = useRef(groups);
+  useLayoutEffect(() => {
+    // A read can commit after a native selection but before React receives
+    // change. Compare only the actually selected option, including that gap.
+    const select = input.ref.current;
+    const selected = select?.value;
+    if (
+      selected &&
+      selected !== value &&
+      groups.has(selected) &&
+      previousGroups.current.get(selected) !== groups.get(selected)
+    ) {
+      // A second interrupted choice has the same draft value. Restore the
+      // native selection too so its pending change can't re-enable submit.
+      if (value === reselect) select.value = reselect;
+      else change(reselect);
+    }
+    previousGroups.current = groups;
+  }, [groups, value, change, input.ref]);
   const [held, hold] = useState<ReadonlySet<string>>();
   const ids = useMemo(() => {
     const options = new Set(held);
@@ -155,8 +194,10 @@ function GroupSelect({
       <option value="">{t("无分组", "Ungrouped")}</option>
       {Array.from(ids, (id) => (
         <option key={id} disabled={!groups.has(id)} value={id}>
-          {groups.get(id) ??
-            t("分组已删除，请重新选择", "Group deleted. Choose another.")}
+          {id === reselect
+            ? t("分组已更改，请重新选择", "Group changed. Select again.")
+            : (groups.get(id) ??
+              t("分组已删除，请重新选择", "Group deleted. Choose another."))}
         </option>
       ))}
     </select>
@@ -177,11 +218,12 @@ export function Catalog({
   const [kind, setKind] = useState<"tag" | "list" | "group">("tag"),
     [q, setQ] = useState(""),
     [name, setName] = useState(""),
-    [group, setGroup] = useState("");
+    [group, setGroup] = useDestination(labels.groups);
+  const { guard, interruption } = useActivation();
   // A refresh may replace the row while its form or confirmation is open.
   const [edited, setEdited] = useState<StoredCategory>(),
     [newName, setNewName] = useState(""),
-    [newGroup, setNewGroup] = useState(""),
+    [newGroup, setNewGroup] = useDestination(labels.groups, edited?.group_id),
     [remove, setRemove] = useState<StoredCategory>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -193,6 +235,24 @@ export function Catalog({
       kind === "tag" ? data.tags : kind === "list" ? data.lists : data.groups,
     ),
     groups = available(data.groups);
+  // Editing hides the original label. Keep the draft but retire its
+  // authority if any qualifier changed, even if it later changes back.
+  const [retired, setRetired] = useState(false);
+  useLayoutEffect(() => {
+    if (kind !== "list") return;
+    const changed = (row: StoredCategory) =>
+      labels.identity(row) !== labels.targets.get(row.id);
+    if (edited && changed(edited)) setRetired(true);
+    if (remove && changed(remove)) {
+      setRemove(undefined);
+      setError(
+        t(
+          "清单已更改，请核对后再删除。",
+          "List changed. Review before deleting.",
+        ),
+      );
+    }
+  }, [kind, labels, edited, remove]);
   const category = {
     tag: {
       title: t("新标签名称", "New tag name"),
@@ -224,7 +284,17 @@ export function Catalog({
   }[kind];
   const search = q.trim().toLowerCase();
   const label = (c: StoredCategory) => labels[`${kind}s`].get(c.id) ?? c.name;
+  const categoryTarget = (item: StoredCategory) => [
+    item.id,
+    item.version,
+    label(item),
+    labels.targets.get(item.id),
+  ];
   const visible = items.filter((c) => label(c).toLowerCase().includes(search));
+  const changedNotice = t(
+    "分类已更改，请取消当前操作，核对后再试。",
+    "This category changed. Cancel and review it before trying again.",
+  );
   const run = async (op: CatalogWrite, input: Record<string, unknown>) => {
     if (busy) return;
     const creating = op.startsWith("create_");
@@ -243,7 +313,7 @@ export function Catalog({
       const message = errorMessage(e);
       if (creating) {
         if (
-          !/^(workspace_changed|not_found|invalid_field|idempotency_key_reused)\b/.test(
+          !/^(workspace_changed|not_found|stale_version|invalid_field|idempotency_key_reused)\b/.test(
             message,
           )
         ) {
@@ -273,14 +343,17 @@ export function Catalog({
         setError(
           t("分组已删除，请重新选择。", "Group deleted. Choose another."),
         );
-      } else if (/stale_version|not_found|category_conflict/.test(message)) {
+      } else if (creating && message === "stale_version") {
         refresh();
         setError(
           t(
-            "分类已更改，请取消当前操作，核对后再试。",
-            "This category changed. Cancel and review it before trying again.",
+            "分类已更改，请核对分组后再试。",
+            "The category changed. Review the group and try again.",
           ),
         );
+      } else if (/stale_version|not_found|category_conflict/.test(message)) {
+        refresh();
+        setError(changedNotice);
       } else setError(message);
     } finally {
       setBusy(false);
@@ -299,6 +372,7 @@ export function Catalog({
   const missingGroup = (id: string) =>
     kind === "list" && !!id && !labels.groups.has(id);
   const edit = (item: StoredCategory) => {
+    setRetired(false);
     setEdited(item);
     setRemove(undefined);
     setError("");
@@ -356,7 +430,9 @@ export function Catalog({
             void run(`create_${kind}`, {
               name,
               idempotency_key: crypto.randomUUID(),
-              ...(kind === "list" && group ? { group_id: group } : {}),
+              ...(kind === "list" && group
+                ? { group_id: group, ...labels.forLists([], group) }
+                : {}),
             });
         }}
       >
@@ -413,6 +489,7 @@ export function Catalog({
         onChange={(e) => setQ(e.target.value)}
       />
       {failure}
+      {interruption}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -427,14 +504,28 @@ export function Catalog({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!canSave) return;
+                  if (retired) {
+                    setError(changedNotice);
+                    return;
+                  }
                   await run(`rename_${kind}`, {
                     id: item.id,
                     expected_version: edited.version,
+                    ...(kind === "list" &&
+                      labels.forLists([item.id], move ? newGroup : null)),
                     ...(rename ? { name: newName } : {}),
                     ...(move ? { group_id: newGroup || null } : {}),
                   });
                 }}
               >
+                {retired && !error && (
+                  <p role="status" className="meta">
+                    {t(
+                      "清单已更改。请保留需要的输入，取消后重新核对。",
+                      "List changed. Keep any input you need, then cancel and review.",
+                    )}
+                  </p>
+                )}
                 <input
                   {...renameInput}
                   disabled={busy || !!edited.conflicts?.name}
@@ -500,6 +591,8 @@ export function Catalog({
                             void run(`delete_${kind}`, {
                               id: item.id,
                               expected_version: remove.version,
+                              ...(kind === "list" &&
+                                labels.forLists([item.id])),
                             })
                           }
                         >
@@ -516,7 +609,10 @@ export function Catalog({
                               (kind !== "list" || !!item.conflicts.group_id))
                           }
                           aria-label={t("编辑分类", "Edit category")}
-                          onClick={() => edit(item)}
+                          {...guard(
+                            () => categoryTarget(item),
+                            () => edit(item),
+                          )}
                         >
                           <Pencil size={15} />
                         </button>
@@ -524,10 +620,13 @@ export function Catalog({
                           className="icon"
                           disabled={busy}
                           aria-label={t("删除分类", "Delete category")}
-                          onClick={() => {
-                            setRemove(item);
-                            setError("");
-                          }}
+                          {...guard(
+                            () => categoryTarget(item),
+                            () => {
+                              setRemove(item);
+                              setError("");
+                            },
+                          )}
                         >
                           <Trash2 size={15} />
                         </button>
@@ -545,7 +644,12 @@ export function Catalog({
                     candidates.map((v) => v && labels.groups.get(v));
                   return (
                     <ConflictChoice
-                      key={JSON.stringify([item.version, field, names])}
+                      key={JSON.stringify([
+                        item.version,
+                        field,
+                        names,
+                        labels.targets.get(item.id),
+                      ])}
                       field={field}
                       candidates={candidates}
                       busy={busy}
@@ -553,6 +657,11 @@ export function Catalog({
                         void run("resolve_category", {
                           id: item.id,
                           expected_version: item.version,
+                          ...(kind === "list" &&
+                            labels.forLists(
+                              [item.id],
+                              field === "group_id" ? candidate : null,
+                            )),
                           kind,
                           field,
                           candidate,

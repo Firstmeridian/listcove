@@ -21,9 +21,9 @@ SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
-DRAG = ("drag-reorder", "drag-note")
+DRAG = ("drag-reorder", "drag-note", "drag-pending")
 DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-rename", "retry-name",
-          "row-rename", "row-unrelated")
+          "row-rename", "row-unrelated", "row-qualified", "row-unique")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -77,9 +77,17 @@ def run_case(tmp, driver, mode):
                 if mode == "drag-reorder" else dict(op="update_task", input=dict(id=ids[0], notes="later")))
         commands.update({"test_merge_peer", "reorder"})
     elif mode in DETAIL:
-        catalog = seed("create_list", name="Before")
+        if mode in ("row-qualified", "row-unique"):
+            group = seed("create_group", name="Work")
+            seed("create_list", name="Before" if mode == "row-qualified" else "Other")
+            catalog = seed("create_list", name="Before", group_id=group["id"])
+            commands.add("rename_group")
+        else:
+            catalog = seed("create_list", name="Before")
         task = seed("save_task", task={"title": "WK", "list_id": catalog["id"]})
         context = {"list": catalog["id"], "task": task["id"]}
+        if mode in ("row-qualified", "row-unique"):
+            context["parent"] = group["id"]
         if mode.startswith("decision"):
             step = seed("add_step", id=task["id"], title="Check")["steps"][0]
             item = dict(id=task["id"], step_id=step["id"])
@@ -223,11 +231,13 @@ def verify_detail(mode, trace):
             or any(not same or not trusted for _, same, _, trusted in trace["keys"])):
         raise RuntimeError(f"Unexpected focus, input or write at {mode}")
     if mode.startswith("row-"):
-        apply = mode == "row-unrelated"
+        apply = mode in ("row-unrelated", "row-unique")
+        if mode in ("row-qualified", "row-unique") and not trace.get("pathChecked"):
+            raise RuntimeError(f"Failed to review the visible list at {mode}")
         if (not trace["inert"] or not trace["blurred"] or trace["keys"] != [[" ", True, "submit", True]]
                 or trace["writes"] != (["set_task_completed"] if apply else [])
                 or trace["state"] != ("completed" if apply else "open")
-                or trace["notes"] != ("later" if apply else "")):
+                or trace["notes"] != ("later" if mode == "row-unrelated" else "")):
             raise RuntimeError(f"Unexpected result after a list read at {mode}")
     elif mode.startswith("decision"):
         keep = mode == "decision-unrelated"
@@ -250,6 +260,8 @@ def verify_detail(mode, trace):
 
 def verify_drag(mode, trace):
     stale = mode == "drag-reorder"
+    if mode == "drag-pending" and not trace.get("gripOnly"):
+        raise RuntimeError("Only the pressed handle may stay interactive during a pending read")
     if (trace["errors"] or trace["submits"] or trace["writes"] != ["reorder"]
             or trace["down"] != (["A", "B"] if stale else ["A"]) or trace["up"] != len(trace["down"])
             or trace["accepted"] != ([False, True] if stale else [True])

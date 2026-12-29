@@ -48,6 +48,7 @@ pub fn local_command(
         )
         || input.get("expected_workspace_id").is_some()
         || input.get("expected_writer_id").is_some()
+        || input.get("expected_lists").is_some()
     {
         check_writer(db.writer_id(), &input)?;
         let fields = input.as_object_mut().context("invalid_object")?;
@@ -60,13 +61,26 @@ pub fn local_command(
         {
             ensure!(expected == db.sync_heads()?, "stale_version");
         }
+        let lists = fields.remove("expected_lists");
+        // Replaying an existing receipt must not depend on a later rename.
         if ui_receipt && let Some(key) = fields.remove("idempotency_key") {
-            return db.command_idempotent(
+            return db.command_idempotent_checked(
                 op,
                 input,
                 "ui",
                 key.as_str().context("idempotency key")?,
+                |db, args| {
+                    if let Some(expected) = &lists {
+                        db.check_list_labels(op, args, expected)?;
+                    }
+                    Ok(())
+                },
             );
+        }
+        if let Some(expected) = &lists
+            && let Some(version) = db.check_list_labels(op, &input, expected)?
+        {
+            input["expected_list_version"] = version.into();
         }
     }
     if matches!(op, "backup" | "restore_backup" | "add_attachment") {

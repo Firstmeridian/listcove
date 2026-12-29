@@ -10,7 +10,13 @@ import {
   type SyntheticEvent,
 } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
-import { choiceLabels, useCategoryLabels } from "./category-labels";
+import {
+  choiceLabels,
+  listEvidence,
+  editorListLabels,
+  useCategoryLabels,
+} from "./category-labels";
+import { useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
   outsideControl,
@@ -53,6 +59,7 @@ import {
   ordinaryVersion,
   propose,
   retryOverlaps,
+  sameQualifiers,
   type EditorSnapshot,
   type Intent,
   type Refresh,
@@ -98,6 +105,7 @@ type Props = {
   snapshot: EditorSnapshot;
   task?: Detail;
   readFailed?: boolean;
+  missingAttachments?: string[];
   quick?: boolean;
   detached?: boolean;
   onDraft?: (active: boolean) => void;
@@ -112,6 +120,7 @@ export function Editor({
   snapshot,
   task,
   readFailed = false,
+  missingAttachments,
   quick,
   detached = false,
   onDraft,
@@ -163,8 +172,16 @@ export function Editor({
           options.splice(index, 1);
           changed = true;
         }
-      } else if (options[index]?.version !== current.version) {
-        const item = { ...current, deleted: false };
+      } else if (
+        options[index]?.version !== current.version ||
+        !sameQualifiers(options[index], current)
+      ) {
+        const item = {
+          ...options[index],
+          ...current,
+          qualifiers: current.qualifiers,
+          deleted: false,
+        };
         if (index < 0) options.push(item);
         else options[index] = item;
         changed = true;
@@ -174,11 +191,9 @@ export function Editor({
     return {
       lists: options,
       listChoices: choices,
-      // The detail read can prove a new name before it proves the group.
-      // Use the ID for ambiguity until the matching directory arrives.
       listLabels:
         changed || newLists.length
-          ? choiceLabels(choices, lang, changed ? undefined : labels.groups)
+          ? editorListLabels(choices, lang, current?.id)
           : labels.lists,
     };
   }, [
@@ -366,17 +381,17 @@ export function Editor({
   // Keep the review within this keyed editor. Reconcile before children
   // render so a refreshed row never exposes a stale enabled control.
   const seen = task
-    ? observe(review, task, effectiveList !== task.list_id || !!unsaved)
+    ? observe(review, task, effectiveList !== task.list_id || !!unsaved, lang)
     : review;
   // A visible rename is the only automatic change of an accepted target.
   // Before accepting it, let the mounted controls check for edits that
   // haven't reached React yet. This finishes in layout, before the next event.
   const checkRename =
-    task && review.accepted && seen.accepted?.name !== review.accepted.name
+    task && review.accepted && seen.accepted !== review.accepted
       ? (editing: boolean) =>
           setReview(
             editing || pendingSelection(listField.current)
-              ? observe(review, task, true)
+              ? observe(review, task, true, lang)
               : seen,
           )
       : undefined;
@@ -418,6 +433,7 @@ export function Editor({
     due: [dueMode, dueDate, dueTime, dueTime && dueZone],
     reminder: [reminder, reminder && alarmZone],
   });
+  const { guard, interruption } = useActivation();
   function submit(e: FormEvent) {
     e.preventDefault();
     if (
@@ -494,12 +510,21 @@ export function Editor({
       ...(newList ? { new_list: { name: newList.name } } : {}),
       new_tags: freshTags.map((x) => ({ name: x.name })),
     };
+    const targets: [string, Pick<Category, "name" | "qualifiers"> | null][] =
+      [];
+    if (task && task.active_list !== undefined)
+      targets.push([task.list_id, task.active_list]);
+    if (!newList && task?.list_id !== effectiveList) {
+      const selectedList = lists.find((l) => l.id === effectiveList);
+      if (selectedList) targets.push([effectiveList, selectedList]);
+    }
     const input = {
       ...body,
+      ...listEvidence(lang, targets),
       idempotency_key: crypto.randomUUID(),
       ...scopeOwner(snapshot),
     };
-    if (task) setReview(propose(seen, task, input, lists));
+    if (task) setReview(propose(seen, task, input, lists, lang));
     void send({
       input,
       intent: intent(),
@@ -561,7 +586,7 @@ export function Editor({
       const observation = refresh({ ...receipt, times: attempt.times });
       if (!observation) return; // This editor was replaced or closed.
       const { task: next, deletedTags } = observation;
-      setReview((previous) => finishSave(previous, receipt, next));
+      setReview((previous) => finishSave(previous, receipt, next, lang));
       const newer = next.version !== receipt.task.version;
       // The post-retry form starts with the latest observation. Only carry
       // inputs actually changed after the first attempt, never the stale
@@ -1016,6 +1041,7 @@ export function Editor({
                 : t("，请在下方单独保存。", ". Save separately below.")}
             </p>
           )}
+          {interruption}
           {!detached && (
             <div className="actions">
               <button
@@ -1028,6 +1054,17 @@ export function Editor({
               <button
                 className="primary"
                 type="submit"
+                {...guard(() => [
+                  snapshot.workspace_id,
+                  snapshot.writer_id,
+                  task?.id,
+                  task?.title,
+                  task?.list_id,
+                  task?.active_list && labels.identity(task.active_list),
+                  effectiveList,
+                  listLabels.get(effectiveList),
+                  labels.targets.get(effectiveList),
+                ])}
                 disabled={
                   retryConflict ||
                   resolving ||
@@ -1088,8 +1125,9 @@ export function Editor({
         <TaskExtras
           review={seen}
           checkRename={checkRename}
-          onConfirm={() => setReview(confirm(seen, task ?? original))}
+          onConfirm={() => setReview(confirm(seen, task ?? original, lang))}
           readFailed={readFailed}
+          missingAttachments={missingAttachments}
           lists={listChoices}
           snapshot={snapshot}
           drafts={drafts}

@@ -1,4 +1,10 @@
-import type { EditorTimes, StoredCategory, Task, WorkspaceMeta } from "./model";
+import type {
+  Lang,
+  EditorTimes,
+  StoredCategory,
+  Task,
+  WorkspaceMeta,
+} from "./model";
 import type {
   Basis,
   Detail,
@@ -12,7 +18,7 @@ export type EditorSnapshot = WorkspaceMeta & {
   catalog: ReturnType<typeof tagCatalog>;
 };
 export type Refresh = (
-  commit?: Commit | "verify",
+  commit?: Commit | "verify" | { missingAttachment: string },
 ) => { task: Detail; deletedTags: ReadonlySet<string> } | undefined;
 
 // Index each directory snapshot once for selection, version checks and
@@ -149,10 +155,22 @@ export function withList(task: Detail, lists: StoredCategory[]): Detail {
     (list === null
       ? task.active_list === null
       : list.version === task.active_list?.version &&
-        list.name === task.active_list.name)
+        list.name === task.active_list.name &&
+        sameQualifiers(list, task.active_list))
   )
     return task;
   return { ...task, active_list: list, unassigned: list === null || undefined };
+}
+
+export function sameQualifiers(
+  a: Detail["active_list"],
+  b: Detail["active_list"],
+) {
+  return (["zh-CN", "en"] as const).every(
+    (lang) =>
+      a?.qualifiers?.[lang]?.label === b?.qualifiers?.[lang]?.label &&
+      a?.qualifiers?.[lang]?.group_id === b?.qualifiers?.[lang]?.group_id,
+  );
 }
 
 export function sameProjection(a: Detail, b: Detail) {
@@ -172,6 +190,7 @@ export function sameProjection(a: Detail, b: Detail) {
     }) &&
     a.active_list?.version === b.active_list?.version &&
     a.active_list?.name === b.active_list?.name &&
+    sameQualifiers(a.active_list, b.active_list) &&
     a.unassigned === b.unassigned &&
     a.tag_ids.length === b.tag_ids.length &&
     a.tag_ids.every((id, index) => b.tag_ids[index] === id)
@@ -204,14 +223,21 @@ export function applyCommit(
   };
 }
 
-type Target = { id: string; title: string; list: string; name: string | null };
-function target(task: Detail): Target | undefined {
+type Target = {
+  id: string;
+  title: string;
+  list: string;
+  name: string | null;
+  qualifier?: string;
+};
+function target(task: Detail, lang: Lang): Target | undefined {
   if (task.active_list === undefined) return;
   return {
     id: task.id,
     title: task.title,
     list: task.list_id,
     name: task.active_list?.name ?? null,
+    qualifier: JSON.stringify(task.active_list?.qualifiers?.[lang]),
   };
 }
 function matches(a: Target, b: Target) {
@@ -219,7 +245,8 @@ function matches(a: Target, b: Target) {
     a.id === b.id &&
     a.title === b.title &&
     a.list === b.list &&
-    a.name === b.name
+    a.name === b.name &&
+    a.qualifier === b.qualifier
   );
 }
 
@@ -246,11 +273,12 @@ export function propose(
   task: Detail,
   input: SaveInput,
   lists: StoredCategory[],
+  lang: Lang = "zh-CN",
 ): Review {
   // A second save can start before the newly created list is read back.
   // Its confirmed ID and submitted name are usable as an editing intent,
   // never as the list version required by writeBasis.
-  const before = target(task) ?? review.accepted;
+  const before = target(task, lang) ?? review.accepted;
   if (
     !before ||
     before.id !== task.id ||
@@ -263,8 +291,8 @@ export function propose(
   const list = input.task.list_id;
   if (!list && !input.new_list && (!input.task.title || review.pending))
     return review;
-  const name =
-    input.new_list?.name ?? (list ? listById(list, lists)?.name : before.name);
+  const destination = list ? listById(list, lists) : undefined;
+  const name = input.new_list?.name ?? (list ? destination?.name : before.name);
   if (name === undefined || (list && !name)) return review;
   return {
     ...review,
@@ -276,6 +304,11 @@ export function propose(
         title: input.task.title ?? before.title,
         list: list ?? before.list,
         name,
+        qualifier: input.new_list
+          ? undefined
+          : list
+            ? JSON.stringify(destination?.qualifiers?.[lang])
+            : before.qualifier,
       },
       creating: !!input.new_list,
     },
@@ -286,8 +319,9 @@ export function observe(
   review: Review,
   task: Detail,
   obscured: boolean,
+  lang: Lang = "zh-CN",
 ): Review {
-  const seen = target(task);
+  const seen = target(task, lang);
   if (!seen) return review;
   const { accepted, proposal } = review;
   if (!accepted) return { ...initialReview, accepted: seen };
@@ -319,6 +353,7 @@ export function finishSave(
   review: Review,
   receipt: SaveReceipt,
   current: Detail,
+  lang: Lang = "zh-CN",
 ): Review {
   const { proposal } = review;
   if (!proposal || proposal.key !== receipt.input.idempotency_key)
@@ -338,19 +373,27 @@ export function finishSave(
     current.list_id !== to.list
   )
     return ended;
-  const seen = target(current);
+  const seen = target(current, lang);
   return !seen || matches(seen, to)
     ? { ...initialReview, accepted: to }
     : ended;
 }
-export function confirm(review: Review, task: Detail): Review {
-  const accepted = target(task);
+export function confirm(
+  review: Review,
+  task: Detail,
+  lang: Lang = "zh-CN",
+): Review {
+  const accepted = target(task, lang);
   return accepted && !task.deleted
     ? { ...initialReview, accepted, confirmed: true }
     : review;
 }
-export function writeBasis(review: Review, task: Detail): Basis | undefined {
-  const seen = target(task);
+export function writeBasis(
+  review: Review,
+  task: Detail,
+  lang: Lang = "zh-CN",
+): Basis | undefined {
+  const seen = target(task, lang);
   if (
     task.deleted ||
     review.pending ||

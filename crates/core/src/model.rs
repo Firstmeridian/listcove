@@ -124,6 +124,11 @@ pub(crate) fn choose_field(
     put(d, &key, v)
 }
 
+pub(crate) fn hash_version_part(hash: &mut Sha256, part: &str) {
+    hash.update(part.as_bytes());
+    hash.update([0]);
+}
+
 pub(crate) fn project(d: &AutoCommit, kind: &str, id: &str) -> Result<Value> {
     let p = object_keys(kind, id);
     let mut row = read(d, &format!("{p}base"))?.context("not_found")?;
@@ -141,8 +146,7 @@ pub(crate) fn project(d: &AutoCommit, kind: &str, id: &str) -> Result<Value> {
         let mut entries = d.get_all(ROOT, item.key.as_ref())?;
         entries.sort_by(|a, b| a.1.cmp(&b.1));
         let mut candidates = Vec::new();
-        hash.update(k.as_bytes());
-        hash.update([0]);
+        hash_version_part(&mut hash, k);
         let tracks_intent =
             kind == "task" && (k == "reminder" || k == "base" && !row["reminder"].is_null());
         let mut intent_hasher = tracks_intent.then(Sha256::new);
@@ -152,8 +156,7 @@ pub(crate) fn project(d: &AutoCommit, kind: &str, id: &str) -> Result<Value> {
                 h.update(op_id.as_bytes());
                 h.update([0]);
             }
-            hash.update(op_id.as_bytes());
-            hash.update([0]);
+            hash_version_part(&mut hash, &op_id);
             let mut value: Value =
                 serde_json::from_str(val.as_str().context("incompatible native value")?)?;
             if k == "decision" {

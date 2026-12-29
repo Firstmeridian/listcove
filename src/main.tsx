@@ -69,7 +69,7 @@ import {
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import { Calendar } from "./calendar";
-import { scopeOwner, useTaskScope, activeListName } from "./filter-scope";
+import { scopeOwner, useTaskScope } from "./filter-scope";
 import { Settings } from "./settings";
 import { About, appIcon, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
@@ -141,6 +141,7 @@ type Draft = {
   due?: string;
   readError?: string;
   checking?: boolean;
+  missingAttachments?: string[];
   attempt?: number;
 };
 function sameWorkspace(a: WorkspaceMeta | null, b: WorkspaceMeta | null) {
@@ -485,14 +486,25 @@ function Workspace({
   }
   const closeDetail = (recheck = false) => finishDetail({ recheck });
   const refreshDetail: Refresh = (commit) => {
-    if (commit === "verify") {
+    if (commit === "verify" || (commit && "missingAttachment" in commit)) {
       if (latestDetail.current?.session !== session) {
         refresh();
         return;
       }
       setDetail((d) =>
         d?.session === session && d
-          ? { ...d, checking: true, attempt: (d.attempt || 0) + 1 }
+          ? {
+              ...d,
+              ...(commit === "verify"
+                ? { checking: true }
+                : {
+                    missingAttachments: [
+                      ...(d.missingAttachments ?? []),
+                      commit.missingAttachment,
+                    ],
+                  }),
+              attempt: (d.attempt || 0) + 1,
+            }
           : d,
       );
       return;
@@ -535,7 +547,7 @@ function Workspace({
     })
       .then((row) => {
         if (identity !== currentIdentity.current) return;
-        if (active && detail.checking) refresh();
+        if (active && (detail.checking || detail.missingAttachments)) refresh();
         if (active)
           setDetail((d) => {
             if (
@@ -544,6 +556,7 @@ function Workspace({
               d.attempt !== detail.attempt ||
               (d.task &&
                 !d.checking &&
+                !d.missingAttachments &&
                 !d.readError &&
                 sameProjection(d.task, row))
             )
@@ -554,10 +567,18 @@ function Workspace({
               d.task?.version !== readVersion &&
               d.task?.version !== row.version
             )
-              return row.version === readVersion && !d.checking
+              return row.version === readVersion &&
+                !d.checking &&
+                !d.missingAttachments
                 ? d
                 : { ...d, attempt: (d.attempt || 0) + 1 };
-            return { ...d, task: row, readError: undefined, checking: false };
+            return {
+              ...d,
+              task: row,
+              readError: undefined,
+              checking: false,
+              missingAttachments: undefined,
+            };
           });
       })
       .catch((e) => {
@@ -590,7 +611,9 @@ function Workspace({
             d &&
             d.session === session &&
             d.attempt === detail.attempt &&
-            d.task?.version === readVersion
+            (d.task?.version === readVersion ||
+              d.checking ||
+              d.missingAttachments)
               ? { ...d, readError: errorMessage(e) }
               : d,
           );
@@ -625,7 +648,7 @@ function Workspace({
     try {
       await call("check_task_selection", {
         ...scopeOwner(data),
-        expected_list_name: activeListName(data, task.list_id),
+        ...labels.review(task.list_id),
         id: task.id,
         expected_query: query,
         expected_version: task.version,
@@ -977,6 +1000,7 @@ function Workspace({
                           detached={!!detail.detached}
                           task={detail.task}
                           readFailed={!!detail.readError || !!detail.checking}
+                          missingAttachments={detail.missingAttachments}
                           defaultList={list}
                           planned={detail.planned}
                           due={detail.due}

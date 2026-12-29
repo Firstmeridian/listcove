@@ -1,3 +1,4 @@
+import { listLabel, listEvidence } from "./category-labels";
 import { scopeOwner } from "./filter-scope";
 import {
   useState,
@@ -168,6 +169,7 @@ export function TaskExtras({
   checkRename,
   onConfirm,
   readFailed,
+  missingAttachments,
   lists,
   snapshot,
   drafts,
@@ -183,6 +185,7 @@ export function TaskExtras({
   checkRename?: (editing: boolean) => void;
   onConfirm: () => void;
   readFailed: boolean;
+  missingAttachments?: string[];
   lists: Category[];
   snapshot: WorkspaceMeta;
   drafts: ReturnType<typeof useExtraDrafts>;
@@ -306,22 +309,39 @@ export function TaskExtras({
   const showTarget = review.pending || review.confirmed;
   const confirmationKey = JSON.stringify([
     ...taskTarget(task, currentList?.name),
+    currentList?.qualifiers?.[lang],
     pendingList,
     review.pending,
   ]);
+  useLayoutEffect(() => {
+    // The first click cannot authorize deletion under a changed target.
+    if (confirmation) {
+      setConfirmation(null);
+      interrupt();
+    }
+  }, [confirmationKey]);
   const reviewList = useMemo(() => {
     if (!showTarget || !currentList) return null;
     const name = labelOf(currentList, lang);
     const duplicate = lists.some(
       (l) => !l.deleted && l.id !== currentList.id && labelOf(l, lang) === name,
     );
-    return duplicate ? name + " · " + currentList.id : name;
+    const label = listLabel(currentList, lang);
+    return duplicate ? label + " · " + currentList.id : label;
   }, [currentList, lang, lists, showTarget]);
   // Capture both tokens in this handler, before a dialog can suspend it.
-  const basisForTask = writeBasis(review, task);
+  const basisForTask = writeBasis(review, task, lang);
+  const listTarget = () => listEvidence(lang, [[task.list_id, currentList]]);
   const writeTarget = basisForTask && {
     ...basisForTask,
     ...scopeOwner(snapshot),
+    ...listEvidence(
+      lang,
+      [[task.list_id, currentList]],
+      currentList && !currentList.qualifiers?.[lang]
+        ? (currentList.observed_at ?? snapshot.revision)
+        : undefined,
+    ),
   };
   const blockChanges = readFailed || uncertain || !writeTarget;
   // The native dialog outlives the click. An observed change (even one
@@ -389,7 +409,11 @@ export function TaskExtras({
       if (errorMessage(error) === "workspace_changed") throw error;
       const refusal = editRefusal(op, errorMessage(error), t);
       if (refusal) {
-        refresh();
+        refresh(
+          op === "remove_attachment" && "attachment_id" in input
+            ? { missingAttachment: input.attachment_id }
+            : undefined,
+        );
         throw new Error(refusal);
       }
       setUncertain(true);
@@ -410,6 +434,7 @@ export function TaskExtras({
       try {
         await call("file_attachment", {
           ...scopeOwner(snapshot),
+          ...listTarget(),
           id: task.id,
           attachment_id: file.id,
           path,
@@ -424,9 +449,16 @@ export function TaskExtras({
         });
         setNotice(t("文件已保存", "File saved"));
       } catch (error) {
-        const refusal = editRefusal("file_attachment", errorMessage(error), t);
+        const message = errorMessage(error);
+        const refusal = editRefusal("file_attachment", message, t);
         if (!refusal) throw error;
-        refresh();
+        // An explicit rejection is not permission to reopen the picker.
+        // A file that no longer exists needn't block other valid copies.
+        refresh(
+          message === "attachment_not_found"
+            ? { missingAttachment: file.id }
+            : "verify",
+        );
         throw Error(refusal);
       }
     } finally {
@@ -481,7 +513,20 @@ export function TaskExtras({
     },
   ) => {
     try {
+      const restored =
+        restoration?.field === "list_id" && restoration.expected_names
+          ? Object.keys(restoration.expected_names)[0]
+          : undefined;
       const receipt = await call<{ version: string }>(op, {
+        ...(restored && restored !== task.list_id
+          ? listEvidence(lang, [
+              [task.list_id, currentList],
+              [
+                restored,
+                snapshot.lists.find((l) => l.id === restored && !l.deleted),
+              ],
+            ])
+          : listTarget()),
         ...scopeOwner(snapshot),
         id: task.id,
         expected_version: version,
@@ -748,7 +793,11 @@ export function TaskExtras({
                 <button
                   type="button"
                   className="icon"
-                  disabled={pendingList || readFailed}
+                  disabled={
+                    pendingList ||
+                    readFailed ||
+                    missingAttachments?.includes(a.id)
+                  }
                   aria-label={t("保存附件副本", "Save attachment copy")}
                   {...guard(
                     () => [confirmationKey, a.id, a.name, a.sha256],
@@ -760,7 +809,7 @@ export function TaskExtras({
                 <button
                   type="button"
                   className="icon"
-                  disabled={blockChanges}
+                  disabled={blockChanges || missingAttachments?.includes(a.id)}
                   aria-label={t("移除附件", "Remove attachment")}
                   {...guard(
                     () => [confirmationKey, a.id, a.name, a.sha256],

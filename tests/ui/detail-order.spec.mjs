@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.mjs";
+import { reviewedList, test, expect } from "./fixture.mjs";
 
 const draft = "保留的独立草稿";
 
@@ -38,6 +38,7 @@ async function setup(app) {
         title: draft,
         expected_version: version,
         ...(await app.owner()),
+        ...reviewedList(list, true),
         expected_list_version: list.version,
       },
     ]);
@@ -150,6 +151,7 @@ for (const rename of [true, false]) {
           title: draft,
           expected_version: task.version,
           ...(await app.owner()),
+          ...reviewedList(a, true),
           expected_list_version: a.version,
         });
         if (rename)
@@ -171,6 +173,7 @@ for (const rename of [true, false]) {
           id: target.id,
           name: target.name,
           version: target.version,
+          observed_at: baseline.revision,
         });
         await expect(
           dialog.getByRole("status").filter({ hasText: "当前任务" }),

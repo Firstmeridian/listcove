@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.mjs";
+import { reviewedList, test, expect } from "./fixture.mjs";
 import { refreshDuringInput, useEnglish } from "./input-refresh.mjs";
 
 async function open(app, step, english = false) {
@@ -217,6 +217,7 @@ test("清空步骤后名称始终可见，改名后首次输入遇到无关刷�
       title: "n",
       expected_version: view.task.version,
       ...(await app.owner()),
+      ...reviewedList(list, true),
       expected_list_version: list.version,
     },
   ]);

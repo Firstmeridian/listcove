@@ -12,7 +12,6 @@ import {
   AlertCircle,
   GripVertical,
 } from "lucide-react";
-import { activeListName } from "./filter-scope";
 import { taskTarget, useActivation } from "./activation";
 import { useCategoryLabels } from "./category-labels";
 import {
@@ -310,7 +309,7 @@ export function TaskList({
   const t = useText(),
     format = useDate(),
     [selection, setSelection] = useState(false);
-  const { lists, tags } = useCategoryLabels();
+  const { lists, tags, targets, review } = useCategoryLabels();
   const container = useRef<HTMLDivElement>(null);
   const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
     null,
@@ -360,7 +359,10 @@ export function TaskList({
       : savedSort === "due"
         ? t("截止日期", "Due date")
         : t("创建顺序", "Created order");
-  const listName = list ? lists.get(list) : undefined;
+  const listName = list ? targets.get(list) : undefined;
+  // Keep only the pressed grip available to the browser while stale rows
+  // are inert. A provisional drag can never commit until the read succeeds.
+  const [grip, setGrip] = useState<string>();
   const drag = useRef<{
     from: number;
     rows: Task[];
@@ -375,13 +377,16 @@ export function TaskList({
     events: AbortController;
   } | null>(null);
   const releaseDrag = () => {
-    drag.current?.events.abort();
+    if (!drag.current) return;
+    setGrip(undefined);
+    drag.current.events.abort();
     drag.current = null;
   };
   useLayoutEffect(() => releaseDrag, []);
   const begin = (from: number) => {
     releaseDrag();
     if (!ready || !canMove || !list) return;
+    setGrip(rows[from].id);
     const events = new AbortController();
     const start = (drag.current = {
       from,
@@ -429,7 +434,7 @@ export function TaskList({
       list_id: list,
       order,
       expected_version: version,
-      expected_list_name: activeListName(data, list),
+      ...review(list),
       expected_titles: {
         [id]: rows[from].title,
         [rows[to].id]: rows[to].title,
@@ -444,6 +449,7 @@ export function TaskList({
     if (!start || start.changed) return;
     // A visible change and reversal is still a change to this gesture.
     if (
+      failed ||
       !canMove ||
       start.list !== list ||
       start.workspace !== data.workspace_id ||
@@ -467,12 +473,13 @@ export function TaskList({
     ready,
     rows,
     canMove,
+    failed,
     expectedVersion,
   ]);
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
-    expected_list_name: activeListName(data, task.list_id),
+    ...review(task.list_id),
     expected_query: query,
   });
   return (
@@ -525,7 +532,7 @@ export function TaskList({
                     list_id: list,
                     sort,
                     expected_version: expectedVersion,
-                    expected_list_name: activeListName(data, list),
+                    ...review(list),
                   }),
               )}
             >
@@ -569,7 +576,7 @@ export function TaskList({
         className="tasks"
         ref={container}
         hidden={failed}
-        inert={!ready}
+        inert={!ready && !grip}
         aria-busy={!ready}
       >
         {rows.map((task, i) => {
@@ -579,7 +586,7 @@ export function TaskList({
           const target = () => [
             data.workspace_id,
             data.writer_id,
-            ...taskTarget(task, lists.get(task.list_id)),
+            ...taskTarget(task, targets.get(task.list_id)),
           ];
           const moveButton = (to: number) =>
             guard(
@@ -595,6 +602,7 @@ export function TaskList({
           return (
             <div
               key={task.id}
+              inert={!ready && grip !== undefined && grip !== task.id}
               className={"task-row " + (done ? "done" : "")}
               onDragOver={(e) => {
                 const start = drag.current;
@@ -626,29 +634,34 @@ export function TaskList({
             >
               {selection && (
                 <ActionCheckbox
+                  inert={!ready}
                   aria-label={t("选择任务", "Select task") + " " + task.title}
                   checked={selected.has(task.id)}
                   disabled={selected.get(task.id) === "checking"}
                   {...checkbox(
                     () => [...target(), task.version, selected.has(task.id)],
                     () => select(task, !selected.has(task.id)),
+                    () => !ready,
                   )}
                 />
               )}
               {inTrash ? (
                 <button
+                  inert={!ready}
                   className="icon"
                   title={t("恢复", "Restore")}
                   aria-label={t("恢复任务", "Restore task")}
                   {...guard(
                     () => [...target(), task.version],
                     () => void write("restore_task", rowContext(task)),
+                    () => !ready,
                   )}
                 >
                   <RotateCcw size={18} />
                 </button>
               ) : (
                 <button
+                  inert={!ready}
                   className={"toggle-complete " + (done ? "checked" : "")}
                   aria-label={
                     (done ? t("重新打开", "Reopen") : t("完成", "Complete")) +
@@ -667,6 +680,7 @@ export function TaskList({
                         ...rowContext(task),
                         completed: !done,
                       }),
+                    () => !ready,
                   )}
                 >
                   <span className="completion-mark">
@@ -675,10 +689,11 @@ export function TaskList({
                 </button>
               )}
               <button
+                inert={!ready}
                 id={"task-entry-" + task.id}
                 className="task-content"
                 disabled={inTrash}
-                onClick={() => open(task)}
+                onClick={() => ready && open(task)}
               >
                 <strong>{task.title}</strong>
                 <span className="task-meta">
@@ -718,6 +733,7 @@ export function TaskList({
               </button>
               {!inTrash && (
                 <button
+                  inert={!ready}
                   className={
                     "icon star " +
                     (task.priority === "important" ? "marked" : "")
@@ -740,6 +756,7 @@ export function TaskList({
                             ? "normal"
                             : "important",
                       }),
+                    () => !ready,
                   )}
                 >
                   <Star size={17} />
@@ -758,7 +775,7 @@ export function TaskList({
                         !start ||
                         start.started ||
                         start.changed ||
-                        !ready ||
+                        !canMove ||
                         start.from !== i ||
                         start.rows[i]?.id !== task.id
                       ) {
@@ -777,6 +794,7 @@ export function TaskList({
                     <GripVertical size={15} />
                   </span>
                   <button
+                    inert={!ready}
                     className="icon"
                     aria-label={t("上移", "Move up") + " " + task.title}
                     disabled={i === 0}
@@ -785,6 +803,7 @@ export function TaskList({
                     <ArrowUp size={14} />
                   </button>
                   <button
+                    inert={!ready}
                     className="icon"
                     aria-label={t("下移", "Move down") + " " + task.title}
                     disabled={i === rows.length - 1}

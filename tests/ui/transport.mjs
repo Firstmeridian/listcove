@@ -173,6 +173,8 @@ export function transport(primary, execute) {
       let serial = 0;
       const callbacks = new Map(),
         listeners = new Map();
+      const workspace = Promise.withResolvers();
+      window.listcoveWorkspaceReady = workspace.promise;
       const unregister = (_, id) => {
         callbacks.delete(listeners.get(id)?.handler);
         listeners.delete(id);
@@ -199,6 +201,7 @@ export function transport(primary, execute) {
         async invoke(cmd, args) {
           if (cmd === "plugin:event|listen") {
             listeners.set(++serial, args);
+            if (args.event === "workspace-changed") workspace.resolve();
             return serial;
           }
           if (cmd === "plugin:event|unlisten")
@@ -236,7 +239,11 @@ export function transport(primary, execute) {
           .filter((c) => c.op === op)
           .map((c) => c.input),
       notify: async (page = primary, repeat = 1) => {
-        await page.evaluate((n) => {
+        await page.evaluate(async (n) => {
+          // A reload can finish before the new renderer subscribes. Wait
+          // only for its first registration, never retry a notification or
+          // hide a missing/duplicate handler after startup.
+          await window.listcoveWorkspaceReady;
           for (let i = 0; i < n; i++) {
             const count = window.listcoveNotify();
             if (count !== 1)

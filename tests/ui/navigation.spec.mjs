@@ -27,6 +27,7 @@ test("清单编辑与标签删除确认只作用于打开时的版本", async ({
   await button(rows, "保存").click();
   await expect(page.getByRole("alert")).toContainText("分类已更改");
   await expect(page.getByLabel("新名称")).toHaveValue("本地改名");
+  expect(app.requests("rename_list")).toHaveLength(0);
   await button(rows, "取消").click();
   await button(page, "标签").click();
   await button(rows, "删除分类").click();
@@ -53,6 +54,11 @@ test("清单编辑与标签删除确认只作用于打开时的版本", async ({
   await page.getByLabel("新名称").fill("核对后改名");
   await button(rows, "保存").click();
   await expect(rows).toContainText("核对后改名");
+  expect(app.requests("rename_list")).toHaveLength(1);
+  await restart();
+  expect(
+    (await call("snapshot")).lists.find((t) => t.id === list.id),
+  ).toMatchObject({ name: "核对后改名", group_id: group.id });
 });
 
 test("分类创建等待回执，后续编辑保留另一份创建草稿", async ({ app }) => {

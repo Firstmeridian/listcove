@@ -125,6 +125,27 @@ const test = base.extend({
     }
   },
 });
+// Match the entire desktop precondition, including an explicit tombstone.
+// Tests supply the original list read, never a post-write request field.
+export function reviewedList(list, extension = false) {
+  const name = list.deleted ? null : list.name;
+  const qualifier = list.qualifiers?.["zh-CN"];
+  return {
+    expected_lists: {
+      lang: "zh-CN",
+      ...(extension &&
+        name &&
+        !qualifier && {
+          observed_at: expect.stringMatching(/^[0-9a-f]{64}(,[0-9a-f]{64})*$/),
+        }),
+      items: {
+        [list.id]:
+          name === null ? null : { name, ...(qualifier && { qualifier }) },
+      },
+    },
+  };
+}
+
 async function draftCategory(context, kind, name) {
   await context.getByRole("button", { name: kind, exact: true }).click();
   const action = kind === "标签" ? "新增标签" : "新建清单";

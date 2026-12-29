@@ -93,7 +93,7 @@ export function useActivation(
   }, [interrupted]);
   function guard(
     intent: () => Part[],
-    activate: () => void,
+    activate?: () => void,
     unavailable?: () => boolean,
   ) {
     const start = (
@@ -177,12 +177,14 @@ export function useActivation(
         held.current.delete(element);
         const blocked = !!unavailable?.();
         if (press && (press.blocked !== blocked || changed(press, intent))) {
+          // A native submit button would otherwise submit the new target.
+          event.preventDefault();
           interrupt();
           return;
         }
         if (blocked) return;
         setInterrupted(false);
-        activate();
+        activate?.();
       },
     };
   }

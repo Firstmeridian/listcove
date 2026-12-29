@@ -12,6 +12,7 @@ import {
   type RefObject,
   type Ref,
 } from "react";
+import { useActivation } from "./activation";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import {
   labelOf,
@@ -288,6 +289,18 @@ export function Picker({
   const limited =
     preview && !needle && !showAll && matches.length > preview.limit;
   const matching = limited ? matches.slice(0, preview.limit) : matches;
+  const { guard, interruption } = useActivation();
+  // Keep the same native radio group through a refresh: replacing even
+  // another checked radio can reset the choice between input and change.
+  const optionPress = (item: Category) => {
+    const { onClick, ...press } = guard(() => [
+      item.id,
+      display(item),
+      item.qualifiers?.[lang]?.group_id,
+      selectedIds.has(item.id),
+    ]);
+    return { ...press, onClickCapture: onClick };
+  };
   const chooseSingle = (value: string) => {
     change([value]);
     close();
@@ -365,6 +378,7 @@ export function Picker({
               {!selected.length && <Check size={14} />}
             </button>
           )}
+          {interruption}
           <div className="pick-options">
             {needle && !matching.length && (
               <p className="meta" role="status">
@@ -372,17 +386,24 @@ export function Picker({
               </p>
             )}
             {matching.map((x) => (
-              <label className="pick-option" key={x.id}>
+              <label className="pick-option" key={x.id} {...optionPress(x)}>
                 <DraftChoice
                   type={multiple ? "checkbox" : "radio"}
                   name={id}
                   checked={selectedIds.has(x.id)}
-                  onClick={() => {
+                  onClick={(event) => {
+                    if (event.defaultPrevented) return;
                     // Clicking the already-checked default is an explicit
                     // choice too. Browsers emit no change event for it.
                     if (!multiple && selectedIds.has(x.id)) chooseSingle(x.id);
                   }}
-                  onChange={() => {
+                  onChange={(event) => {
+                    if (event.nativeEvent.defaultPrevented) {
+                      // A cancelled native click rolls back after dispatch.
+                      // Keep the input's change tracker in sync for retry.
+                      event.currentTarget.checked = selectedIds.has(x.id);
+                      return;
+                    }
                     if (!multiple) chooseSingle(x.id);
                     else
                       change(

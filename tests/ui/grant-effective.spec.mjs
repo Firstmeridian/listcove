@@ -321,3 +321,39 @@ for (const mode of ["同一客户端", "其他客户端", "离页后重新打开
     expect(readable(profile, app)).toEqual(same ? [] : [inbox]);
   });
 }
+
+test("授权在途出现同名清单，核对后实际读取只包含所选 ID", async ({ app }) => {
+  const { page, call } = app;
+  const list = await call("create_list", { name: "报销" });
+  const one = await call("save_task", {
+    task: { title: "回执", list_id: list.id },
+  });
+  await page.reload();
+  const profile = await issue(page);
+  await call("test_start_mcp");
+  await edit(page);
+  await select(page, list.name);
+  const save = button(row(page), "保存授权");
+  const pending = app.holdNextRequest("ai_grant");
+  const before = await clients(app);
+  await save.click();
+  await pending.received;
+  const other = await call("create_list", { name: list.name });
+  const two = await call("save_task", {
+    task: { title: "回执", list_id: other.id },
+  });
+  pending.release();
+  await expect(pending.delivered).rejects.toThrow("stale_scope");
+  expect(await clients(app)).toEqual(before);
+  expect(readable(profile, app)).toEqual([one.id, two.id].sort());
+  await expect(button(row(page), "可访问清单")).toHaveText(
+    "无分组 / 报销 · " + list.id.slice(0, 8),
+  );
+  const applied = app.observeReply("ai_grant");
+  await save.click();
+  await applied;
+  await app.restart();
+  await call("test_start_mcp");
+  expect(readable(profile, app)).toEqual([one.id]);
+  expect(app.requests("ai_grant")).toHaveLength(2);
+});

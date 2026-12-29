@@ -213,3 +213,65 @@ for (const deleted of ["original", "target", "unrelated", "late"]) {
     );
   });
 }
+for (const change of ["原名变化", "重名新增", "无关组改名"]) {
+  test("清单明确选组 · 键入过程中" + change, async ({ app }) => {
+    const { page, call } = app;
+    const target = await call("create_group", { name: "target" });
+    const right = await call("create_group", { name: "other" });
+    await page.reload();
+    await jump(page, "catalog");
+    await button(page.locator("main .segmented"), "清单").click();
+    const form = page.locator(".category-create");
+    await form.getByLabel("新清单名称").fill("键入清单");
+    const select = form.getByRole("combobox");
+    const submit = button(form, "创建");
+    if (change === "原名变化")
+      await call("rename_group", { id: target.id, name: "changed" });
+    await call("rename_group", {
+      id: right.id,
+      name: change === "无关组改名" ? "other+" : "target",
+    });
+    await refreshDuringInput(app, select);
+    await select.press("t");
+    await expect(select).toHaveAttribute("data-native-input", target.id);
+    await select.press("Tab");
+    await expect(select).toContainText(
+      change === "无关组改名"
+        ? "other+"
+        : change === "原名变化"
+          ? "changed"
+          : "target · ",
+    );
+    if (change !== "无关组改名") {
+      if (await submit.isEnabled()) await submit.click();
+      expect(app.requests("create_list")).toHaveLength(0);
+      await expect(select.locator("option:checked")).toContainText("重新选择");
+      // Repeat the same race while the "select again" option is current.
+      if (change === "原名变化") {
+        await call("rename_group", { id: right.id, name: "travel" });
+        await refreshDuringInput(app, select);
+        await select.press("t");
+        await expect(select).toHaveAttribute("data-native-input", right.id);
+        await select.press("Tab");
+        await expect(select).toContainText("travel");
+        expect(await submit.isEnabled()).toBe(false);
+        await expect(select.locator("option:checked")).toContainText(
+          "重新选择",
+        );
+      }
+      await select.selectOption(right.id);
+    }
+    const saved = app.observeReply("create_list");
+    await submit.click();
+    await saved;
+    await app.restart();
+    const result = (await call("workspace_meta")).lists.filter(
+      (l) => l.name === "键入清单",
+    );
+    expect(result).toHaveLength(1);
+    expect(app.requests("create_list")).toHaveLength(1);
+    expect(result[0].group_id).toBe(
+      change === "无关组改名" ? target.id : right.id,
+    );
+  });
+}

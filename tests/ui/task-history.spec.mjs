@@ -402,3 +402,57 @@ for (const which of [
     ).toHaveLength(1);
   });
 }
+
+for (const field of ["list_id", "title"]) {
+  test("历史恢复在途出现同名清单 · " + field, async ({ app }) => {
+    const { page, call } = app;
+    const old = await call("create_list", { name: "旧清单" });
+    const live = await call("create_list", { name: "新清单" });
+    const { id } = await call("save_task", {
+      task: { title: "先前", list_id: old.id },
+    });
+    const initial = (await call("history", { id })).events[0];
+    await call("update_task", {
+      id,
+      title: "当下",
+      list_id: live.id,
+      notes: "保留",
+    });
+    const before = await call("history", { id });
+    const d = page.getByRole("dialog");
+    const prepare = async () => {
+      await page.locator(".task-content").click();
+      await panel(d).click();
+      await selectField(d, initial.id, field);
+    };
+    await page.reload();
+    await prepare();
+    const action = button(d, "恢复此字段");
+    const target = field === "list_id" ? old : live;
+    const pending = app.holdNextRequest("restore_field");
+    await action.click();
+    await pending.received;
+    await call("create_list", { name: target.name });
+    pending.release();
+    await expect(pending.delivered).rejects.toThrow("stale_version");
+    await app.restart();
+    expect(await call("history", { id })).toEqual(before);
+    await prepare();
+    await expect(
+      field === "list_id" ? d.locator("pre") : button(d, "所属清单"),
+    ).toContainText("无分组 / " + target.name + " · " + target.id.slice(0, 8));
+    const restored = app.observeReply("restore_field");
+    await action.click();
+    await restored;
+    expect(app.requests("restore_field")).toHaveLength(2);
+    await app.restart();
+    expect(await call("get_task", { id })).toMatchObject({
+      list_id: field === "list_id" ? old.id : live.id,
+      title: field === "title" ? "先前" : "当下",
+      notes: "保留",
+    });
+    expect((await call("history", { id })).events).toHaveLength(
+      before.events.length + 1,
+    );
+  });
+}

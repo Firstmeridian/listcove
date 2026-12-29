@@ -3,6 +3,7 @@ mod commands;
 mod editor_time;
 mod exchange;
 mod history;
+mod list_labels;
 mod model;
 pub mod query;
 mod recurrence;
@@ -58,6 +59,7 @@ pub struct Workspace {
     root: PathBuf,
     writer: String,
     author: String,
+    directory_labels: std::cell::OnceCell<list_labels::Directory>,
     _lock: File,
 }
 
@@ -287,6 +289,7 @@ impl Workspace {
             root: directory,
             writer,
             author,
+            directory_labels: std::cell::OnceCell::new(),
             _lock: lock,
         })
     }
@@ -434,7 +437,11 @@ impl Workspace {
         }
         if include_list {
             task["active_list"] = match list_id {
-                Some(id) => json!({"id":id,"name":list_name,"version":list_version}),
+                Some(id) => {
+                    let mut active = json!({"id":id,"name":list_name,"version":list_version});
+                    self.list_directory()?.annotate(&mut active);
+                    active
+                }
                 None => Value::Null,
             };
         }
@@ -462,9 +469,21 @@ impl Workspace {
                     key.as_str().context("invalid idempotency_key")?,
                 )
             }
-            "workspace_meta" => Ok(
-                json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"revision":self.sync_heads()?,"lists":self.rows("list")?,"groups":self.rows("group")?,"tags":self.rows("tag")?,"views":self.rows("view")?}),
-            ),
+            "workspace_meta" => {
+                let mut lists = self.rows("list")?;
+                let groups = self.rows("group")?;
+                if self.directory_labels.get().is_none() {
+                    let index = list_labels::Directory::build(&lists, &groups)?;
+                    self.directory_labels.get_or_init(|| index);
+                }
+                let index = self.list_directory()?;
+                for list in &mut lists {
+                    index.annotate(list);
+                }
+                Ok(
+                    json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"revision":self.sync_heads()?,"lists":lists,"groups":groups,"tags":self.rows("tag")?,"views":self.rows("view")?}),
+                )
+            }
             "snapshot" => {
                 let lists = self.rows("list")?;
                 let tags = self.rows("tag")?;
@@ -502,7 +521,19 @@ impl Workspace {
                     }
                     _ => false,
                 };
+                let list_revision = match v.get("include_list_revision") {
+                    None => false,
+                    Some(flag) if include_list => flag
+                        .as_bool()
+                        .context("invalid_field: include_list_revision")?,
+                    _ => anyhow::bail!("invalid_field: include_list_revision"),
+                };
                 let mut task = self.task_in_view(&v, include_list)?;
+                // A detail can overtake its directory. Pair the list version
+                // with the heads read under this same workspace lock.
+                if list_revision && task["active_list"].is_object() {
+                    task["active_list"]["observed_at"] = self.sync_heads()?.into();
+                }
                 if op == "check_task_selection" {
                     ensure!(
                         v.get("expected_query").is_some() && v.get("expected_version").is_some(),
@@ -646,6 +677,13 @@ impl Workspace {
         }
         tx.commit()?;
         batch.committed();
+        if delta
+            .objects
+            .iter()
+            .any(|(kind, _)| matches!(kind.as_str(), "list" | "group"))
+        {
+            self.directory_labels.take();
+        }
         self.doc = d;
         Ok(result)
     }

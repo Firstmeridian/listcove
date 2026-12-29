@@ -103,6 +103,21 @@ test("a raw or mismatched response cannot open the editor or advance its basis",
     { ...row, unassigned: true },
     { ...row, active_list: { ...list, id: "X" } },
     { ...row, active_list: { ...list, version: "" } },
+    { ...row, active_list: { ...list, observed_at: false } },
+    {
+      ...row,
+      active_list: {
+        ...list,
+        qualifiers: { en: { label: {}, group_id: "g" } },
+      },
+    },
+    {
+      ...row,
+      active_list: {
+        ...list,
+        qualifiers: { en: { label: "Work / List", group_id: false } },
+      },
+    },
     { ...row, editor_times: { timezone: "GMT" } },
     { ...row, reminder: { at: "now", timezone: "UTC" } },
   ])
@@ -290,12 +305,27 @@ test("equal task versions can have different list, tag and time projections", ()
   for (const patch of [
     { active_list: { ...list, version: "L2" } },
     { active_list: { ...list, name: "D" } },
+    {
+      active_list: {
+        ...list,
+        qualifiers: { en: { label: "Work / List", group_id: "g" } },
+      },
+    },
     { unassigned: true, active_list: null },
     { tag_ids: [] },
     { editor_times: { timezone: "Asia/Tokyo" } },
   ])
     assert.ok(!sameProjection(detail, { ...detail, ...patch }));
   assert.equal(withList(detail, [{ ...list, group_id: "moved" }]), detail);
+  const sameLabel = (group_id) => ({
+    ...list,
+    qualifiers: { en: { label: "Work / List", group_id } },
+  });
+  const qualified = withList(detail, [sameLabel("g")]);
+  assert.equal(withList(qualified, [sameLabel("g")]), qualified);
+  assert.ok(
+    !sameProjection(qualified, withList(qualified, [sameLabel("other")])),
+  );
   const deleted = withList(detail, [{ ...list, deleted: true }]);
   assert.equal(deleted.unassigned, true);
   const receipt = saveResult(input, {

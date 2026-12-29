@@ -1,4 +1,4 @@
-import { test, expect, jump } from "./fixture.mjs";
+import { reviewedList, test, expect, jump } from "./fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const catalog = async ({ page }, label) => {
@@ -77,6 +77,10 @@ for (const edited of [false, true])
               ...(await app.owner()),
               id: list.id,
               expected_version: list.version,
+              expected_lists: {
+                ...reviewedList(list).expected_lists,
+                ...(moveHere && { group: { id: to.id, label: to.name } }),
+              },
               ...(moveHere ? { group_id: to.id } : { name: "新名称" }),
             },
           ]);
@@ -319,3 +323,204 @@ test("确认期间分组候选改名，松开空格后必须重新选择", async
   await expect(confirm).toHaveCount(0);
   expect((await byId(app, list)).group_id).toBe(left.id);
 });
+
+for (const remove of [true, false]) {
+  test(
+    "分类操作在途出现同名清单 · " + (remove ? "删除" : "编辑"),
+    async ({ app }) => {
+      const { call, page } = app;
+      const list = await call("create_list", { name: "旧清单" });
+      const { id } = await call("save_task", {
+        task: { title: "回执", list_id: list.id },
+      });
+      const rows = await catalog(app, "清单");
+      const op = remove ? "delete_list" : "rename_list";
+      const act = async (label) => {
+        const row = rows.locator(":scope > .line").filter({ hasText: label });
+        await button(row, remove ? "删除分类" : "编辑分类").click();
+        if (!remove) await rows.getByLabel("新名称").fill("按此修改");
+        await button(rows, remove ? "确认删除" : "保存").click();
+      };
+      const pending = app.holdNextRequest(op);
+      await act(list.name);
+      await pending.received;
+      const other = await call("create_list", { name: list.name });
+      pending.release();
+      await expect(pending.delivered).rejects.toThrow("stale_version");
+      await app.restart();
+      expect((await byId(app, list)).version).toBe(list.version);
+      await catalog(app, "清单");
+      const saved = app.observeReply(op);
+      await act("无分组 / 旧清单 · " + list.id.slice(0, 8));
+      await saved;
+      await app.restart();
+      expect(await byId(app, list)).toMatchObject(
+        remove ? { deleted: true } : { name: "按此修改" },
+      );
+      expect(await byId(app, other)).toMatchObject({
+        name: list.name,
+        deleted: false,
+      });
+      expect(!!(await call("get_task", { id })).unassigned).toBe(remove);
+      expect(app.requests(op)).toHaveLength(2);
+    },
+  );
+}
+
+for (const create of [true, false])
+  for (const scenario of ["在途交换", "只改无关组", "限定变化又撤回"]) {
+    test(
+      "清单明确选组 · " + (create ? "新建" : "移组") + " · " + scenario,
+      async ({ app }) => {
+        const { call, page } = app;
+        const left = await call("create_group", { name: "工作" });
+        const right = await call("create_group", { name: "个人" });
+        const initial = create
+          ? null
+          : await call("create_list", { name: "项目" });
+        const rows = await catalog(app, "清单");
+        if (!create) await button(rows, "编辑分类").click();
+        const form = create ? page.locator(".category-create") : rows;
+        if (create) await form.getByLabel("新清单名称").fill("项目");
+        const select = form.getByRole("combobox");
+        await select.selectOption(left.id);
+        const submit = button(form, create ? "创建" : "保存");
+        const op = create ? "create_list" : "rename_list";
+        const result = async () =>
+          (await call("workspace_meta")).lists.filter((l) => l.name === "项目");
+        const rejected = scenario !== "只改无关组";
+        const observed = scenario === "限定变化又撤回";
+        if (observed) {
+          await submit.focus();
+          await page.keyboard.down("Space");
+          try {
+            await call("rename_group", { id: right.id, name: "工作" });
+            await app.notify();
+            await expect(
+              select.locator("option[value='" + left.id + "']"),
+            ).toContainText("工作 · ");
+            await call("rename_group", { id: right.id, name: "个人" });
+            await app.notify();
+            await expect(
+              select.locator("option[value='" + left.id + "']"),
+            ).toHaveText("工作");
+          } finally {
+            await page.keyboard.up("Space");
+          }
+        } else {
+          const pending = app.holdNextRequest(op);
+          try {
+            await submit.click();
+            await pending.received;
+            if (rejected)
+              await call("rename_group", { id: left.id, name: "个人" });
+            await call("rename_group", {
+              id: right.id,
+              name: rejected ? "工作" : "其他",
+            });
+          } finally {
+            pending.release();
+          }
+          if (rejected) {
+            await expect(pending.delivered).rejects.toThrow("stale_version");
+            await expect(page.getByRole("alert")).toContainText("分类已更改");
+          } else await pending.delivered;
+        }
+        if (rejected) {
+          expect(app.requests(op)).toHaveLength(Number(!observed));
+          expect(await result()).toEqual(initial ? [initial] : []);
+          if (create)
+            await expect(form.getByLabel("新清单名称")).toHaveValue("项目");
+          await expect(select.locator("option:checked")).toContainText(
+            "重新选择",
+          );
+          await expect(submit).toBeDisabled();
+          await select.selectOption({ label: "工作" });
+          const saved = app.observeReply(op);
+          await submit.click();
+          await saved;
+        }
+        await app.restart();
+        const stored = await result();
+        expect(stored).toHaveLength(1);
+        expect(stored[0].group_id).toBe(
+          scenario === "在途交换" ? right.id : left.id,
+        );
+        if (initial) expect(stored[0].id).toBe(initial.id);
+        expect(app.requests(op)).toHaveLength(
+          1 + Number(scenario === "在途交换"),
+        );
+      },
+    );
+  }
+
+test("清单明确选组 · 分组冲突在途新增同名候选", async ({ app }) => {
+  const { call } = app;
+  const { left, list } = await concurrentList(app);
+  const rows = await catalog(app, "清单");
+  await rows.getByRole("radio", { name: "工作", exact: true }).check();
+  const confirm = button(rows, "确认分组");
+  const pending = app.holdNextRequest("resolve_category");
+  try {
+    await confirm.click();
+    await pending.received;
+    await call("create_group", { name: "工作" });
+  } finally {
+    pending.release();
+  }
+  await expect(pending.delivered).rejects.toThrow("stale_version");
+  expect((await byId(app, list)).conflicts.group_id).toContain(left.id);
+  await expect(confirm).toBeDisabled();
+  await rows
+    .getByRole("radio", { name: "工作 · " + left.id.slice(0, 8), exact: true })
+    .check();
+  await confirm.click();
+  await expect(confirm).toHaveCount(0);
+  await app.restart();
+  const stored = await byId(app, list);
+  expect(stored.group_id).toBe(left.id);
+  expect(stored.conflicts).not.toHaveProperty("group_id");
+  expect(app.requests("resolve_category")).toHaveLength(2);
+});
+
+for (const remove of [false, true]) {
+  test(
+    "按住分类入口时新增同名清单 · " + (remove ? "删除" : "编辑"),
+    async ({ app }) => {
+      const { page, call } = app;
+      const list = await call("create_list", { name: "项目" });
+      const rows = await catalog(app, "清单");
+      const action = remove ? "删除分类" : "编辑分类";
+      const op = remove ? "delete_list" : "rename_list";
+      const confirm = button(rows, remove ? "确认删除" : "保存");
+      await button(rows, action).focus();
+      await page.keyboard.down("Space");
+      const other = await call("create_list", { name: "项目" });
+      const row = rows
+        .locator(":scope > .line")
+        .filter({ hasText: "项目 · " + list.id.slice(0, 8) });
+      try {
+        await app.notify();
+        await expect(row).toBeVisible();
+      } finally {
+        await page.keyboard.up("Space");
+      }
+      expect(await confirm.count()).toBe(0);
+      expect(app.requests(op)).toHaveLength(0);
+      await button(row, action).click();
+      if (!remove) await rows.getByLabel("新名称").fill("重新核对");
+      const saved = app.observeReply(op);
+      await confirm.click();
+      await saved;
+      await app.restart();
+      expect(await byId(app, list)).toMatchObject(
+        remove ? { deleted: true } : { name: "重新核对" },
+      );
+      expect(await byId(app, other)).toMatchObject({
+        deleted: false,
+        name: "项目",
+      });
+      expect(app.requests(op)).toHaveLength(1);
+    },
+  );
+}

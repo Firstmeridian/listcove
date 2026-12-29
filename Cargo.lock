@@ -2047,6 +2047,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "fs2",
+ "icu_normalizer",
  "jiff-tzdb",
  "libsqlite3-sys",
  "rusqlite",

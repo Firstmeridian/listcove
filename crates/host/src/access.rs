@@ -203,6 +203,10 @@ pub fn settings(ws: &mut Workspace, op: &str, mut args: Value) -> Result<Value> 
                         .any(|s| matches!(s.as_str(), "create_list" | "create_tag")),
                     "category creation requires workspace scope"
                 );
+                if let Some(evidence) = args.get("expected_lists") {
+                    ws.check_list_labels(op, &args, evidence)
+                        .context("stale_scope")?;
+                }
                 if let Some(expected) = args.get("expected_paths") {
                     // Validate the displayed destinations in grant order. A task
                     // edit elsewhere must not invalidate an unrelated grant.

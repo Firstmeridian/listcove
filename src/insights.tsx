@@ -297,7 +297,7 @@ function Grant({
                 null,
                 ...(all
                   ? []
-                  : selected.flatMap((id) => [id, labels.lists.get(id)])),
+                  : selected.flatMap((id) => [id, labels.targets.get(id)])),
               ],
               () => void save(client, grantedTools, draft),
             )}
@@ -340,6 +340,7 @@ export function AiAccess({
   const [verifying, setVerifying] = useState(false);
   const [manualRefresh, setManualRefresh] = useState(false);
   const [readError, setReadError] = useState("");
+  const labels = useCategoryLabels();
   const key = pendingKey(data);
   const [issue, setIssue] = useState<Issuance | undefined>(() =>
     resume(key, data.workspace_id),
@@ -728,6 +729,7 @@ export function AiAccess({
                       tools,
                       list_ids,
                       ...scopeOwner(data),
+                      ...labels.forLists(list_ids ?? []),
                       expected_paths: list_ids?.map((id) =>
                         active.paths.get(id),
                       ),

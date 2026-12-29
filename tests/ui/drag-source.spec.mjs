@@ -114,7 +114,24 @@ for (const shared of [false, true]) {
         if (allow) await call("update_task", { id: ids[0], notes: "备注更新" });
         else if (shared) await view.arrange(peer);
         else await call("rename_list", { id: list.id, name: "清单 B" });
-        await refreshRows(app, ids.length);
+        if (allow && shared) {
+          // Cross the threshold only after the response and the new rows.
+          const read = app.holdNextReply("search_tasks");
+          await app.notify();
+          await read.received;
+          try {
+            await expect(page.locator(".tasks")).toHaveAttribute(
+              "aria-busy",
+              "true",
+            );
+            expect(await events()).toEqual([["pointerdown", "一"]]);
+          } finally {
+            read.release();
+          }
+          await read.delivered;
+          await expect(ready(page)).toHaveCount(ids.length);
+          await paint(page);
+        } else await refreshRows(app, ids.length);
         if (shared)
           await expect(ready(page).locator("strong")).toHaveText(
             allow ? ["一", "二", "三"] : ["二", "一", "三"],
@@ -313,4 +330,210 @@ test("按下的任务移出清单，后继项不可接手，重新按下后可�
   await app.restart();
   expect(await stored()).toEqual([ids[2], ids[1], ids[0]]);
   expect((await call("get_task", { id: ids[0] })).list_id).toBe("inbox");
+});
+
+for (const mode of ["发令前", "发令后", "下移发令后", "交换又改回"]) {
+  test("同名清单换组 · " + mode, async ({ app }) => {
+    const { page, call } = app;
+    const a = await call("create_group", { name: "工作" });
+    const b = await call("create_group", { name: "个人" });
+    const view = await prepare(app, true);
+    const { list, ids } = view;
+    await call("rename_list", { id: list.id, group_id: a.id });
+    const twin = await call("create_list", { name: list.name, group_id: b.id });
+    await refreshRows(app, 3);
+    const heading = page.locator("h1");
+    await expect(heading).toHaveText("工作 / 清单 A");
+    const pending = mode.endsWith("发令后") && app.holdNextRequest("reorder");
+    const arrow = mode.startsWith("下移");
+    if (arrow) await page.getByRole("button", { name: "下移 一" }).click();
+    else {
+      await press(page);
+      if (pending) await drop(page);
+    }
+    if (pending) expect((await pending.received).list_id).toBe(list.id);
+    let before;
+    try {
+      for (const back of mode === "交换又改回" ? [false, true] : [false]) {
+        await call("rename_list", {
+          id: list.id,
+          group_id: back ? a.id : b.id,
+        });
+        await call("rename_list", {
+          id: twin.id,
+          group_id: back ? b.id : a.id,
+        });
+        await refreshRows(app, 3);
+        await expect(heading).toHaveText(
+          back ? "工作 / 清单 A" : "个人 / 清单 A",
+        );
+      }
+      before = await call("workspace_meta");
+    } finally {
+      if (pending) pending.release();
+      else await drop(page);
+    }
+    if (pending)
+      await expect(pending.delivered).rejects.toThrow("stale_version");
+    else await expect(cancellation(page)).toBeVisible();
+    expect(app.requests("reorder")).toHaveLength(pending ? 1 : 0);
+    expect(await call("workspace_meta")).toEqual(before);
+    await app.restart();
+    expect(await view.stored()).toEqual(ids);
+    await jump(page, "list/" + list.id);
+    if (arrow) {
+      await view.manual();
+      const saved = app.observeReply("reorder");
+      await page.getByRole("button", { name: "下移 一" }).click();
+      await saved;
+      expect(app.requests("reorder")).toHaveLength(2);
+      await app.restart();
+      expect(await view.stored()).toEqual([ids[1], ids[0], ids[2]]);
+    } else await retry(app, view, ids);
+    expect(
+      (await call("workspace_meta")).views.find((v) => v.id === twin.id),
+    ).toBeUndefined();
+  });
+}
+
+for (const mode of [
+  "查询期间改备注",
+  "查询前起拖",
+  "查询期间改名",
+  "无刷新",
+  "松开后才返回",
+  "查询期间重排",
+  "查询期间改标题",
+]) {
+  test("跨越拖动阈值 · " + mode, async ({ app }) => {
+    const { page, call } = app;
+    const view = await prepare(app, true);
+    const { ids, list } = view;
+    const peer = [ids[1], ids[0], ids[2]];
+    const allow = ["查询期间改备注", "查询前起拖", "无刷新"].includes(mode);
+    const early = mode === "松开后才返回";
+    const note = ["查询期间改备注", "查询前起拖", "松开后才返回"].includes(
+      mode,
+    );
+    const start = await press(page);
+    const log = () => page.evaluate(() => window.dragEvents);
+    expect(await log()).toEqual([["pointerdown", "一"]]);
+    if (mode === "查询前起拖") {
+      await start();
+      expect((await log()).at(-1)).toEqual(["dragstart", "一"]);
+    }
+    if (mode !== "无刷新") {
+      if (note) await call("update_task", { id: ids[0], notes: "仅改备注" });
+      else if (mode === "查询期间重排") await view.arrange(peer);
+      else if (mode === "查询期间改标题")
+        await call("update_task", { id: ids[0], title: "新标题" });
+      else await call("rename_list", { id: list.id, name: "另一个清单" });
+      const gate = app.holdNextReply("search_tasks");
+      await app.notify();
+      await gate.received;
+      try {
+        await expect(page.locator(".tasks")).toHaveAttribute(
+          "aria-busy",
+          "true",
+        );
+        await paint(page);
+        if (mode !== "查询前起拖") await start();
+        if (early) {
+          const r = await page.locator(".task-row").last().boundingBox();
+          await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, {
+            steps: 10,
+          });
+          await page.mouse.up();
+        }
+        expect(app.requests("reorder")).toHaveLength(0);
+      } finally {
+        gate.release();
+      }
+      await gate.delivered;
+      await expect(ready(page)).toHaveCount(3);
+      await paint(page);
+    }
+    if (!early) await drop(page);
+    const trace = await log();
+    const writes = app.requests("reorder");
+    const next = [ids[1], ids[2], ids[0]];
+    const original = mode === "查询期间重排" ? peer : ids;
+    if (!allow && !early && trace.some(([e]) => e === "dragstart"))
+      await expect(cancellation(page)).toBeVisible();
+    await app.restart();
+    expect(await view.stored()).toEqual(allow ? next : original);
+    expect(writes.map((r) => r.order)).toEqual(allow ? [next] : []);
+    if (note)
+      expect((await call("get_task", { id: ids[0] })).notes).toBe("仅改备注");
+    if (allow) {
+      expect(trace.slice(0, 3)).toEqual([
+        ["pointerdown", "一"],
+        ["dragstart", "一"],
+        ["drop", "三"],
+      ]);
+    } else {
+      await jump(page, "list/" + list.id);
+      await retry(app, view, original);
+    }
+  });
+}
+
+test("按住拖柄时旧行不可激活，返回后仍可按新备注拖动", async ({ app }) => {
+  const { page, call } = app;
+  const { ids, stored } = await prepare(app, true);
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  const start = await press(page);
+  const read = app.holdNextReply("search_tasks");
+  await call("update_task", { id: ids[0], notes: "保留提醒" });
+  await app.notify();
+  await read.received;
+  try {
+    await expect(page.locator(".tasks")).toHaveAttribute("aria-busy", "true");
+    // Exercise activation without a new pointerdown (including click from code).
+    const focused = await page
+      .locator(".task-row")
+      .first()
+      .evaluate((row) => {
+        const result = [];
+        for (const selector of [
+          ".star",
+          ".toggle-complete",
+          "input[type=checkbox]",
+          ".move-buttons button:last-child",
+          ".task-content",
+        ]) {
+          const node = row.querySelector(selector);
+          node.focus();
+          result.push(document.activeElement === node);
+          node.click();
+        }
+        return result;
+      });
+    expect(focused).toEqual([false, false, false, false, false]);
+    await paint(page);
+    for (const op of [
+      "update_task",
+      "set_task_completed",
+      "check_task_selection",
+      "reorder",
+      "get_task",
+    ])
+      expect(app.requests(op)).toEqual([]);
+    await start();
+  } finally {
+    read.release();
+  }
+  await read.delivered;
+  await expect(ready(page)).toHaveCount(3);
+  const saved = app.observeReply("reorder");
+  await drop(page);
+  await saved;
+  expect(app.requests("reorder")).toHaveLength(1);
+  await app.restart();
+  expect(await stored()).toEqual([ids[1], ids[2], ids[0]]);
+  expect(await call("get_task", { id: ids[0] })).toMatchObject({
+    state: "open",
+    priority: "normal",
+    notes: "保留提醒",
+  });
 });

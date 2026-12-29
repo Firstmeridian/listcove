@@ -11,7 +11,10 @@ import type {
 
 // Only a read can attest the current list, visible tags and local times.
 // A newly created list can still be unknown while its metadata is in flight.
-export type ActiveList = Pick<StoredCategory, "id" | "name" | "version">;
+export type ActiveList = Pick<
+  StoredCategory,
+  "id" | "name" | "version" | "qualifiers"
+> & { observed_at?: string };
 export type Detail = Task & {
   kind: "detail";
   editor_times: EditorTimes;
@@ -81,6 +84,18 @@ const clock = (v: unknown): v is CivilTime =>
   text(v.local) &&
   text(v.offset) &&
   typeof v.ambiguous === "boolean";
+function qualifiers(value: unknown) {
+  return (
+    value === undefined ||
+    (object(value) &&
+      Object.values(value).every(
+        (entry) =>
+          object(entry) &&
+          text(entry.label) &&
+          (entry.group_id == null || text(entry.group_id)),
+      ))
+  );
+}
 
 // Validate the wire shape used by the editor. Rust owns domain validation.
 function extensions(v: Record<string, unknown>) {
@@ -153,6 +168,8 @@ export function readResult(input: ReadInput, value: unknown): Detail {
           list.id === value.list_id &&
           text(list.name) &&
           text(list.version) &&
+          (list.observed_at === undefined || text(list.observed_at)) &&
+          qualifiers(list.qualifiers) &&
           unassigned === undefined)
     )
       return {
@@ -206,7 +223,7 @@ export async function getTask(input: ReadInput & Owner) {
     input,
     await invoke("dispatch", {
       op: "get_task",
-      input: { ...input, include_list: true },
+      input: { ...input, include_list: true, include_list_revision: true },
     }),
   );
 }

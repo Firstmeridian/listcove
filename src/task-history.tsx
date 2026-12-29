@@ -1,3 +1,4 @@
+import { useCategoryLabels } from "./category-labels";
 import { scopeOwner } from "./filter-scope";
 import { useDraftSelect } from "./controls";
 import type { useActivation } from "./activation";
@@ -29,6 +30,7 @@ type EventRecord = {
 };
 
 type Categories = {
+  listLabels: ReadonlyMap<string, string>;
   lists: Map<string, Category>;
   tags: Map<string, Category>;
 };
@@ -58,9 +60,7 @@ export function displayValue(
   if (field === "list_id" && typeof value === "string" && categories) {
     const list = categories.lists.get(value);
     if (list)
-      return (
-        (list.id === "inbox" ? t("收集箱", "Inbox") : list.name) + " · " + value
-      );
+      return (categories.listLabels.get(value) ?? list.name) + " · " + value;
   }
   if (field === "tag_ids" && Array.isArray(value) && categories) {
     return (
@@ -134,12 +134,14 @@ export function TaskHistory({
   const eventSelect = useDraftSelect(eventId);
   const fieldSelect = useDraftSelect(field);
   const updateTask = useEffectEvent(refresh);
+  const { lists: listLabels, targets } = useCategoryLabels();
   const categories = useMemo(
     () => ({
+      listLabels,
       lists: new Map(snapshot.lists.map((item) => [item.id, item])),
       tags: new Map(snapshot.tags.map((item) => [item.id, item])),
     }),
-    [snapshot.lists, snapshot.tags],
+    [snapshot.lists, snapshot.tags, listLabels],
   );
   // Keystrokes in the surrounding editor should not reformat every event.
   const activity = useMemo(
@@ -246,7 +248,7 @@ export function TaskHistory({
   const preview =
     selected && field ? displayValue(field, value, t, categories) : "";
   // Bind just the referenced names shown in this preview, on activation.
-  // A move into another group doesn't change the name or ID shown here.
+  // Only a group that qualifies the displayed list belongs to the gesture.
   const reviewedNames = () => {
     if (field === "list_id" && typeof value === "string")
       return { [value]: categories.lists.get(value)!.name };
@@ -365,6 +367,9 @@ export function TaskHistory({
                           eventId,
                           field,
                           preview,
+                          field === "list_id" && typeof value === "string"
+                            ? targets.get(value)
+                            : undefined,
                           !!discardWarning,
                         ],
                         () => restore(eventId, field, reviewedNames()),

@@ -36,6 +36,7 @@ localStorage.setItem(
 let notify,
   expires,
   dragRead = 0,
+  holdDrag = false,
   holdRow = false,
   replaceAtRead = false,
   serial = 0,
@@ -87,6 +88,9 @@ window.__TAURI_INTERNALS__ = {
       args.input.sort === "manual"
     )
       dragRead++;
+    if (holdDrag && args.op === "search_tasks") {
+      await waitFor(() => !holdDrag);
+    }
     if (holdRow && args.op === "search_tasks") {
       holdRow = false;
       await waitFor(() => document.querySelector(".tasks")?.inert);
@@ -245,7 +249,7 @@ async function exerciseDrag() {
   (await find('[data-nav="list/' + context.list + '"]')).click();
   const order = () =>
     Array.from(
-      document.querySelectorAll(".tasks:not([inert]) .task-row strong"),
+      document.querySelectorAll("[aria-busy=false].tasks .task-row strong"),
       (node) => node.textContent,
     ).join("");
   const handle = () => document.querySelector(".tasks [draggable=true]");
@@ -286,30 +290,48 @@ async function exerciseDrag() {
     input: {},
   });
   const previous = dragRead;
+  const pending = mode === "drag-pending";
+  holdDrag = pending;
   notify();
-  await waitFor(
-    () => dragRead > previous && order() === (stale ? "BAC" : "ABC"),
-  );
-  const transfer = () => {
+  const fresh = () =>
+    dragRead > previous && order() === (stale ? "BAC" : "ABC");
+  if (pending) {
+    await waitFor(
+      () =>
+        dragRead > previous && document.querySelector(".tasks[aria-busy=true]"),
+    );
+    const root = document.querySelector(".tasks");
+    trace.gripOnly =
+      !handle().closest("[inert]") &&
+      Array.from(root.querySelectorAll("button")).every((b) =>
+        b.closest("[inert]"),
+      );
+  } else await waitFor(fresh);
+  const transfer = async () => {
     const dataTransfer = new DataTransfer();
     const send = (node, type) =>
       node.dispatchEvent(
         new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
       );
     const from = handle();
-    if (!send(from, "dragstart")) return false;
+    const started = send(from, "dragstart");
+    if (holdDrag) {
+      holdDrag = false;
+      await waitFor(fresh);
+    }
+    if (!started) return false;
     const to = document.querySelector(".tasks .task-row:last-child");
     send(to, "dragover");
     send(to, "drop");
     send(from, "dragend");
     return true;
   };
-  trace.accepted = [transfer()];
+  trace.accepted = [await transfer()];
   await release();
   if (stale) {
     await waitFor(() => document.body.textContent.includes("本次操作未执行"));
     release = await press();
-    trace.accepted.push(transfer());
+    trace.accepted.push(await transfer());
     await release();
   }
   await waitFor(() => order() === (stale ? "ACB" : "BCA"));
@@ -317,7 +339,11 @@ async function exerciseDrag() {
 
 async function exerciseDetail() {
   if (mode.startsWith("row-")) {
-    const apply = mode === "row-unrelated";
+    const apply = mode === "row-unrelated" || mode === "row-unique";
+    const matches = (name) =>
+      document.querySelector(".task-meta span")?.textContent ===
+      (mode === "row-qualified" ? name + " / Before" : "Before");
+    if (context.parent) await waitFor(() => matches("Work"));
     target = await find(".tasks:not([inert]) .toggle-complete");
     await waitFor(() => document.hasFocus());
     target.focus();
@@ -325,15 +351,18 @@ async function exerciseDetail() {
     await waitFor(() => trace.keys.length);
     await window.__TAURI_INTERNALS__.invoke(
       "dispatch",
-      apply
-        ? { op: "update_task", input: { id: context.task, notes: "later" } }
-        : { op: "rename_list", input: { id: context.list, name: "After" } },
+      context.parent
+        ? { op: "rename_group", input: { id: context.parent, name: "Home" } }
+        : apply
+          ? { op: "update_task", input: { id: context.task, notes: "later" } }
+          : { op: "rename_list", input: { id: context.list, name: "After" } },
     );
     holdRow = true;
     notify();
     await waitFor(
       () => trace.inert && document.querySelector(".tasks:not([inert])"),
     );
+    if (context.parent) trace.pathChecked = matches("Home");
     window.addEventListener(
       "keyup",
       () => {

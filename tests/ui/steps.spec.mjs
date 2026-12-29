@@ -1,4 +1,4 @@
-import { test, expect, draftCategory } from "./fixture.mjs";
+import { reviewedList, test, expect, draftCategory } from "./fixture.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -388,6 +388,7 @@ async function saveAndReopen(app, ui, current, withFile = false) {
           path: app.files.open,
           expected_version: version,
           ...(await app.owner()),
+          ...reviewedList(current.list, true),
           expected_list_version: listVersion,
         },
       ]);
@@ -417,6 +418,7 @@ async function saveAndReopen(app, ui, current, withFile = false) {
       title: stepTitle,
       expected_version: version,
       ...(await app.owner()),
+      ...reviewedList(current.list, true),
       expected_list_version: listVersion,
     },
   ]);
@@ -539,7 +541,14 @@ test("草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名
   const duplicate = await refreshTarget(app, id);
   expect(duplicate.revision).not.toBe(current.revision);
   expect(duplicate.task).toEqual(current.task);
-  expect(duplicate.list).toEqual(current.list);
+  const suffix = " / " + name + " · " + a.id.slice(0, 8);
+  expect(duplicate.list).toEqual({
+    ...current.list,
+    qualifiers: {
+      "zh-CN": { group_id: null, label: "无分组" + suffix },
+      en: { group_id: null, label: "Ungrouped" + suffix },
+    },
+  });
   await expect(
     app.page.locator('[data-nav="list/' + other.id + '"]'),
   ).toHaveText("无分组 / " + name + " · " + other.id.slice(0, 8));

@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.mjs";
+import { reviewedList, test, expect } from "./fixture.mjs";
 
 const step = "核对保存结果";
 
@@ -49,7 +49,7 @@ for (const deleted of [false, true]) {
       const meta = app.holdNextReply("workspace_meta");
       try {
         await app.notify();
-        await meta.received;
+        const { revision } = await meta.received;
         await expect(
           app.page.locator('[data-nav="list/' + list.id + '"]'),
         ).toHaveText(list.name);
@@ -58,7 +58,12 @@ for (const deleted of [false, true]) {
         expect(row.active_list).toEqual(
           deleted
             ? null
-            : { id: list.id, name: "新清单", version: changed.version },
+            : {
+                id: list.id,
+                name: "新清单",
+                version: changed.version,
+                observed_at: revision,
+              },
         );
         await expect(button("所属清单")).toHaveText(
           deleted ? "请重新选择清单" : "新清单",
@@ -74,6 +79,7 @@ for (const deleted of [false, true]) {
             title: step,
             expected_version: task.version,
             ...(await app.owner()),
+            ...reviewedList(changed, true),
             expected_list_version: deleted ? null : changed.version,
           },
         ]);

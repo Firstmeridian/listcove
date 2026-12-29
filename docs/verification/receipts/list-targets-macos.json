@@ -1,0 +1,2670 @@
+{
+  "date_local": "2026-12-30",
+  "timezone": "+08:00",
+  "scope": "local isolated macOS verification with synthetic data, not GitHub checks or installed-app verification",
+  "historical_head": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+  "baseline": {
+    "source": "working tree including untracked files",
+    "sha256": "9ec8c59a3d4b12492b1d5294aaaf1723e47b174f5e390600f4d8581fec4603cb",
+    "non_document_files": 188,
+    "with_docs_sha256": "7e0e654f9e627c7d1f96b963224cdfb476bafa9637a4004722dd6fc6a9e7c9ca",
+    "including_docs": 248,
+    "handoff_comparison_sha256": "ddbd65b672e7ecce5ae8329b361ef111153e6068102bde849c33bc32ae9bdda3",
+    "collection": {
+      "titles_sha256": "311d15b73048bf9be4e1aa53072870ad2cf3e9f3d285a10d5ae35f739455f0ac",
+      "titles_and_ids_sha256": "c5766bbb28ea91f8ef10ebd7ca395f002b12859ddf6031c51c4b0332d7a907a9",
+      "count": 643
+    }
+  },
+  "candidate": {
+    "sha256": "85ca6ca57ccfabd9724c8967f59d16904b09bbff9d6302b8146dd3a3d01270b5",
+    "non_document_files": 194,
+    "changed_files": 46,
+    "files": {
+      ".github/workflows/desktop.yml": "2d6a243ce90c69d01fa5dddbf1ec783e6ea15ef34fb5035e4277e962f5332dd1",
+      ".github/workflows/pr.yml": "0e38f0f7124b79f920d026f9db91ed6429633d539a3a1234e616fd2246a2bd61",
+      ".gitignore": "0acebdb9b652d88f2490f8fe96d19c9a23bfdbe5eaf454fde16272e9c7aa4402",
+      ".npmrc": "3b88d1057add6f92ec23dc22dd017e312ded13a042deb0ba6f08bad85d936456",
+      ".nvmrc": "e0a62e13470199467d2410d16633b0a3438dd08104b6718461419482e280b331",
+      "Cargo.lock": "5c5d8bc73b6c44094af8122098215969be719b69c651c0a86a8d259c8c4d2199",
+      "Cargo.toml": "6c55d6bee2fbecf8f24e439e39ed2a255dafe939fbd4ce798c761b6cea89c00c",
+      "LICENSE": "152b2917df0c6a2f46734d053c735421617f6b395e0ce9e0d8649f21a41d320d",
+      "crates/core/Cargo.toml": "6be47706c04f1748b3fd0c0ada65849f3c5871368ac502797c63b69e3de86d23",
+      "crates/core/src/commands.rs": "4eaae24aa69f9fcc35ea50e984f0a36e8add49e2ed2bca620ff3429ed3dffae6",
+      "crates/core/src/editor_time.rs": "91f92ad30b4bc9b8b28ebb86fbc6e402eb135d9cb3e74d8f5636769d41e8fbde",
+      "crates/core/src/exchange.rs": "4be31288bf681a3630a8ec1b669510ea7f9bc00162ab68e518f56934dd42ebd1",
+      "crates/core/src/history.rs": "5a3587749b546d3585ebb007a3dd7856ca2b6dc4f905f6fdefc03b0feec96214",
+      "crates/core/src/lib.rs": "3f4c57ecc72702f83d26fa54095d7ce0854ff93e967d271c0141b8405ee6ed93",
+      "crates/core/src/list_labels.rs": "61eac5ea1400081e36b08f03878115b15c93e23e74110bbfa74feb40ee02f6cf",
+      "crates/core/src/model.rs": "138660017322a7a927c7536356be2b815504c966766bef4fe9cf49b275680c05",
+      "crates/core/src/query.rs": "29e14f8f4848771364e194236add3f8676b78a9f4bb2fc48298e59360f1ee897",
+      "crates/core/src/recurrence.rs": "a050ffb6dbfb8152274b383bf9f9a5c643ca5f59226e94a90c17c35c0fb33aa4",
+      "crates/core/src/transfer/archive.rs": "5d7802af404d6dd43f8ef2826ee4611c1f00973a877df6eabe4838bbea25a8a7",
+      "crates/core/src/transfer.rs": "bd7121b49d0eb3d324bc0b37c02fa47d8a7ead13af2991d937c9d5890c568b05",
+      "crates/core/src/zone.rs": "c3fa41c6c048f16e16c4732c4703842a93e887027f4b3b146883f2930ae0a291",
+      "crates/core/tests/archive.rs": "7ff7e83c8588667edbdd79a589d775144a1d38eaebf9d4d26dcafb48f5140c09",
+      "crates/core/tests/concurrent_resolutions.rs": "bf18171965ffc040c1061b7aceede12002ea488386d1233843caf37658df691d",
+      "crates/core/tests/editor_time.rs": "7972c11da996be71d74d5e7d3dc716f58ffd1b37f2c0fe5c18c79ec7c178551b",
+      "crates/core/tests/exchange.rs": "af1f68c1055fea5f90753cfdf8c55b538d1d54c677bafdcbb6a2c6f70aeda74b",
+      "crates/core/tests/initial_history.rs": "70b3fa56ad2d26ebcaea9d51cc6cee33b195aedc22e5c2dcae29d1fba7e5e3fa",
+      "crates/core/tests/scoped_exchange.rs": "2fd59806d6f37d75230e68cdc0b6748246150e7eeb8fde33278b2beda997edf2",
+      "crates/core/tests/step_conflicts.rs": "f5c44caf220239632707af3a6b9e0baa97dfbd4582431dbf6a4d91af038c1205",
+      "crates/core/tests/view_version.rs": "71dbbe22574c521883a493822c14f2019fdc9d7c5eeb89f8fb7535c705c6f3dd",
+      "crates/core/tests/workspace.rs": "93372bc74bd44f5a6272167c6091ed579038bc540f94502476b6b66399befe5f",
+      "crates/host/Cargo.toml": "36f63671062e9b4e0a0470cfdd43b2129396f09122f9cfe99b14ad50c43f9a6d",
+      "crates/host/examples/form_driver.rs": "e7fdb0a5b9fbfb1a694413b48f421b8c48261d18b3b22a5671a7d903a78efe55",
+      "crates/host/src/access.rs": "681440b48f3a5febfe8660f6dd2a63c90468db5a2ec63d3f2dd0868c637790fa",
+      "crates/host/src/files.rs": "1fdccf4c45c87c63f6767fc69c5c240a40eda9ad20c59f64053728041083bc05",
+      "crates/host/src/ipc.rs": "62f32c19e87f6d230c6864602b98c43eec254a4978677ad219290dfb291a890b",
+      "crates/host/src/lib.rs": "40fdfa3b5506932e272d8a335250a39cfc5a2341c0bfbeb93f8c7f6ad729ba58",
+      "crates/host/src/reminders.rs": "d8c323f659537c6af62ba7c5f5467f7d2abd72bd948a5a10d0cb8f741f30828d",
+      "crates/host/src/schema.rs": "1156bfc9e4617c31fe3485419d7c83207fefd9c4a85d538b8cf40ed95691d701",
+      "crates/host/tests/contract.rs": "274ac7b8d8ee930f8991bcc2b11945c246a982821051fe39f412c13189b3cb22",
+      "crates/host/tests/exchange.rs": "6008c9b4a5906fd43b4104960ec52772054e519050072f6c2ad784d58659645f",
+      "crates/host/tests/issuance.rs": "e60cff81558ecc291bfe4bcfbcc9490bfd1648f7136a9e1e61d31b20a4d8f061",
+      "crates/host/tests/list_evidence.rs": "7e73b93a305dc69cb46ba714b2be98575c1a55c4539407d9b9ccbcc397a2e248",
+      "crates/lan/Cargo.toml": "0b1c40af3ae035d9649719243f9c69f41cca559ca1e1b9a9b3e9838d37981827",
+      "crates/lan/src/discovery.rs": "9080bf28b027ee217ff14c0f54bf7789a0a62ad9af5394dc06b2a28e8594a600",
+      "crates/lan/src/identity.rs": "e6067e161316dd90d40e5725d017938d5c1d267ed0b8b22b932c3d67d0bb11e3",
+      "crates/lan/src/lib.rs": "eaa3bfd0d6a5502c22487778e644f2632732ba7e1df8d1026080704b093fc484",
+      "crates/lan/src/protocol.rs": "cf807433739acf16b70e9b424568ac665fe53bd875426855daf87542a6af2745",
+      "crates/lan/src/state.rs": "3054e58f17d4caf4559c637c5ff87929e3a2ef540affa28d25f430d78ffa6754",
+      "crates/lan/src/wire.rs": "238b10dffd9852d4cc1f732c72fa6b16a131e2e7d20372b17d49b433cc221e2c",
+      "crates/lan/tests/peers.rs": "fdc8846fd93f648d4da1ceadd249b15a0f8839c629e3eb041bafd59af8e89f07",
+      "crates/lan/tests/workspaces.rs": "9e978b2df0165d9cba31ad60c06559f16d58e34676e4102aae360d7bb5a60209",
+      "index.html": "b669b8ba63d4c6df784d5f8c8ba1a7b57666fea7104523e8cdb05c3ac0387bf9",
+      "licenses/Unicode-3.0.txt": "b4c0ae8ef04f7059f96ce5bbe0467f9fe6f6d81bbe13517701dfeb961fb4d0b6",
+      "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+      "package.json": "5c957225b3bcd5604d96cba4a71c00badcfd426f2d2651fde04a66a5b82ccdfa",
+      "playwright.config.ts": "9fd2d6e0c700f55402d8d1a5816ca6107c0fa7a2992de813fbff897a2f46cc2d",
+      "rust-toolchain.toml": "7b16a1848c7f6d33fa6f19eb638f590069b46300c8e247c59802b858b4c48cf9",
+      "scripts/notices.mjs": "b518894310efc8fa96d2143a840b3c6bee32bb22c6a2986193a3d6f8b0754249",
+      "scripts/platform/build.py": "088e315a676a1cb8ca96d3e0b15de8e2d391eb0d3bf2f67d7fc0267447e98ebf",
+      "scripts/platform/candidate.py": "46933f299305b0177e1e87db8d4da1cf8f3038b661d97c1cbf5e832cc2c5334d",
+      "scripts/platform/install_smoke.py": "fdf512272fa7eb45df125f3ef3b76fd7226b86cbc7030cb6801b755a79a4a3e7",
+      "scripts/platform/macos_reminders.py": "7adc1766e1d267da70ceb6483aeae90a74203caf5f27fc81313a3984a51f8c09",
+      "scripts/platform/macos_reminders.swift": "40b9d88e20e7faed415530fa583bbd0bcc524bd573645d3018a8d233355d5598",
+      "scripts/platform/test_candidate.py": "7fe21f27e78443d777d7a5fa951ebf80cc54fa6d9a8de9a7e6da1b7c8f02f96e",
+      "scripts/platform/test_webview_runtime.py": "7546e845c339605e21f9e10cc3f1271edcc3527767ff78c8b1abced3714b830c",
+      "scripts/platform/webview_runtime.py": "d39655c84b71e9df28d17dc870334cb42f5367506f612229f63df1d9f5a6f0a3",
+      "scripts/platform/window.swift": "63d0564ddcddaf318c52cc1e07de9d7d08c1300a83d23cbe53d2c8c2f0799993",
+      "scripts/platform/windows_notification.ps1": "433144c77522e185775b958febeeae8a182b9c8b1325b302524007bcd16c0543",
+      "scripts/platform/wslg_runner.py": "811d1cdb6cc34b91a3676584006360f3999e209d949582e244bd3053e193c90f",
+      "scripts/platform/wslg_smoke.py": "935f170aba3e27988384fe77a3b4bcfd4b82f54d73148953ecc856814fcd6f13",
+      "scripts/verification/detail_projection.py": "2a447683af0bdc443bc03731635d370c71080838e6d19cbd95aea289d8fcd883",
+      "scripts/verification/list_directory.py": "830a23b51b600771e02bd05e5bbee4a6a9272b9e3832e75bb20d07beb5a3e2e6",
+      "scripts/verification/pr_check.py": "03930b581afb5cf62165b5d9c1b25cc95e80718cb00f90fa39adc7cfbf6897a4",
+      "scripts/verification/test_pr_check.py": "d0633e59c93fd21a49fc05902f9d609fb28394e4ce9b04993a084ef36f88286e",
+      "scripts/zone_cities.py": "11f49282c256668692b70cbd6b572c73c93397798f84b3775f8d9cec051f70a9",
+      "src/about.tsx": "7483e6859e11fe8bb98e4ae9ce21c7dd194aba5ded30cf421c8f83769ff0421a",
+      "src/activation.tsx": "79f51cbe01c4bb94f6c91b7850b8bbd548c69b7c3a3571253703ce3523832633",
+      "src/calendar.tsx": "1aada6013b8bdb8dc700186f35bafc14fa8e305472bbb5a6211af86239b3c910",
+      "src/catalog.tsx": "b9e21087c89aeb6770fdab093179ebc25cd1aebaf4b16a4effc47136232cb1fa",
+      "src/category-labels.ts": "ec6981831dc08307baac22dd29b7959f78f64444aca7fc227c7ffe93ac02812a",
+      "src/controls.tsx": "16100352013724384c6aa8f63a83ed0e4b5a251985e146b22af3f7df39f290d8",
+      "src/data-settings.tsx": "1b9248cf39bf138acb630405207d7b7f699fcfbb213eae412449522841ef479b",
+      "src/desktop-time.tsx": "ac243fb39f745eaa65a35895b023d6cc2f93fdcd95fe23b1fd55597ba4a99b37",
+      "src/detail-session.ts": "c6432ec72c191a9babc69f6c6a2662b8418616206ac76c48df8d2a4733e19016",
+      "src/devices.tsx": "edbb8beab7c5e546a837df1ac220e5f304e87fc8254cd19a6fa5d9652254f64c",
+      "src/editor-clock.ts": "a078fa93a2c088111d98bf30a7e0bcfe15eb561dc899f9dcb53fd365ef27e5ba",
+      "src/editor.tsx": "f462ecad10eecec69d6704d14b5a7efcc9a508f9ed05a2b33957fefca1c8c52b",
+      "src/entry-return.ts": "aa3422cb3eeb45065b2cf6745cb96f7cc02657fb2db2ece340abc87ad57ecaf3",
+      "src/extras.tsx": "aa807e64c640ce640b838dee58fcab00b0d87ffd7867105420e1e4c2fd4c22ed",
+      "src/filter-scope.ts": "e3b5bf2ea94a19d6eb932717716f3d579f74f54e4308e4af47b6396ba6b04ef3",
+      "src/insights.tsx": "454c8728824af39f5801ce09a5b3ce68273ab9406fe14804ca7920a76a512d2b",
+      "src/issuance.ts": "3ed4136b5ab23e112dcaecd0d3d4c3eeb2723a511f69604c2958e12f0d0f4936",
+      "src/main.tsx": "f291fa85ccf4997e5f8998bfb8876770aa17fbff7c0fa6314db9e838680043cd",
+      "src/model.ts": "960e4210d6beaae68f542a9a68467662d60da536f836ecbeea24cf291f5f486a",
+      "src/navigation.css": "dd7a0449c144836e9783afccef09e668157061243bdf45f19a0c9a5a3940284b",
+      "src/navigation.ts": "51b0006a4c2c03527ac63afcfefd8a34fe9ce982e686ebfd5d385e4648f2e2d4",
+      "src/page-help.tsx": "cbd005ba0908c374a8ab21edeadc792d6b406ed80e145e15f1614f7022dbbf49",
+      "src/query-read.tsx": "857b50da50539c62719e09b19f723de6cdbfd2b03d9432245d048c84e66077d5",
+      "src/settings.tsx": "32feef601181b89d58c66744bbc71599f308db144e79cba8d04fdc8d2f0cfa4d",
+      "src/style.css": "e3d103c4f6d508f8a98a43495ed8674903d55d7f3dae3c7922ec7827a5e37a14",
+      "src/task-command.ts": "be20d6a100178c42cbe2828916485d75321fe1619ef01f94ff646ce8df1044d3",
+      "src/task-history.tsx": "4a4f1360948c67c2696dcbbf041dcc75bb0ea58b482373bcc96155a4967ee9ea",
+      "src/task-list.tsx": "62ee7561af557894904dc6dcd0e0b66a52d9cfde66161efeb754fb0c939f345a",
+      "src/zone-cities.json": "e81c43e9b05e2079f724976ec77e4065a8206a4a4523d00d513b7592f21d91a1",
+      "src/zone-picker.tsx": "b67901da363f3ec8639ef2d1fa6ba3df0ae6e582ae9790a50ab49693605ed2bf",
+      "src-tauri/Cargo.toml": "f170cf2bcac551d320b5974a069075d563a88c9119636e85f95dcec745823f4f",
+      "src-tauri/Info.plist": "7d789f2c57750344ac758ccd0b0e0fd298fe5238638272ba1287bdf20eb0750e",
+      "src-tauri/build.rs": "d1b88f825f7dd9aedbd0dcf7275b13f74aa530331e7f72d2af491b916570c6e1",
+      "src-tauri/capabilities/default.json": "d99f6f89bd28d440c3324c20e7da042ca6e7fe868cfdebffc63661136cdbbec9",
+      "src-tauri/examples/desktop_pair.js": "74f7adda52053371f4f9962288564acd22e28105f03343337f72050f626805b7",
+      "src-tauri/examples/desktop_pair.py": "d9e1fb7fe2fbfef935fc79cda0b3f34395e9c1588ea2f81b6c864c8d86e50bd3",
+      "src-tauri/examples/desktop_pair.rs": "97568a76c720e92e3459b0c658e34d244795046575177bd5a1c2a0e0c8bb5a69",
+      "src-tauri/examples/native_forms.js": "b360016695779b76e99c7910169911402e4e17abedbcfa0cc1f19238918c59ae",
+      "src-tauri/examples/native_forms.py": "8cad8817cfbaf4137aa38fab1a838244e291dfca53cc164c4521210d2c407243",
+      "src-tauri/examples/native_forms.rs": "7545bb9d60fab25718c5b2c6d2f753b88acff40f744922788767e761e1e7a096",
+      "src-tauri/icons/128x128.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+      "src-tauri/icons/128x128@2x.png": "b0e041a41b8c195fc9316b2e26890e8f84c18462a91a59dbd8686f1e9f8dfcfb",
+      "src-tauri/icons/32x32.png": "d2c7e89ac6b3c00b8f9f918fd4fd21262321cf913b1b70cb69668b3e1f584322",
+      "src-tauri/icons/icon.icns": "7330151019e239e42be4ab901cbc544ab4dfbd49a5cad0d5bd3ebec428c09c41",
+      "src-tauri/icons/icon.ico": "bd5cb228b108314b9b651fb10141f1103c587c92eb21765f6da55493e2a690fe",
+      "src-tauri/icons/icon.png": "0f1bbf2ed5aa2c2ca187e000ef631359afe2d3c1116db703c8e58f8d9ec10430",
+      "src-tauri/native/notifications.m": "30976d4822e983f74af29a4c2f65becc4649181fc0c9377ff47cfa94dd2edb5a",
+      "src-tauri/native/notifications.nsh": "7bb59bf2693ac55f783a267dc27f91550c0bbcc1bd68b47188ffc729a09d6311",
+      "src-tauri/resources/licenses/README.txt": "fd6a9df1b5e66d547746ce2546d9fcd7b7618d1db87805b26333bacaa46c7c1f",
+      "src-tauri/src/about.rs": "bad2ba90ca527c6835046d0c96bd61bd4e226c0cede1fb1bee355b30fc5f0b48",
+      "src-tauri/src/lib.rs": "f8a4b87185a1fd404f063ddf6f569a051ba4e096e466b0fbd9540076380b1be8",
+      "src-tauri/src/main.rs": "9fc0588e56a6036ffbd131467d3c1ef9ceb327c2023cedf8827e0d4542f0c079",
+      "src-tauri/src/notifications.rs": "2fdb26f3128327056d0e993b127e3df6e1e7079e6791a4e68c3a4d14ee8c1678",
+      "src-tauri/tauri.conf.json": "351296a31d5d3dda4f61e6e130b40dda9e2314ba785cb303e818317d8afec84e",
+      "tests/detail/commands.test.mjs": "ea5e199956ede78bf37672fca79a41c3c17209fe0b4f8ff932faceccd4b3c359",
+      "tests/detail/contract.ts": "2d492e7ce841059d2bf03db2b42144dcea07e12c44faf41d8713cba8e2ab30e8",
+      "tests/detail/mutations.mjs": "377eaeff46853d2aae649b1d7ac04455b83baf4e8ad8cb2574914c1d735716ce",
+      "tests/detail/sequences.test.mjs": "d40e7b2f4287457bf6df9bf10993ba0e1864d243a25670de79d2581d43888890",
+      "tests/detail/transport.test.mjs": "f0053f63defb34da2487833572bf98a2890c8f49a05266b99a67007fb9213486",
+      "tests/native/macos/enter.js": "633865917a8dc953cc36dcbbdd855ff69fd74ef4dc819b23d6922a0795dfb976",
+      "tests/native/macos/enter.py": "97446a8693cb5debc017fab6039a658d7669f5b01473b2055e764b41f117b13a",
+      "tests/native/macos/enter.swift": "b38ed08282dd9912514e6f6e9be9a26f54a8b3c2b4d85feda401a30c64138611",
+      "tests/native/macos/invitations.js": "375a9ecc97fd7a5d498016649fe00baccb1ec724e3719b16e5d2a74157888742",
+      "tests/native/macos/invitations.py": "a481d1fac006b9ec8e21352d8d26f38c8e66b68d3185e48fe29f88962532fc21",
+      "tests/ui/about.spec.mjs": "2c72894c73bbf4f1741993354650aac27ce9602b8f41ec63c88d8fcb8fd26a63",
+      "tests/ui/activation.spec.mjs": "cbba05f6449a22033197d1a709ff88b57a8444ce3bc4fbb361334a756bdd8bf7",
+      "tests/ui/adoption.spec.mjs": "4f8870d6dc4b98e3651bd900e33348f22cb222febfebf1505b87a8ead0fb3bdb",
+      "tests/ui/calendar-focus.spec.mjs": "d607edadb04ef723656a91bc1f8d87dc3a9d7a3a1353da439f7455df39ec41e4",
+      "tests/ui/calendar-return.mjs": "614336bd00edc775ec696d03dde85550304e80ef1afbed12ec2a46744de57dd8",
+      "tests/ui/calendar-scope.spec.mjs": "862b2af33a2238cf089a286bc96a3c54729abcc1104fb88d20016aa918007c8d",
+      "tests/ui/catalog-sync.spec.mjs": "50fefb12dfa0cf3a2e7148f90b2b1bfc3d8e0ed72dbeaa3b00559bd6ef3c0e48",
+      "tests/ui/choices-input.spec.mjs": "ada746c281f7d22166153b8543ddc732f2ccbc85175428de8c800e8acc71b2e6",
+      "tests/ui/conflict-activation.spec.mjs": "c13f8a06ee695961a30467e7cc17fcd1fc051bfc388b17e8d1ef425455168ada",
+      "tests/ui/detail-actions.mjs": "a78f94ec4d86778dc0192c8c294a54fe7ec034d13b39d5df1adb9049932dc574",
+      "tests/ui/detail-first-draft.spec.mjs": "d4d757fc86d2298aee0aa8063ea5b57d9f2f613748f6d10ce621aad1f5d5aa17",
+      "tests/ui/detail-order.spec.mjs": "c19b544ac1ff458fd8757f382415c4ee6e39bf6467c44b6034ab932088bec89c",
+      "tests/ui/detail-recheck.spec.mjs": "de198ab1af574b67197177be1ffb2cfa57e40d87d9e21703dc20eac0037d4bf0",
+      "tests/ui/detail-refusal.spec.mjs": "e01b80cc46ba832ba18e3204a0060e487eaa07e8ee509163f2bc10975e157ab6",
+      "tests/ui/detail-retry.spec.mjs": "976510b53a288669dcf48d44f79c1067f3bbc7c900d0193669d83af5da4fff9f",
+      "tests/ui/detail-session.spec.mjs": "756d9bcabe478a37b65ed9a36700e4e4ddcf2b3ffa385ff839e29124cc3d49c2",
+      "tests/ui/detail-writes.spec.mjs": "c8c01c5b346214338ec47e09386918ad9bfe05e2662ce73ec974d5bb0ec465ea",
+      "tests/ui/devices.spec.mjs": "74d8edee045a9cf64f9b63acfc32e2f85b0262f631991f3457fbf80c6389dc7c",
+      "tests/ui/drag-source.spec.mjs": "e1dadb6618eef179bdb081f8a50380359241b62c09a53ae1957f59384164f4d4",
+      "tests/ui/editor-boundaries.spec.mjs": "9d873b68707e1fe6d63e7762f98db9ede7924f5983820bc86594257313d8a4b9",
+      "tests/ui/editor-drafts.spec.mjs": "14f4d7db68ff0ca80f77cef04cbcc80117324ccfa1655212371d268e4d261ee2",
+      "tests/ui/editor-input.spec.mjs": "d93bf96ebe820f75dec18495e90263f32f67c5290cf8f9da7902340578d33d7d",
+      "tests/ui/exchange.spec.mjs": "aea74a82fa0c82540fef44c583598d7349fe06e89201f91ecc981a90435370ac",
+      "tests/ui/file-intent.spec.mjs": "af8e0bbd2a1f7615482c3dd69947554d7686a0f089f9b10fe42dbedaba79a770",
+      "tests/ui/fixture.mjs": "e8e660d5a28377ebfd6247c47260d39f3f33551b9370be5dae78753480949faa",
+      "tests/ui/forms.spec.mjs": "c49abe67a6dcd6d9ca0e6a07d8f373f82ec99d711573ece8433a77ad451f559b",
+      "tests/ui/grant-effective.spec.mjs": "ab0b92b6d8317191603aa1c3d34033e95f500c1ce5bf3b8d8914817fff8f0132",
+      "tests/ui/input-refresh.mjs": "c911cae71450a08a1b40fbe6ca45ff19a3bd87ba87ad4b417e122b702ed3bd71",
+      "tests/ui/invitations.spec.mjs": "9634c1e2b2be5b4e541bfc092cefcc90c660d07ee732258b95911da960725e32",
+      "tests/ui/issuance.spec.mjs": "9797d4aa12b91d49f53677cafba1a88767d797eeffbc9c741734d3893bf9ae71",
+      "tests/ui/layout.spec.mjs": "c249b867ca4fa0f65552aebcc60385e94484539244fec8e39647fd4e3f90b052",
+      "tests/ui/list-boundaries.spec.mjs": "54b99fb9804febbf65f7947180dfacb474de49cd3259e5fe3b5141c0b77141d0",
+      "tests/ui/list-evidence.spec.mjs": "5099b4b279f66c8bff4f875c947f91927b601ee5f5d7fdff6a33e6d93be29cb1",
+      "tests/ui/list-gestures.spec.mjs": "5fc2c6f14a69553a1445e68ab4b4d21b80495837346f65e9700c177af1498d5d",
+      "tests/ui/list-pair.mjs": "95f59b5951b5df4dc082a8e0d22e3dab1fdb9367321a40dc22f94143abfaffda",
+      "tests/ui/mcp.mjs": "90cf481bf5433ce6de480103ac66e06a02be4a8ba1088b926702f6f441185e9a",
+      "tests/ui/modal-isolation.spec.mjs": "91e74b37c0b3bbdbc5506b094028b31000009194e9a3e0433228e82dbe56f2bb",
+      "tests/ui/navigation.spec.mjs": "79f3cde4545ea16406e5e2175449aaf64d44e1a696900da157523d036c3ef44a",
+      "tests/ui/quick-diagnostics.spec.mjs": "d167901492e00c3c07b18ae77c6144076fe82744a4f9c2e7715c5faf586a2eb5",
+      "tests/ui/read-recovery.spec.mjs": "a5dc3616d0d7818640b16d116949edbd4ba814184f2240a127dba80b8723a8aa",
+      "tests/ui/recurrence-input.spec.mjs": "d9d3f1056a31428e8c76564fb0651dc5e0479f86325bd2d609b1701b0d50c3f6",
+      "tests/ui/reminder-order.spec.mjs": "7a993c7c51064bc0e00361b06c2e6e4fd9589777c10933579702b85c3d27865a",
+      "tests/ui/return-calendar.spec.mjs": "2a0c02d04481d4c744be1239f862bb58286e74bac7cf72482c5a5ec9d6194c8d",
+      "tests/ui/return-list.spec.mjs": "e688a875f0916cfc38b0a38505061dbf5d6a79666ca55c53a53fbd61df959837",
+      "tests/ui/revisions.spec.mjs": "8130574bce643ccf589caee48b9fc88a7767eed0a1cb7bddd5058df731a2aefa",
+      "tests/ui/settings-input.spec.mjs": "5fe56fe1c5cdaa6e56fc6018960f023a27eddce42396af878120ed7829169a27",
+      "tests/ui/steps.spec.mjs": "6d763a84331959cd608f45d6a69a1017c749a3f46c60d9e14fdd29acff1e7a88",
+      "tests/ui/task-history.spec.mjs": "dea1a41635e04891c0fc3223de3541121ec20d384c9c1c16cc5137e3a829bea8",
+      "tests/ui/time-zones.spec.mjs": "254f2955c2f650af37e79e4c753d0d43a9aa9f3fa6dce346e159e34ec1ac00ac",
+      "tests/ui/transport.mjs": "2d12a3e145230552f0beeb3f0790c8be92f92c5c6924612715f452ed9a97dfd5",
+      "tests/ui/view-version.spec.mjs": "845f37a6984427f63509d2a3155c9c219d48746299c89546623b9ee4ad696482",
+      "tests/ui/workspace-draft.spec.mjs": "c08b5db6a5dc52f363087fe8c799ece967ab173d5d0e16721097241f0576c247",
+      "tests/ui/workspace-rows.spec.mjs": "5a179b9d32acc824a54118d8cc8e12487e938294c5d9e15d98cab4e40f4f8511",
+      "tsconfig.json": "7af76137e2bc7b0bd598aebf6e2817f5e1437fabcd63dcbe736971c011ac9bfd",
+      "vite.config.ts": "e25d31398ff39df525a7969aa4407d49eeee1be0c77ca2baeb6bfa103520f5aa"
+    }
+  },
+  "tools": {
+    "macOS": "26.1 (25B78) arm64",
+    "sdk": "26.2",
+    "clt": "CommandLineTools",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "python": "3.14.2",
+    "playwright": "1.65.2",
+    "chromium": "Google Chrome for Testing 148.0.7778.96",
+    "webkit": "21622.2.11.11.9",
+    "sqlite": "3.54.1"
+  },
+  "locks": {
+    "package-lock.json": {
+      "before": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+      "after": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f"
+    },
+    "Cargo.lock": {
+      "before": "94d395487624b9d97609ec28f51e2faeb36d3f6221c92f091091dcdce1954a08",
+      "after": "5c5d8bc73b6c44094af8122098215969be719b69c651c0a86a8d259c8c4d2199"
+    }
+  },
+  "builds": {
+    "baseline": {
+      "driver": "5169d0eadb3783d5534abc9afb3479e08c8d627a764ecba0d524eb507750847e",
+      "index.html": "213daf7302b5f185ebe763cd23ffb8dfadd6188eebe3f6321ea4b223459bffc3",
+      "assets": {
+        "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+        "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d",
+        "index-DMyNKv3v.js": "e25e22a7ba54d02f396e84eb283e8f2d529d600f7686a550cc9fe66b94db1a24"
+      }
+    },
+    "candidate": {
+      "driver": "fee372ce855ffa41d2505fc491da9486d3a3032eb60fa5ff1a6ca42b8d26f2e8",
+      "index.html": "b912a86be48df7b6574b1c280b7dee897129b4ffce8322440e08b00293b074e5",
+      "assets": {
+        "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+        "index-CErrXnEM.js": "362c0d3b1c87ecdd3087b1c4262193ea5fe4d8ca1803b35abfaa35853ca2359f",
+        "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d"
+      }
+    }
+  },
+  "checks": [
+    "npm ci --offline --no-audit --no-fund",
+    "cargo fmt --all -- --check",
+    "npm run format:check",
+    "npm run build",
+    "npm exec -- prettier --check tests/native/macos/enter.js tests/native/macos/invitations.js",
+    "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings",
+    "cargo build --locked -p listcove-host --example form_driver",
+    "npm run test:mutations"
+  ],
+  "baseline_runs": {
+    "external_34": {
+      "exit_code": 1,
+      "passed": 23,
+      "failed": 11,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 31.261
+    },
+    "repo_83": {
+      "exit_code": 1,
+      "passed": 32,
+      "failed": 51,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 82.411
+    }
+  },
+  "suites": {
+    "rust": {
+      "suite": "rust",
+      "head": "local-85ca6ca57ccfabd9724c8967f59d16904b09bbff9d6302b8146dd3a3d01270b5",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "listcove-core",
+        "-p",
+        "listcove-host",
+        "-p",
+        "listcove-lan",
+        "--",
+        "--include-ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "seconds": 84.051,
+      "exit_code": 0,
+      "collected": 104,
+      "passed": 104,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": []
+    },
+    "detail": {
+      "suite": "detail",
+      "head": "local-85ca6ca57ccfabd9724c8967f59d16904b09bbff9d6302b8146dd3a3d01270b5",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "npm",
+        "run",
+        "test:detail"
+      ],
+      "seconds": 0.151,
+      "exit_code": 0,
+      "collected": 17,
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": []
+    },
+    "python": {
+      "suite": "python",
+      "head": "local-85ca6ca57ccfabd9724c8967f59d16904b09bbff9d6302b8146dd3a3d01270b5",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "scripts.platform.test_candidate",
+        "scripts.platform.test_webview_runtime",
+        "scripts.verification.test_pr_check",
+        "-v"
+      ],
+      "seconds": 0.693,
+      "exit_code": 0,
+      "collected": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": []
+    },
+    "ui": {
+      "suite": "ui",
+      "head": "local-85ca6ca57ccfabd9724c8967f59d16904b09bbff9d6302b8146dd3a3d01270b5",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json"
+      ],
+      "seconds": 677.334,
+      "exit_code": 0,
+      "collected": 722,
+      "passed": 722,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "required": {
+        "required-review-pending": [
+          "steps.spec.mjs:451 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+        ],
+        "required-unassigned-write": [
+          "steps.spec.mjs:564 打开时已未归属，仅保存备注后可直接添加原步骤"
+        ],
+        "required-client-retry": [
+          "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+        ],
+        "required-client-namesake": [
+          "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+        ],
+        "required-workspace-reject": [
+          "adoption.spec.mjs:182 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+        ],
+        "required-workspace-allow": [
+          "adoption.spec.mjs:148 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+        ]
+      },
+      "required_errors": {}
+    }
+  },
+  "detail_sequences": {
+    "prefixes": 638,
+    "adjacent_pairs": 45,
+    "control_log": [
+      "v24.23.0 return-to-origin: detected at active → move → move (81.5 ms)",
+      "v24.23.0 unrelated-refresh: detected at active → notes (84.6 ms)",
+      "v24.23.0 restored: both controls passed (85.7 ms)"
+    ]
+  },
+  "rust_observations": {
+    "workspace_select_sqlite_version": "3.54.1",
+    "full_backup_bytes": 150998045,
+    "distinct_blobs": 9,
+    "verified_restored_references": 10,
+    "task_counts_with_snapshots_1_0_0": [
+      25,
+      100,
+      250
+    ],
+    "mdns_two_local_peers": true
+  },
+  "collection": {
+    "titles_sha256": "aedd0f3f2fe836c3ac4c979f94c2b26231ce4cc54adad2afa141983ded04ed77",
+    "titles_and_ids_sha256": "0070996abf19072e376bf821d61cfa92531820dfc0b109dfc8086f1a2d3df9ae",
+    "count": 722,
+    "same_collected_and_executed": true,
+    "preserved_title_and_id_pairs": 643,
+    "added_pairs": 79,
+    "passed_once": {
+      "about.spec.mjs › 关于显示构建元数据，复制只含版本和平台，Esc 退出并返回入口": "f0dee3d5e0d9881ce649-974dddb89b4f846f04c6",
+      "about.spec.mjs › 关于读取失败可重试，无 Git 版本不伪造提交，剪贴板拒绝后可手动复制": "f0dee3d5e0d9881ce649-d29ccbc6112fe9666782",
+      "about.spec.mjs › 没有 Clipboard API 的 WebView 可在弹窗内复制": "f0dee3d5e0d9881ce649-2ac55649e4741be2ef4e",
+      "about.spec.mjs › 版本读取期间打开关于只查询一次，晚到的版本同时更新弹窗与设置行": "f0dee3d5e0d9881ce649-aaeb8393ec08a7ceaafa",
+      "activation.spec.mjs › 完成 · 操作期间的离线更新 · 无变化": "2cd0ad4f9489d7432b23-c91f0e9c81ecc690a184",
+      "activation.spec.mjs › 完成 · 操作期间的离线更新 · 开始前": "2cd0ad4f9489d7432b23-90337f4f5d3251d45d40",
+      "activation.spec.mjs › 完成 · 操作期间的离线更新 · 按住时": "2cd0ad4f9489d7432b23-2d97f92c18ada8863fd3",
+      "activation.spec.mjs › 完成 · 操作期间的离线更新 · 无关修改": "2cd0ad4f9489d7432b23-34ecc21ff01c625d8bbc",
+      "activation.spec.mjs › 重要 · 操作期间的离线更新 · 无变化": "2cd0ad4f9489d7432b23-428fa20d55c8e5a85cf0",
+      "activation.spec.mjs › 重要 · 操作期间的离线更新 · 开始前": "2cd0ad4f9489d7432b23-1a9b6dee52e3f7139ff8",
+      "activation.spec.mjs › 重要 · 操作期间的离线更新 · 按住时": "2cd0ad4f9489d7432b23-3db9a8f74adbea37a553",
+      "activation.spec.mjs › 重要 · 操作期间的离线更新 · 无关修改": "2cd0ad4f9489d7432b23-1b73d7dbbea28f448806",
+      "activation.spec.mjs › 步骤 · 操作期间的离线更新 · 无变化": "2cd0ad4f9489d7432b23-1653a90584ed0f788dab",
+      "activation.spec.mjs › 步骤 · 操作期间的离线更新 · 开始前": "2cd0ad4f9489d7432b23-a6481c3655afc7fd5b68",
+      "activation.spec.mjs › 步骤 · 操作期间的离线更新 · 按住时": "2cd0ad4f9489d7432b23-3bfe8097a3e449dfaaae",
+      "activation.spec.mjs › 步骤 · 操作期间的离线更新 · 无关修改": "2cd0ad4f9489d7432b23-7c633e2a7dbdd45a7c4e",
+      "activation.spec.mjs › 步骤 · 操作期间的离线更新 · 空格键按住时": "2cd0ad4f9489d7432b23-0741337174aa8eb6ed00",
+      "activation.spec.mjs › 生成 · 操作期间的离线更新 · 无变化": "2cd0ad4f9489d7432b23-d029eb5c8c9878c94212",
+      "activation.spec.mjs › 生成 · 操作期间的离线更新 · 开始前": "2cd0ad4f9489d7432b23-ada5fdd7617709e14077",
+      "activation.spec.mjs › 生成 · 操作期间的离线更新 · 按住时": "2cd0ad4f9489d7432b23-a2397c66ea5282646b9e",
+      "activation.spec.mjs › 生成 · 操作期间的离线更新 · 无关修改": "2cd0ad4f9489d7432b23-6bec2ad5f3a9302e6a29",
+      "activation.spec.mjs › 生成 · 操作期间的离线更新 · 空格键按住时": "2cd0ad4f9489d7432b23-86f12b099385ba118a23",
+      "activation.spec.mjs › 鼠标按住保存期间，排序确认必须重新激活": "2cd0ad4f9489d7432b23-bfa7da5a78c5072d98be",
+      "activation.spec.mjs › 空格键按住保存期间，排序确认必须重新激活": "2cd0ad4f9489d7432b23-09fe6c1027817cc2c160",
+      "activation.spec.mjs › 旧任务选择手势不能选中改名后的导出对象，核对后的无按下激活仍可用": "2cd0ad4f9489d7432b23-f45891c772b7c995f7ce",
+      "activation.spec.mjs › 按住上移期间共享排列变化，不能改为移动到另一任务前": "2cd0ad4f9489d7432b23-24f87ea491d3360b01e4",
+      "activation.spec.mjs › 步骤已被对端完成，取消按住的文字标签勾选": "2cd0ad4f9489d7432b23-b00977ba2670938449a8",
+      "activation.spec.mjs › 步骤已被对端完成，取消按住的移除操作": "2cd0ad4f9489d7432b23-ca746790501f9614a644",
+      "activation.spec.mjs › 持续按 Enter 产生的重复按键不能越过排序核对": "2cd0ad4f9489d7432b23-2506d90a4190aaac86c7",
+      "adoption.spec.mjs › 通过设备页加入后快速草稿只读，明确放弃后新建可同步": "590a9234985b07392c36-992ddbfdfaee3a94054e",
+      "adoption.spec.mjs › 已有本机任务时配对不能覆盖，原工作区的快速草稿仍可保存": "590a9234985b07392c36-ffbfeeff572ce6fc16d1",
+      "adoption.spec.mjs › 原工作区合并无关任务后，已发出的快速新增仍可写入一次": "590a9234985b07392c36-112cadb2b7d9b5ee4eae",
+      "adoption.spec.mjs › join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用": "590a9234985b07392c36-5628077d5aca1cd32c06",
+      "adoption.spec.mjs › restore 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用": "590a9234985b07392c36-dc9ec5b2f20bd04fb3d9",
+      "adoption.spec.mjs › 配对完成后延迟的客户端签发与备份都不能作用于新库": "590a9234985b07392c36-bc8cb61c6c6d20da5352",
+      "adoption.spec.mjs › 工作区切换后，旧提醒状态迟到也不能重新显示已启用": "590a9234985b07392c36-b7a9b1f88de658bf668a",
+      "adoption.spec.mjs › 恢复后才送达的启用提醒请求被拒绝，新工作区可重新启用": "590a9234985b07392c36-5dddc9bafc610c7e12dc",
+      "adoption.spec.mjs › 只切换工作区的提醒设置，不打断本机时区搜索": "590a9234985b07392c36-daf950a238e7c9494172",
+      "adoption.spec.mjs › 正常启用，提醒状态核对失败后只能刷新，不得再用旧开关": "590a9234985b07392c36-f5f0e6f8390e7ae680bb",
+      "adoption.spec.mjs › 启用后回执丢失，提醒状态核对失败后只能刷新，不得再用旧开关": "590a9234985b07392c36-c389253f892843f3674b",
+      "adoption.spec.mjs › 关闭后回执丢失，提醒状态核对失败后只能刷新，不得再用旧开关": "590a9234985b07392c36-91b326c63cdfe51c839d",
+      "calendar-focus.spec.mjs › 日历先收到通知，保存回执送达时月查询已完成": "c66577f4e330f580a21c-6d555c9b1ee04c5f4d7e",
+      "calendar-focus.spec.mjs › 日历先收到通知，保存回执送达时月查询仍在等待": "c66577f4e330f580a21c-da5574ad7d3573dedb20",
+      "calendar-focus.spec.mjs › 日历保存前同月有无关刷新，正常速度下仍回到同名的第二项": "c66577f4e330f580a21c-d49475c0ec82725e16a6",
+      "calendar-focus.spec.mjs › 日历关闭时仍在刷新，取消备注后回到原任务且不写入": "c66577f4e330f580a21c-55aecabc356945c6ac44",
+      "calendar-focus.spec.mjs › 无截止日期的详情只改备注，等无日期查询完成才恢复原入口": "c66577f4e330f580a21c-ffd5d8ee6efc0039ed79",
+      "calendar-focus.spec.mjs › 改期到下月后返回原日期格，不转到另一条同名任务": "c66577f4e330f580a21c-7d8a35c99377467fc6ae",
+      "calendar-focus.spec.mjs › 日历以较新查询为准，旧空结果先到，任务已移回": "c66577f4e330f580a21c-dd54e0d25c69110ff32b",
+      "calendar-focus.spec.mjs › 日历以较新查询为准，旧任务迟到，任务已移出": "c66577f4e330f580a21c-891589a21effc3dda5d5",
+      "calendar-focus.spec.mjs › 日历保存后月查询失败，原位重试恢复任务焦点": "c66577f4e330f580a21c-20546d880904f0ee3e84",
+      "calendar-focus.spec.mjs › 日历保存后工作区读取失败，原位重试恢复任务焦点": "c66577f4e330f580a21c-ea166fc125cf7c5cd94c",
+      "calendar-focus.spec.mjs › 日历刷新中单独按修饰键，未主动移焦时仍返回原任务": "c66577f4e330f580a21c-8340d7ed665203fce96a",
+      "calendar-focus.spec.mjs › 日历刷新中主动移焦后回到日期格，原查询送达不再抢回焦点": "c66577f4e330f580a21c-5f9487798ae328e88086",
+      "calendar-focus.spec.mjs › 日历刷新中主动点击已聚焦的日期格，原查询送达不再抢回焦点": "c66577f4e330f580a21c-49c0e7b5d3d39de6f633",
+      "calendar-focus.spec.mjs › 日历刷新中主动切页，原查询送达不再抢回焦点": "c66577f4e330f580a21c-e9c8580921f01060b99f",
+      "calendar-focus.spec.mjs › 日历刷新中主动另开弹窗，原查询送达不再抢回焦点": "c66577f4e330f580a21c-63c97c0ea7b79b88b0a0",
+      "calendar-focus.spec.mjs › 日历保存回执尚未送达就按 Escape 关闭，刷新后仍聚焦已提交的任务": "c66577f4e330f580a21c-3bf7046e0d58a3f9301a",
+      "calendar-focus.spec.mjs › 日历保存请求尚未送达就按 Escape 关闭，刷新后仍聚焦已提交的任务": "c66577f4e330f580a21c-91754ee856df84dc71b2",
+      "calendar-scope.spec.mjs › 固定日期仍绑定时区 › 选路径期间系统换区，未等到通知也不覆盖文件，新预览按新时区写一次": "1d8e4e2cb8f22c205f66-a44ecf40ffb3c09af117",
+      "calendar-scope.spec.mjs › 恢复工作区 · single-window · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-d8f3e643453cab31a77b",
+      "calendar-scope.spec.mjs › 恢复工作区 · selected · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-0181b9daec1b6d116f66",
+      "calendar-scope.spec.mjs › 恢复工作区 · today · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-d7078c6f9928cf67f343",
+      "calendar-scope.spec.mjs › 恢复工作区 · undated · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-845dc450dafd5e5ca141",
+      "calendar-scope.spec.mjs › 恢复工作区 · prior-search · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-6cd097b414d164a0fd07",
+      "calendar-scope.spec.mjs › 恢复工作区 · after-switch · 日历、当前筛选统计及 JSON 按同一任务 ID": "1d8e4e2cb8f22c205f66-64e31381a151c83424a4",
+      "calendar-scope.spec.mjs › restore · 切库后旧月查询迟到，按 planned 单日直接导出": "1d8e4e2cb8f22c205f66-75d00ece510bb9200e88",
+      "calendar-scope.spec.mjs › join · 切库后旧月查询迟到，按 due 单日直接导出": "1d8e4e2cb8f22c205f66-c12dc4bc1f6883e12263",
+      "calendar-scope.spec.mjs › 已计划列表在切库后复用当前范围，选中任务核对完成前不能导出": "1d8e4e2cb8f22c205f66-95866391e013dbfec7fa",
+      "calendar-scope.spec.mjs › 预览回执迟到，数据页切库不能把未确定的当前筛选当作全部，重启后明确选择全部仍可导出": "1d8e4e2cb8f22c205f66-a02a228679ce90ba17d6",
+      "calendar-scope.spec.mjs › 已发出的旧导出请求切库后不能创建文件": "1d8e4e2cb8f22c205f66-26a3dacc11254fa32dab",
+      "calendar-scope.spec.mjs › 已发出的旧导出请求切库后不能覆盖文件": "1d8e4e2cb8f22c205f66-d64c3025d14310cabb9c",
+      "calendar-scope.spec.mjs › 选保存路径时自动日期跨午夜，失效预览不得写文件，重新预览采用新日期": "1d8e4e2cb8f22c205f66-7db24693ce4c2039bc14",
+      "calendar-scope.spec.mjs › 切库通知前已勾选，旧选中核对迟到 · success · 不得增删新库的选中项": "1d8e4e2cb8f22c205f66-d6fbdc19a25796b6662c",
+      "calendar-scope.spec.mjs › 切库通知前已勾选，旧选中核对迟到 · failure · 不得增删新库的选中项": "1d8e4e2cb8f22c205f66-540eb5006bf215fa79c0",
+      "calendar-scope.spec.mjs › 切库后在统计与导出提示失效的标签条件，明确移除后保留有效标签": "1d8e4e2cb8f22c205f66-606a844fbde6bde6e1d4",
+      "calendar-scope.spec.mjs › 切库后的截止时刻随已确认时区归日，换区回执前不预览，纯日期保持原日": "1d8e4e2cb8f22c205f66-1d5d211dbd0666ae7e7e",
+      "calendar-scope.spec.mjs › 统计页切库后不接受旧查询，也不将旧版未绑定的全部范围当作当前筛选": "1d8e4e2cb8f22c205f66-aefd435d6430a484cc82",
+      "calendar-scope.spec.mjs › 旧日历的统计请求送达前切库，新目录回执迟到时也不能将新任务计入旧范围": "1d8e4e2cb8f22c205f66-21f1322f20111a3948ef",
+      "calendar-scope.spec.mjs › 另一个目录恢复相同快照，工作区和修订相同也须拒绝原写入者的统计、预览和保存": "1d8e4e2cb8f22c205f66-1cbab631fd820adba75d",
+      "calendar-scope.spec.mjs › 选路径时已跨月但时钟回执迟到 · calendar · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-51ef1bed40aa9ce73143",
+      "calendar-scope.spec.mjs › 选路径时已跨月但时钟回执迟到 · today · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-dc88fb3e4eba7993bc75",
+      "calendar-scope.spec.mjs › 选路径时已跨月但时钟回执迟到 · pinned · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-1d840068565f3a21adaa",
+      "calendar-scope.spec.mjs › 选路径时已跨月且时钟先到 · calendar · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-3e23cecb3bc63f8f21db",
+      "calendar-scope.spec.mjs › 选路径时已跨月且时钟先到 · today · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-16ed57935b6be8e73fbd",
+      "calendar-scope.spec.mjs › 选路径时已跨月且时钟先到 · pinned · 自动日期须重新预览，手选日期可用": "1d8e4e2cb8f22c205f66-83d37ddb29024472b939",
+      "calendar-scope.spec.mjs › 进入统计后跨月，刷新时钟尚未返回时不能再查昨天的自动日期": "1d8e4e2cb8f22c205f66-a095cdfa5ba4b2e701be",
+      "calendar-scope.spec.mjs › 筛选标签删除时统计请求在途，重启后仍须明确移除失效条件": "1d8e4e2cb8f22c205f66-a048a4151807e6d1c4bb",
+      "calendar-scope.spec.mjs › 筛选标签删除时统计回执在途，重启后仍须明确移除失效条件": "1d8e4e2cb8f22c205f66-2124d28c2fdeec0411a2",
+      "calendar-scope.spec.mjs › 月末自动日期与下月边界无交集，重启后换区，统计与直接导出按新日期重建": "1d8e4e2cb8f22c205f66-fb18a22b3ecdf3ca79a0",
+      "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 手选截止日期": "1d8e4e2cb8f22c205f66-e3de1345f89a56f25b5b",
+      "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 无日期": "1d8e4e2cb8f22c205f66-cd9eccf46c4e1da87dcb",
+      "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 列表日期区间": "1d8e4e2cb8f22c205f66-e25476922013603dc481",
+      "catalog-sync.spec.mjs › 离线移组并收到改名，首次编辑": "c71a64d61541fdb152cd-73f1926d2b51846cc09d",
+      "catalog-sync.spec.mjs › 离线改名并收到移组，首次编辑": "c71a64d61541fdb152cd-856070c8a200c5cd53f3",
+      "catalog-sync.spec.mjs › 离线移组并收到改名，已有编辑": "c71a64d61541fdb152cd-e789c8f86b28e5dea1f6",
+      "catalog-sync.spec.mjs › 离线改名并收到移组，已有编辑": "c71a64d61541fdb152cd-ddd2ea5bccb1eeb14b60",
+      "catalog-sync.spec.mjs › 创建标签前发送失败，重试与同名新建分开": "c71a64d61541fdb152cd-25aac2ca81dcc5ab3795",
+      "catalog-sync.spec.mjs › 创建标签后回执丢失，重试与同名新建分开": "c71a64d61541fdb152cd-240dc1615496187c170e",
+      "catalog-sync.spec.mjs › 创建分组前发送失败，重试与同名新建分开": "c71a64d61541fdb152cd-2cd4d544a9b9b6f39f46",
+      "catalog-sync.spec.mjs › 创建分组后回执丢失，重试与同名新建分开": "c71a64d61541fdb152cd-aa0ab9b019a17995d64f",
+      "catalog-sync.spec.mjs › 创建清单前发送失败，重试与同名新建分开": "c71a64d61541fdb152cd-e8b9712e5e4360dbaf19",
+      "catalog-sync.spec.mjs › 创建清单后回执丢失，重试与同名新建分开": "c71a64d61541fdb152cd-030fa4be7f820971fda4",
+      "catalog-sync.spec.mjs › 逐字段核对分类冲突，改名保留分组候选，旧确认不能覆盖后续调整": "c71a64d61541fdb152cd-ccfa4f6be44ead9fd1e7",
+      "catalog-sync.spec.mjs › 并发分组全部失效后可明确选择无分组，真实同名选项可区分": "c71a64d61541fdb152cd-c9bc7a0696eefd2cce81",
+      "catalog-sync.spec.mjs › 明确拒绝可直接更正，结果未知时放弃重试不会自动重新创建": "c71a64d61541fdb152cd-d1554391127ea6ef8476",
+      "catalog-sync.spec.mjs › 清单创建后分组被删除，丢失的回执仍可确认且不会重新创建": "c71a64d61541fdb152cd-457a975f48692254ddaa",
+      "catalog-sync.spec.mjs › 确认期间分组候选改名，松开空格后必须重新选择": "c71a64d61541fdb152cd-f0c5f13f44f899a386de",
+      "catalog-sync.spec.mjs › 分类操作在途出现同名清单 · 删除": "c71a64d61541fdb152cd-aa2a00c584bf3ea847c6",
+      "catalog-sync.spec.mjs › 分类操作在途出现同名清单 · 编辑": "c71a64d61541fdb152cd-e1a03644fd0a805e9eae",
+      "catalog-sync.spec.mjs › 清单明确选组 · 新建 · 在途交换": "c71a64d61541fdb152cd-021e894004816c9a7306",
+      "catalog-sync.spec.mjs › 清单明确选组 · 新建 · 只改无关组": "c71a64d61541fdb152cd-4b59b81c771aad0ed5a2",
+      "catalog-sync.spec.mjs › 清单明确选组 · 新建 · 限定变化又撤回": "c71a64d61541fdb152cd-34d16a66b0509df713ac",
+      "catalog-sync.spec.mjs › 清单明确选组 · 移组 · 在途交换": "c71a64d61541fdb152cd-6926c47cfee525842da2",
+      "catalog-sync.spec.mjs › 清单明确选组 · 移组 · 只改无关组": "c71a64d61541fdb152cd-dfe7d55f2aecdfa08d92",
+      "catalog-sync.spec.mjs › 清单明确选组 · 移组 · 限定变化又撤回": "c71a64d61541fdb152cd-d0c4aeae0f93a09d2a6f",
+      "catalog-sync.spec.mjs › 清单明确选组 · 分组冲突在途新增同名候选": "c71a64d61541fdb152cd-8ba90355f206f1421fcb",
+      "catalog-sync.spec.mjs › 按住分类入口时新增同名清单 · 编辑": "c71a64d61541fdb152cd-e8fa8b3bd29763f83136",
+      "catalog-sync.spec.mjs › 按住分类入口时新增同名清单 · 删除": "c71a64d61541fdb152cd-ac25f5d7615ee7265f89",
+      "choices-input.spec.mjs › 刷新时保留新标签名称的末段并按完整内容操作": "64f39f508395c8546410-bc65aaa732ee95390dec",
+      "choices-input.spec.mjs › 刷新时保留新名称的末段并按完整内容操作": "64f39f508395c8546410-6470baec70555f6f7341",
+      "choices-input.spec.mjs › 刷新时保留搜索标签的末段并按完整内容操作": "64f39f508395c8546410-3a3cf84076b9e1631706",
+      "choices-input.spec.mjs › 刷新时保留搜索任务的末段并按完整内容操作": "64f39f508395c8546410-03c631409f4aa3a65edc",
+      "choices-input.spec.mjs › 刷新时保留搜索选项的末段并按完整内容操作": "64f39f508395c8546410-b1ba963d60032455723b",
+      "choices-input.spec.mjs › 刷新时输入所属清单，重启后保留实际关联": "64f39f508395c8546410-d7d0188a67474c09e853",
+      "choices-input.spec.mjs › 刷新时选择所属清单，重启后保留实际关联": "64f39f508395c8546410-8cc4d10ee22833a63662",
+      "choices-input.spec.mjs › 刷新时输入标签，重启后保留实际关联": "64f39f508395c8546410-ba74d87229bfe32c1d15",
+      "choices-input.spec.mjs › 刷新时选择标签，重启后保留实际关联": "64f39f508395c8546410-099efbf5d0ebe57091cc",
+      "choices-input.spec.mjs › 删去筛选日期“至”的一段不放宽查询和实际导出，补全及清空生效": "64f39f508395c8546410-fcf752ce9ca7b8bf3dc8",
+      "choices-input.spec.mjs › 删去筛选日期“从”的一段不放宽查询和实际导出，补全及清空生效": "64f39f508395c8546410-ec8b21d4d904ab9959f6",
+      "choices-input.spec.mjs › 选择分组时删除 original，不能把选择改成无分组": "64f39f508395c8546410-73a8fade94d583fc98a4",
+      "choices-input.spec.mjs › 选择分组时删除 target，不能把选择改成无分组": "64f39f508395c8546410-2bddccbd92a7886ae0f9",
+      "choices-input.spec.mjs › 选择分组时删除 unrelated，不能把选择改成无分组": "64f39f508395c8546410-08f92d77b36080703dc8",
+      "choices-input.spec.mjs › 选择分组时删除 late，不能把选择改成无分组": "64f39f508395c8546410-bd1f6e9dc414cebb6f19",
+      "choices-input.spec.mjs › 清单明确选组 · 键入过程中原名变化": "64f39f508395c8546410-2300d583eaa9b6bc4a44",
+      "choices-input.spec.mjs › 清单明确选组 · 键入过程中重名新增": "64f39f508395c8546410-4aba70a35b835b3a116d",
+      "choices-input.spec.mjs › 清单明确选组 · 键入过程中无关组改名": "64f39f508395c8546410-85add4ceeeb742c2d03f",
+      "conflict-activation.spec.mjs › 确认移除 · 按住空格期间清单改名必须重新激活": "528bd900509ae46c4619-86a22f3962377915660f",
+      "conflict-activation.spec.mjs › 移除步骤 · 按住空格期间清单改名必须重新激活": "528bd900509ae46c4619-9c8aa2718ed1f2589b59",
+      "conflict-activation.spec.mjs › 保留此版本 · 按住鼠标期间清单改名必须重新激活": "528bd900509ae46c4619-31e4d0f517233017fc80",
+      "conflict-activation.spec.mjs › 冲突候选不变时备注刷新不应中断长按，重复按键只保留一次决定": "528bd900509ae46c4619-8d6e43ed7f3dcd4417af",
+      "conflict-activation.spec.mjs › 另一端先解决步骤冲突，旧按键取消并提示，不能移除已保留的步骤": "528bd900509ae46c4619-bafc9f50897085bf589a",
+      "conflict-activation.spec.mjs › 冲突决定已派发后清单改名，由宿主拒绝旧前提，重新核对后才可保留": "528bd900509ae46c4619-0a38d608ad6f1307ee46",
+      "conflict-activation.spec.mjs › 完成 独立保存 · 按住时所见清单改名，放开不沿用旧手势": "528bd900509ae46c4619-cf273faaabef531b67fb",
+      "conflict-activation.spec.mjs › 标记重要 独立保存 · 按住时所见清单改名，放开不沿用旧手势": "528bd900509ae46c4619-04657170b41669b4129c",
+      "conflict-activation.spec.mjs › 选择任务 独立保存 · 按住时所见清单改名，放开不沿用旧手势": "528bd900509ae46c4619-33db6bdc474e8afd4e66",
+      "conflict-activation.spec.mjs › 保存排序 · 按住时所见清单改名，放开不沿用旧手势": "528bd900509ae46c4619-b488c55c14f995341589",
+      "conflict-activation.spec.mjs › 按住恢复时目标标签改名，须重新核对同一 ID 的预览": "528bd900509ae46c4619-ca7a611ef65177a90198",
+      "conflict-activation.spec.mjs › 移除附件 · 跨清单改名松手取消，无关更新后仍可重新激活": "528bd900509ae46c4619-c558686239ddd699135b",
+      "conflict-activation.spec.mjs › 保存附件副本 · 跨清单改名松手取消，无关更新后仍可重新激活": "528bd900509ae46c4619-fe1b4c99e8df3186b56c",
+      "conflict-activation.spec.mjs › 保存重复规则 · 跨清单改名松手取消，无关更新后仍可重新激活": "528bd900509ae46c4619-29a4b1c2c44b0de19d6b",
+      "conflict-activation.spec.mjs › 生成实例 · 跨清单改名松手取消，无关更新后仍可重新激活": "528bd900509ae46c4619-ea764a464309519c0a99",
+      "conflict-activation.spec.mjs › 移至回收站 · 跨清单改名松手取消，无关更新后仍可重新激活": "528bd900509ae46c4619-6ff6d8b6792cc39dd1e0",
+      "conflict-activation.spec.mjs › 生成实例 · 清单改名在核对前，不能绕过归属核对或推进生成范围": "528bd900509ae46c4619-f3d9ca6fba6e7d9c127d",
+      "conflict-activation.spec.mjs › 生成实例 · 清单改名在派发后，不能绕过归属核对或推进生成范围": "528bd900509ae46c4619-ee07b4d5fd5139d8b568",
+      "conflict-activation.spec.mjs › 保留未变的删除选项也必须核对更新后的另一候选": "528bd900509ae46c4619-f1a483fcc534c6a826ea",
+      "conflict-activation.spec.mjs › 冲突决定按下后改名再改回，松开不能算作核对": "528bd900509ae46c4619-01edfa81944bcf78ae7e",
+      "conflict-activation.spec.mjs › 冲突决定按下后需重新核对，松开不能算作核对": "528bd900509ae46c4619-68455ac75a82307de174",
+      "conflict-activation.spec.mjs › 拖动开始后清单改名不能重排，再拖动可保存": "528bd900509ae46c4619-861c63a39c07555b3c6c",
+      "conflict-activation.spec.mjs › 回收站恢复后再合并独立恢复和重删，重启仍可核对冲突并单独解决": "528bd900509ae46c4619-58d26cafe07fa929378c",
+      "detail-first-draft.spec.mjs › 首次修改步骤时收到清单改名 · input": "6e3e4dc0e952f9aefb3f-70fc6e0573c02fc7a226",
+      "detail-first-draft.spec.mjs › 首次修改步骤时收到清单改名 · keyup": "6e3e4dc0e952f9aefb3f-5070e3e36336324c612e",
+      "detail-first-draft.spec.mjs › 首次修改重复间隔时收到清单改名 · input": "6e3e4dc0e952f9aefb3f-61d41b2070b97bbeaeac",
+      "detail-first-draft.spec.mjs › 首次修改重复间隔时收到清单改名 · keyup": "6e3e4dc0e952f9aefb3f-8a53b95245fddb2c37ff",
+      "detail-first-draft.spec.mjs › 清单在整段插入首个步骤时改名，其他独立入口也须核对": "6e3e4dc0e952f9aefb3f-2d30d17d5e8f4246ed8e",
+      "detail-first-draft.spec.mjs › 清单在组合输入首个步骤时改名，其他独立入口也须核对": "6e3e4dc0e952f9aefb3f-403387f2bd8e18993a90",
+      "detail-first-draft.spec.mjs › 首次选择频率时收到清单改名，须按所见目标核对": "6e3e4dc0e952f9aefb3f-e3c07d693d057f7388d5",
+      "detail-first-draft.spec.mjs › 首次选择起始日期时收到清单改名，须按所见目标核对": "6e3e4dc0e952f9aefb3f-f2df53f9ccb415a2ac1f",
+      "detail-first-draft.spec.mjs › 首次选择规则时区时收到清单改名，须按所见目标核对": "6e3e4dc0e952f9aefb3f-7b0065b6c53973c2741a",
+      "detail-first-draft.spec.mjs › 首次半填结束日时清单改名，补全后仍要核对，再改名须再确认": "6e3e4dc0e952f9aefb3f-cffd169d97b0fe7b1a66",
+      "detail-first-draft.spec.mjs › 清空步骤后名称始终可见，改名后首次输入遇到无关刷新可以直接添加": "6e3e4dc0e952f9aefb3f-d55efe5b58b6aa6492f8",
+      "detail-first-draft.spec.mjs › 选择另一清单的原生单选期间收到改名，不能把被遮住的真实归属当作已核对": "6e3e4dc0e952f9aefb3f-8d6eb6dba7d905358115",
+      "detail-order.spec.mjs › 主动保存新归属，通知和详情刷新先于回执也能直接保存步骤": "a96fb851840e15ef403c-3066239e77f07ed9bb74",
+      "detail-order.spec.mjs › 主动保存新归属，回执先于通知和详情刷新也能直接保存步骤": "a96fb851840e15ef403c-1ff8688c95cb2c7956aa",
+      "detail-order.spec.mjs › 步骤已发出，宿主执行前原清单改名，原请求拒绝后核对再保存": "a96fb851840e15ef403c-4866e53b50a9a65c854a",
+      "detail-order.spec.mjs › 步骤已发出，宿主执行前任务移走，原请求拒绝后核对再保存": "a96fb851840e15ef403c-285bb5f2122edd0c816c",
+      "detail-order.spec.mjs › 原会话确认更新后的清单后才收到旧详情，继续使用新版本和步骤输入": "a96fb851840e15ef403c-92fa847c5cfa012e3e93",
+      "detail-order.spec.mjs › 关闭并重开同一任务后才收到旧详情，继续使用新版本和步骤输入": "a96fb851840e15ef403c-dea22bcc477746f6abaa",
+      "detail-recheck.spec.mjs › 改名清单后打开旧任务行，目录未返回时也按最新详情显示和写入": "77a54841e019465f2b07-b7f844d86d7b1a7ff133",
+      "detail-recheck.spec.mjs › 删除清单后打开旧任务行，目录未返回时也按最新详情显示和写入": "77a54841e019465f2b07-dcd0ee71edea2f1316dd",
+      "detail-recheck.spec.mjs › 打开新详情后，旧目录回执不能倒退清单或引入核对要求": "77a54841e019465f2b07-4459925ffd2eb554bdf4",
+      "detail-recheck.spec.mjs › 标签失效且已刷新详情，添加步骤后可保存原备注草稿": "77a54841e019465f2b07-844f7480f109168f1a9f",
+      "detail-recheck.spec.mjs › 标签失效但详情尚未返回，添加步骤后也可保存原备注草稿": "77a54841e019465f2b07-1e4ff684ab606f1fba69",
+      "detail-recheck.spec.mjs › 外部从任务移除标签，添加步骤不能解除原备注的版本限制": "77a54841e019465f2b07-688976d9b84b8c495d51",
+      "detail-recheck.spec.mjs › 按下核对按钮后清单再次改变，松开鼠标不能确认另一个目标": "77a54841e019465f2b07-a0569ab995c7f928959b",
+      "detail-recheck.spec.mjs › 步骤提交后丢失响应，详情补读返回前不能提前确认结果": "77a54841e019465f2b07-905503c685989d17bf9c",
+      "detail-recheck.spec.mjs › 步骤提交后丢失响应，补读失败和重试期间不能提前确认结果": "77a54841e019465f2b07-9841e61e89e935e1bdec",
+      "detail-refusal.spec.mjs › 宿主明确拒绝 invalid until 后保留草稿，纠正即可继续保存": "5f26a712cdf14e6ea700-b86ace50df5d518309a1",
+      "detail-refusal.spec.mjs › 宿主明确拒绝 size_limit 后保留草稿，纠正即可继续保存": "5f26a712cdf14e6ea700-0e546aeda7ccf5417da5",
+      "detail-refusal.spec.mjs › 宿主明确拒绝 invalid_attachment_name 后保留草稿，纠正即可继续保存": "5f26a712cdf14e6ea700-b6f87bda48cfbfb6f7f5",
+      "detail-refusal.spec.mjs › 宿主明确拒绝 choose a file outside the active workspace 后保留草稿，纠正即可继续保存": "5f26a712cdf14e6ea700-a66d74330f97fc22cfb2",
+      "detail-refusal.spec.mjs › 附件已保存但响应丢失，补读并核对后才能继续": "5f26a712cdf14e6ea700-41ef52f2f85b228402fd",
+      "detail-refusal.spec.mjs › 宿主明确拒绝超过字节上限的步骤，压到边界后只新增一次": "5f26a712cdf14e6ea700-d0039cb66a5b560a9100",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 丢回执后新填 reminder，保留香港时刻及空白的最新读回": "3bb43083a4c8fabdc030-5ab23114516f8d3db38c",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 丢回执后新填 reminder，保留香港时刻及due的最新读回": "3bb43083a4c8fabdc030-8c764a41fe5fa2561b99",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 丢回执后新填 due，保留香港时刻及reminder的最新读回": "3bb43083a4c8fabdc030-091887f886f7de04ae43",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 新增提醒换区后未改输入仍原样重放": "3bb43083a4c8fabdc030-f49edd0dc3caa4aaab5b",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 新增提醒换区后清空再填相同读数是新意图": "3bb43083a4c8fabdc030-5c694552feb154a5ee3f",
+      "detail-retry.spec.mjs › 重试时的录入时区 › 原有提醒换区后清空再填相同读数是新意图": "3bb43083a4c8fabdc030-6f3a86c8a1d89b3f1fbb",
+      "detail-retry.spec.mjs › 保存回执丢失后重试仍保留后来输入的未确认名称 · 新增标签": "3bb43083a4c8fabdc030-6c55e464bcc0768ef815",
+      "detail-retry.spec.mjs › 保存回执丢失后重试仍保留后来输入的未确认名称 · 新建清单": "3bb43083a4c8fabdc030-0313146926d687778888",
+      "detail-retry.spec.mjs › 首笔未送达，普通保存和回车不能替新输入重放，重试后可明确放弃两种名称": "3bb43083a4c8fabdc030-d4ce746c8b2bdf890825",
+      "detail-retry.spec.mjs › 重试时保留分类名并采用新读回，另一窗口改备注后可另存分类": "3bb43083a4c8fabdc030-4572e52e122493a4b79d",
+      "detail-retry.spec.mjs › 重试时保留分类名并采用新读回，另一窗口改标题后禁止覆盖目标": "3bb43083a4c8fabdc030-7b408a93f84c3a6305e2",
+      "detail-retry.spec.mjs › 快速新增的回执丢失后保持输入锁定，原样重放结束且不创建未确认分类": "3bb43083a4c8fabdc030-6c92977eb267675c4dab",
+      "detail-retry.spec.mjs › 日历新增的回执丢失后保持输入锁定，原样重放结束且不创建未确认分类": "3bb43083a4c8fabdc030-72bd3745dda0aad3db3a",
+      "detail-retry.spec.mjs › 快速新增未送达，重试在恢复备份后才抵达，旧工作区的内容只供复制": "3bb43083a4c8fabdc030-db3d14914156adf17efb",
+      "detail-retry.spec.mjs › 旧保存重试不能提交后来填写的步骤或规则，确认后可分别保存": "3bb43083a4c8fabdc030-89e44bb07e7c1b075627",
+      "detail-retry.spec.mjs › 重试按规则草稿原文核对，改后不能回车代重试，改回原文可原样重试": "3bb43083a4c8fabdc030-09a4e55e8fb315a44393",
+      "detail-retry.spec.mjs › 生成截止日从空白变成半填时不代发未送达的保存，清空后可直接重试": "3bb43083a4c8fabdc030-fcd25c0697a1507c8135",
+      "detail-retry.spec.mjs › 重试保留后来半填的生成截止日，生成实例后可正常保存关闭": "3bb43083a4c8fabdc030-6b10b290695fe2b26e5b",
+      "detail-retry.spec.mjs › 重试保留后来手选的生成截止日，生成实例后可正常保存关闭": "3bb43083a4c8fabdc030-e7ed98b274a463d91a27",
+      "detail-retry.spec.mjs › 已提交但丢回执，另一窗口把 B 改回 A 后原样重试只确认一次写入": "3bb43083a4c8fabdc030-3945a2ca45fccedb8099",
+      "detail-retry.spec.mjs › 已提交但丢回执，后台刷新后原样重试只确认一次写入": "3bb43083a4c8fabdc030-310bc08830686fc63f95",
+      "detail-retry.spec.mjs › 迟到的保存回执不能退回已读取的新备注，保留步骤并按最新版本继续编辑": "3bb43083a4c8fabdc030-e64b3eea0faa240c2574",
+      "detail-retry.spec.mjs › 确认丢失的回执与保存新意图分开，草稿分类只创建一次": "3bb43083a4c8fabdc030-faf335ae9b2e3c0e4e70",
+      "detail-retry.spec.mjs › 保存已提交后关闭并重开同一任务，旧回执不能关闭新详情或清空新输入": "3bb43083a4c8fabdc030-221d68fab951215833e4",
+      "detail-retry.spec.mjs › 新清单信息在途时再存备注，本人刚提交的归属仍可用": "3bb43083a4c8fabdc030-b4967bc201f621be76bc",
+      "detail-retry.spec.mjs › 新清单信息在途时再存备注，外部改名仍需核对": "3bb43083a4c8fabdc030-c57f27a269cd6236429e",
+      "detail-retry.spec.mjs › 主动提交的清单先被观察，回执前只有新的备注不重复核对": "3bb43083a4c8fabdc030-57d058b6bebee4bc814f",
+      "detail-retry.spec.mjs › 主动提交的清单先被观察，回执前又移走并移回要核对": "3bb43083a4c8fabdc030-fc51032fa87bf8c12330",
+      "detail-retry.spec.mjs › 丢失回执后只保留后改标题，期间改回原备注": "3bb43083a4c8fabdc030-4831ad1947cf5de392af",
+      "detail-retry.spec.mjs › 丢失回执后只保留后改标题和备注，期间新增步骤": "3bb43083a4c8fabdc030-75c5be40c745bfd0edce",
+      "detail-retry.spec.mjs › 丢失回执后只保留后改标题，期间新增步骤": "3bb43083a4c8fabdc030-5da6cdbdaaf2cff4bc84",
+      "detail-retry.spec.mjs › 丢失回执后只保留后改标题和备注，期间同改备注": "3bb43083a4c8fabdc030-a95235baa6e394e8c013",
+      "detail-retry.spec.mjs › 粘贴带行分隔空白的任务和新分类名称，按宿主返回的同一名称完成保存": "3bb43083a4c8fabdc030-f57be40ef0dfcb159c06",
+      "detail-retry.spec.mjs › 只改备注保留宿主接受的原始标题边界字符": "3bb43083a4c8fabdc030-f7c9f66e8df7b128e2f4",
+      "detail-retry.spec.mjs › 原标签被删除，原样重试不因目录刷新而更换请求": "3bb43083a4c8fabdc030-37a6cc9b8f25f2064322",
+      "detail-retry.spec.mjs › 原标签被删除，原样重试后仅添加新选中的标签": "3bb43083a4c8fabdc030-88e17758bd5d1712684a",
+      "detail-retry.spec.mjs › 重放等待中从任务解绑标签阻止旧选择覆盖": "3bb43083a4c8fabdc030-80bfe2d695a3cd44d2db",
+      "detail-retry.spec.mjs › 重放等待中删除标签本身允许保存其余选择": "3bb43083a4c8fabdc030-011c273cf796a9336de6",
+      "detail-retry.spec.mjs › 回执丢失后重试保留原本为空、只填了一段的日期或时刻 planned_date": "3bb43083a4c8fabdc030-e7c884e66339db57abec",
+      "detail-retry.spec.mjs › 回执丢失后重试保留原本为空、只填了一段的日期或时刻 due": "3bb43083a4c8fabdc030-ebeb554af6364528cd73",
+      "detail-retry.spec.mjs › 回执丢失后重试保留原本为空、只填了一段的日期或时刻 reminder": "3bb43083a4c8fabdc030-8078962ba7f86dbd29f4",
+      "detail-retry.spec.mjs › 重试时已有字段只删除一段，重放备注不清除原值 planned_date": "3bb43083a4c8fabdc030-39cb8bc62a1f2e022248",
+      "detail-retry.spec.mjs › 重试时已有字段只删除一段，重放备注不清除原值 reminder": "3bb43083a4c8fabdc030-7445071d95135877f29d",
+      "detail-session.spec.mjs › 出现放弃提示后直接继续输入，首个字符和草稿均保留": "d3a1619eaf2946b00e1e-8fc249a27cb7ae3ef983",
+      "detail-session.spec.mjs › 打开后删除原清单，主动重选并保存可立即提交独立草稿": "d3a1619eaf2946b00e1e-b9f1092b73cd77dbd052",
+      "detail-session.spec.mjs › 输入、连续步骤、无关修改和成组通知只触发对应的读取": "d3a1619eaf2946b00e1e-f4a9b9532b9e041f106c",
+      "detail-writes.spec.mjs › 核对新清单后七种独立操作均使用发起时的任务和清单版本": "93569634c0af508e5b3f-131ec4a3226bf98957b1",
+      "detail-writes.spec.mjs › 核对未归属后七种独立操作均使用发起时的任务和清单版本": "93569634c0af508e5b3f-67e21c6d218f9a309320",
+      "devices.spec.mjs › 恢复同源备份后拒绝晚到的完成配对，重启后仅主动重新配对才能传播数据": "976de8f2a0673d5ee822-661f16300c4b625538b0",
+      "devices.spec.mjs › 另一窗口恢复后旧邀请、确认和在途自动同步开关均失效": "976de8f2a0673d5ee822-162ce41c35e7475dbe5d",
+      "devices.spec.mjs › 开启自动同步后旧轮询不能覆盖新值，按实际传输和重启核对": "976de8f2a0673d5ee822-4b11a4709b70b220b759",
+      "devices.spec.mjs › 关闭自动同步后旧轮询不能覆盖新值，按实际传输和重启核对": "976de8f2a0673d5ee822-95cd72b614fc43272d96",
+      "devices.spec.mjs › 写入成功且自动同步状态核对失败，旧读不能恢复开关，重试仅重读": "976de8f2a0673d5ee822-14cdb42fa82e0047e98a",
+      "devices.spec.mjs › 回执丢失且自动同步状态核对失败，旧读不能恢复开关，重试仅重读": "976de8f2a0673d5ee822-662e20e70c77fd21b01d",
+      "devices.spec.mjs › 未送达且自动同步状态核对失败，旧读不能恢复开关，重试仅重读": "976de8f2a0673d5ee822-e75c5c1b6a68a63d6e30",
+      "devices.spec.mjs › 同库重新配对又移除后，早先的完成请求不能恢复信任": "976de8f2a0673d5ee822-8b8721dc147db1628210",
+      "devices.spec.mjs › 开关回到原值，旧的自动同步请求不得覆盖后续关闭": "976de8f2a0673d5ee822-1480d14e1a9cb62fb140",
+      "devices.spec.mjs › 页面重开后，无关编辑不妨碍待送达的自动同步生效": "976de8f2a0673d5ee822-04359b5aceb188663884",
+      "devices.spec.mjs › 首次读取失败可重试，键盘等待自动同步核对时保留焦点且不重复写入": "976de8f2a0673d5ee822-ba095a55c2e42b243502",
+      "devices.spec.mjs › 自动同步按键遇到独立同步操作 · 两端可用且设置未变只写一次": "976de8f2a0673d5ee822-879215c6cd12dd43d30c",
+      "devices.spec.mjs › 自动同步按键遇到独立同步操作 · 等待时按下不补发": "976de8f2a0673d5ee822-fae145625311e7a1a796",
+      "drag-source.spec.mjs › 拖动来源 · 清单改名 · 首次移动前": "7d05ba8f7e646447a7ab-e4105a84e4e5c02971fa",
+      "drag-source.spec.mjs › 拖动来源 · 清单改名 · 开始拖动后": "7d05ba8f7e646447a7ab-b26cf93fe17cec02ba49",
+      "drag-source.spec.mjs › 拖动来源 · 清单改名 · 仅备注": "7d05ba8f7e646447a7ab-8cd6bfe9cd3db1b19820",
+      "drag-source.spec.mjs › 拖动来源 · 并发重排 · 首次移动前": "7d05ba8f7e646447a7ab-42b356b38290c6c6eeb5",
+      "drag-source.spec.mjs › 拖动来源 · 并发重排 · 开始拖动后": "7d05ba8f7e646447a7ab-f3f695e342b8166080da",
+      "drag-source.spec.mjs › 拖动来源 · 并发重排 · 仅备注": "7d05ba8f7e646447a7ab-2e8982bbb99299ab2f06",
+      "drag-source.spec.mjs › 第一次移动前清单改回，旧按下不得授权新拖动": "7d05ba8f7e646447a7ab-eb99afce66025e97ac2f",
+      "drag-source.spec.mjs › 第一次移动前标题改回，旧按下不得授权新拖动": "7d05ba8f7e646447a7ab-c9866b4634b35384164b",
+      "drag-source.spec.mjs › 第一次移动前中途取消，旧按下不得授权新拖动": "7d05ba8f7e646447a7ab-4abd1ac69a9415df0d0d",
+      "drag-source.spec.mjs › 排列已派发后替代按钮改名 · 写入时复核": "7d05ba8f7e646447a7ab-8ac41f287f1b19ea2e63",
+      "drag-source.spec.mjs › 排列已派发后清单改名 · 写入时复核": "7d05ba8f7e646447a7ab-bf2dd8120663ee0fe442",
+      "drag-source.spec.mjs › 排列已派发后源标题 · 写入时复核": "7d05ba8f7e646447a7ab-20154805087b991ff54c",
+      "drag-source.spec.mjs › 排列已派发后目标标题 · 写入时复核": "7d05ba8f7e646447a7ab-608561b3368195c7a085",
+      "drag-source.spec.mjs › 排列已派发后另一端重排 · 写入时复核": "7d05ba8f7e646447a7ab-1972b91cfcc144b8b15d",
+      "drag-source.spec.mjs › 排列已派发后无关备注 · 写入时复核": "7d05ba8f7e646447a7ab-555ec71157e80bb1afcd",
+      "drag-source.spec.mjs › 重排在途只调整唯一名称清单的分组，原排列及新分组都保留": "7d05ba8f7e646447a7ab-6c443989aaae8fe2a273",
+      "drag-source.spec.mjs › 鼠标按下前已收到重排，按新首项开始的拖动仍能移动新首项": "7d05ba8f7e646447a7ab-095a652e88f80cd66455",
+      "drag-source.spec.mjs › 按下的任务移出清单，后继项不可接手，重新按下后可排序": "7d05ba8f7e646447a7ab-f17df9013c14b394e1cb",
+      "drag-source.spec.mjs › 同名清单换组 · 发令前": "7d05ba8f7e646447a7ab-e7ab0b7bbfacaec0586d",
+      "drag-source.spec.mjs › 同名清单换组 · 发令后": "7d05ba8f7e646447a7ab-717c7308296779401854",
+      "drag-source.spec.mjs › 同名清单换组 · 下移发令后": "7d05ba8f7e646447a7ab-78f78ac4ddf5e837299b",
+      "drag-source.spec.mjs › 同名清单换组 · 交换又改回": "7d05ba8f7e646447a7ab-d1ea636ec853fdb8dc9b",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 查询期间改备注": "7d05ba8f7e646447a7ab-e471e0ec7a256bf364a1",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 查询前起拖": "7d05ba8f7e646447a7ab-3f6afddaa700da0a26f0",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 查询期间改名": "7d05ba8f7e646447a7ab-c2c3b80191d1002dd975",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 无刷新": "7d05ba8f7e646447a7ab-885455de0281b91de53c",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 松开后才返回": "7d05ba8f7e646447a7ab-58e22a03f496548bc4a0",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 查询期间重排": "7d05ba8f7e646447a7ab-29e3e94a36d31386313a",
+      "drag-source.spec.mjs › 跨越拖动阈值 · 查询期间改标题": "7d05ba8f7e646447a7ab-9caec80cb10d21c2bb79",
+      "drag-source.spec.mjs › 按住拖柄时旧行不可激活，返回后仍可按新备注拖动": "7d05ba8f7e646447a7ab-fbb3b27cfcc99897c682",
+      "editor-boundaries.spec.mjs › 半填截止不能通过切换类型清空，补全与主动清空仍生效 date": "77f7de19021e0b8705a7-36822ff46f7c8b0567fa",
+      "editor-boundaries.spec.mjs › 半填截止不能通过切换类型清空，补全与主动清空仍生效 time": "77f7de19021e0b8705a7-7b67161dc323014ef639",
+      "editor-boundaries.spec.mjs › 切换显示时区时 due 仅在完整清空后采用新时区 · 最初半填": "77f7de19021e0b8705a7-9dbcc10f07c3d64bbfae",
+      "editor-boundaries.spec.mjs › 切换显示时区时 due 仅在完整清空后采用新时区 · 切换后删一段": "77f7de19021e0b8705a7-f86a3b0fef3c4099ed7d",
+      "editor-boundaries.spec.mjs › 切换显示时区时 due 仅在完整清空后采用新时区 · 逐段清空": "77f7de19021e0b8705a7-6ca40f1b439631421acc",
+      "editor-boundaries.spec.mjs › 切换显示时区时 due 仅在完整清空后采用新时区 · 删一段再切换": "77f7de19021e0b8705a7-5075c180ef9d538024dd",
+      "editor-boundaries.spec.mjs › 切换显示时区时 due 仅在完整清空后采用新时区 · 删一段后切换未完成": "77f7de19021e0b8705a7-42cfa2bc51699d9c93b0",
+      "editor-boundaries.spec.mjs › 切换显示时区时 reminder 仅在完整清空后采用新时区 · 最初半填": "77f7de19021e0b8705a7-0c2b3e1506a30a90ec3f",
+      "editor-boundaries.spec.mjs › 切换显示时区时 reminder 仅在完整清空后采用新时区 · 切换后删一段": "77f7de19021e0b8705a7-8ea2aa5368c2e7fe1a6f",
+      "editor-boundaries.spec.mjs › 切换显示时区时 reminder 仅在完整清空后采用新时区 · 逐段清空": "77f7de19021e0b8705a7-dd035a104b81af0ad3a8",
+      "editor-boundaries.spec.mjs › 切换显示时区时 reminder 仅在完整清空后采用新时区 · 删一段再切换": "77f7de19021e0b8705a7-e61b71bb3d8a2fdf52fe",
+      "editor-boundaries.spec.mjs › 切换显示时区时 reminder 仅在完整清空后采用新时区 · 删一段后切换未完成": "77f7de19021e0b8705a7-e40ec1f29ed766c09a53",
+      "editor-boundaries.spec.mjs › 截止类型键盘选择在 input 收到刷新后按具体时刻提交": "77f7de19021e0b8705a7-837f46fcfcc4ff53ace8",
+      "editor-boundaries.spec.mjs › 截止类型键盘选择在 change 收到刷新后按具体时刻提交": "77f7de19021e0b8705a7-4abeb07b2b5fc2818165",
+      "editor-boundaries.spec.mjs › 组合输入期间不提交，卸载备注后可正常保存": "77f7de19021e0b8705a7-265653f9105c9d7bc6ec",
+      "editor-boundaries.spec.mjs › 组合输入期间不提交，卸载搜索选项后可正常保存": "77f7de19021e0b8705a7-9b0420dc47226c3f8923",
+      "editor-boundaries.spec.mjs › 组合输入期间不提交，卸载新建清单后可正常保存": "77f7de19021e0b8705a7-adeefc9e67945f00738c",
+      "editor-boundaries.spec.mjs › 组合输入期间不提交，卸载新增标签后可正常保存": "77f7de19021e0b8705a7-fd4ed82d786446d78c30",
+      "editor-boundaries.spec.mjs › 同一标题框失焦后重获焦点，缺失 compositionend 不再拦截 Enter": "77f7de19021e0b8705a7-f231c154dd543fddd906",
+      "editor-boundaries.spec.mjs › 收起快速新增保留两个未确认名称，只有确认后才随任务写入": "77f7de19021e0b8705a7-4e1c87806afd3cb60484",
+      "editor-boundaries.spec.mjs › 仅有未确认名称时不固定清单，取消后丢弃": "77f7de19021e0b8705a7-c920ba6bea858386b055",
+      "editor-boundaries.spec.mjs › 仅有未确认名称时工作区替换后只供复制": "77f7de19021e0b8705a7-c46f88f200bf18e0569c",
+      "editor-boundaries.spec.mjs › 仅填一段 planned_date 尚未失焦时切换工作区，保留旧草稿": "77f7de19021e0b8705a7-51a503370dc1e4f35b4f",
+      "editor-boundaries.spec.mjs › 仅填一段 due 尚未失焦时切换工作区，保留旧草稿": "77f7de19021e0b8705a7-f5d32295339ea39305e8",
+      "editor-boundaries.spec.mjs › 仅填一段 reminder 尚未失焦时切换工作区，保留旧草稿": "77f7de19021e0b8705a7-baa4bcf517d1666f6094",
+      "editor-drafts.spec.mjs › 新标签取消勾选后不锁定旧清单，仍可重新选择": "dae87d1709beab4ffd45-bf13153353e39a24571f",
+      "editor-drafts.spec.mjs › 快速新增中的单选和复选框按 Enter 不提交，Space 和显式快捷键仍生效": "dae87d1709beab4ffd45-bd00c3603cbb27800638",
+      "editor-drafts.spec.mjs › 详情中的单选和复选框按 Enter 不提交，Space 和显式快捷键仍生效": "dae87d1709beab4ffd45-477e90e827f7428a0a0e",
+      "editor-drafts.spec.mjs › Tab 离开选择器时关闭旧菜单，不抢焦点或遮挡日期输入": "dae87d1709beab4ffd45-652e4a4b23eb7d3219c6",
+      "editor-drafts.spec.mjs › 保存备注后仍能继续提交步骤和重复规则，延迟回读期间新分类与时间不重复写入": "dae87d1709beab4ffd45-e1f44d813aca8fc5d89b",
+      "editor-drafts.spec.mjs › 步骤草稿在普通保存失败或等待时保留，明确放弃才关闭": "dae87d1709beab4ffd45-ecc7b0e6a2d0cae19b32",
+      "editor-drafts.spec.mjs › 详情不向任务添加编辑期间删除的标签，保留本地同名新标签": "dae87d1709beab4ffd45-5fb3432c7e194f940902",
+      "editor-drafts.spec.mjs › 快速新增不向任务添加编辑期间删除的标签，保留本地同名新标签": "dae87d1709beab4ffd45-bc5bbf5d41455211ba5a",
+      "editor-input.spec.mjs › 快速新增输入期间收到 workspace_meta 回执，保留原文且仅提交一次": "e12e2f417472d4f4301d-db3291eb4f719cd2e825",
+      "editor-input.spec.mjs › 快速新增输入期间收到 search_tasks 回执，保留原文且仅提交一次": "e12e2f417472d4f4301d-4bcfaf05884d00613e88",
+      "editor-input.spec.mjs › 详情输入期间收到查询回执，保留任务标题并写入原任务": "e12e2f417472d4f4301d-6fc3c42b650ef0cded66",
+      "editor-input.spec.mjs › 详情输入期间收到查询回执，保留备注并写入原任务": "e12e2f417472d4f4301d-e86515c5edca94ec7174",
+      "editor-input.spec.mjs › 详情输入期间收到查询回执，保留计划日期并写入原任务": "e12e2f417472d4f4301d-0d4311f7444c622cc33d",
+      "editor-input.spec.mjs › 详情输入期间收到查询回执，保留截止要求并写入原任务": "e12e2f417472d4f4301d-a4694b4bf09e406ac28d",
+      "editor-input.spec.mjs › 详情输入期间收到查询回执，保留提醒时间并写入原任务": "e12e2f417472d4f4301d-38da9f6c9f6f76062533",
+      "editor-input.spec.mjs › 详情刷新时保留步骤名称的原生输入及对应提交": "e12e2f417472d4f4301d-f9873da96916a654ffb1",
+      "editor-input.spec.mjs › 详情刷新时保留间隔的原生输入及对应提交": "e12e2f417472d4f4301d-e105abc96c1f6af970c1",
+      "editor-input.spec.mjs › 详情刷新时保留标记重要的原生输入及对应提交": "e12e2f417472d4f4301d-37dde51f746670cfee9e",
+      "editor-input.spec.mjs › 快速新增用键盘补完半填日期后保留完整日期并保存": "e12e2f417472d4f4301d-9b390dae7e9563a54886",
+      "exchange.spec.mjs › 删除已预览的清单后必须重新选定范围": "6ad1fe7e5f62f354c2ff-2de9049bfd450e2e98f4",
+      "exchange.spec.mjs › 删除已预览的分组后必须重新选定范围": "6ad1fe7e5f62f354c2ff-9a622787ab11c5a3746a",
+      "exchange.spec.mjs › 分组导出的副本不会夹带未归属清单任务": "6ad1fe7e5f62f354c2ff-cbdbfc37f2bb4bd6a817",
+      "exchange.spec.mjs › 导入预览说明实际状态、附件与冲突边界，拒绝重复标签后可以重选": "6ad1fe7e5f62f354c2ff-4bb0634b9992d023b857",
+      "exchange.spec.mjs › 从导入记录逐项恢复初始规则、标签及完成状态，保留后改备注": "6ad1fe7e5f62f354c2ff-433eb45702d14b91c1d3",
+      "exchange.spec.mjs › 同名清单的分组在选择、筛选和导出预览中可见，按显示范围写入文件": "6ad1fe7e5f62f354c2ff-728b5dcf4b4eca30accf",
+      "exchange.spec.mjs › 相同分组路径、分组重名和字面路径不能混淆，删除重名项后恢复简名": "6ad1fe7e5f62f354c2ff-8d51845eb7f32ca736cd",
+      "exchange.spec.mjs › 同名清单在预览前离线换组，不能拿旧名称确认新版本的导出": "6ad1fe7e5f62f354c2ff-616636d245956c8ba570",
+      "exchange.spec.mjs › 恢复后丢弃旧工作区已显示的导入预览": "6ad1fe7e5f62f354c2ff-47659f58e1740b9a52de",
+      "exchange.spec.mjs › 恢复后丢弃旧工作区迟到的导入预览": "6ad1fe7e5f62f354c2ff-635b630a44762d5beaaa",
+      "exchange.spec.mjs › 保存排序送达前切换工作区，原请求不得作用于恢复后的数据": "6ad1fe7e5f62f354c2ff-1e35c59bf7ed7951e0b3",
+      "exchange.spec.mjs › 创建备份…送达前切换工作区，原请求不得作用于恢复后的数据": "6ad1fe7e5f62f354c2ff-8f9ef5bf570730119dfd",
+      "exchange.spec.mjs › 导入为副本送达前切换工作区，原请求不得作用于恢复后的数据": "6ad1fe7e5f62f354c2ff-f6ad3762897c862f5ffc",
+      "exchange.spec.mjs › 全部范围预览不依赖旧目录，但不能跨工作区执行": "6ad1fe7e5f62f354c2ff-37d5a930f3f5d8cf04c1",
+      "file-intent.spec.mjs › 附件选路径时 · 添加 · 移位": "24d3b87032d8632082de-ea67666d1c80c4c43807",
+      "file-intent.spec.mjs › 附件选路径时 · 添加 · 换写入者": "24d3b87032d8632082de-edd5eab2031c3330d288",
+      "file-intent.spec.mjs › 附件选路径时 · 添加 · 改名又改回": "24d3b87032d8632082de-20174915f51b8e3cd39a",
+      "file-intent.spec.mjs › 附件选路径时 · 添加 · 其他任务": "24d3b87032d8632082de-9e1b79fdacf9c2d2fe4d",
+      "file-intent.spec.mjs › 附件选路径时 · 另存 · 移位": "24d3b87032d8632082de-dcdbc3898e563d560690",
+      "file-intent.spec.mjs › 附件选路径时 · 另存 · 换写入者": "24d3b87032d8632082de-a3170fb59ad2acc2b816",
+      "file-intent.spec.mjs › 附件选路径时 · 另存 · 改名又改回": "24d3b87032d8632082de-842b400f9eaa753e4925",
+      "file-intent.spec.mjs › 附件选路径时 · 另存 · 其他任务": "24d3b87032d8632082de-552ee3760790794fbc52",
+      "file-intent.spec.mjs › 另存请求送达前 · 移位": "24d3b87032d8632082de-78f20442bfac9b306259",
+      "file-intent.spec.mjs › 另存请求送达前 · 清单改名": "24d3b87032d8632082de-72d4caab8e09411fff5c",
+      "file-intent.spec.mjs › 另存请求送达前 · 仅改备注": "24d3b87032d8632082de-eba736b21fe3ea65a198",
+      "file-intent.spec.mjs › 同题文件归属 · 另存已发出 · 交换": "24d3b87032d8632082de-085b0539497933fc589e",
+      "file-intent.spec.mjs › 同题文件归属 · 另存已发出 · 唯一": "24d3b87032d8632082de-26caab5bfb11fcada8d9",
+      "file-intent.spec.mjs › 同题文件归属 · 另存选择中 · 交换": "24d3b87032d8632082de-9a600e04fe26dc2bb459",
+      "file-intent.spec.mjs › 同题文件归属 · 另存选择中 · 唯一": "24d3b87032d8632082de-359ccb68d840db40598d",
+      "file-intent.spec.mjs › 同题文件归属 · 另存选择中 · 改名": "24d3b87032d8632082de-631f244c5f6aa00a9093",
+      "file-intent.spec.mjs › 同题文件归属 · 添加选择中 · 交换": "24d3b87032d8632082de-ac8a006dd914e4ea1ab7",
+      "file-intent.spec.mjs › 同题文件归属 · 添加选择中 · 唯一": "24d3b87032d8632082de-f61c4f47b1e33be02af1",
+      "file-intent.spec.mjs › 同题文件归属 · 添加选择中 · 改名": "24d3b87032d8632082de-09e7992968aa22c8a7bf",
+      "file-intent.spec.mjs › 失效附件 · 重读前 · 相同内容": "24d3b87032d8632082de-37b4329709f429d6394e",
+      "file-intent.spec.mjs › 失效附件 · 重读前 · 不同内容": "24d3b87032d8632082de-139ee974746e8bef8460",
+      "file-intent.spec.mjs › 失效附件 · 重读后 · 相同内容": "24d3b87032d8632082de-b1e252dde1dea0f6c017",
+      "file-intent.spec.mjs › 失效附件 · 重读后 · 不同内容": "24d3b87032d8632082de-6fc0d2625b248bd9f0cf",
+      "file-intent.spec.mjs › 失效附件 · 读取失败 · 不同内容": "24d3b87032d8632082de-aa18447aff08ed38c986",
+      "file-intent.spec.mjs › 失效附件 · 另一附件 · 不同内容": "24d3b87032d8632082de-e6a8dd23003900cc4d78",
+      "file-intent.spec.mjs › 失效附件 · 旧读取迟到 · 不同内容": "24d3b87032d8632082de-8032572a5543a04771e3",
+      "file-intent.spec.mjs › 唯一清单只移组 · 选路径时": "24d3b87032d8632082de-d77c2fdb74ec191e69ed",
+      "file-intent.spec.mjs › 唯一清单只移组 · 添加已发出": "24d3b87032d8632082de-2f0456523bb37415b31a",
+      "file-intent.spec.mjs › 唯一清单只移组 · 另存已发出": "24d3b87032d8632082de-48cfc6d2c1fc5732f6da",
+      "file-intent.spec.mjs › 移除被拒也冻结旧附件，重读前不能借另存再次派发": "24d3b87032d8632082de-5bde7ea3b949c58e6261",
+      "file-intent.spec.mjs › 详情早于目录 · 连续移组只改分组": "24d3b87032d8632082de-2ac5d8e0ff2972b65640",
+      "file-intent.spec.mjs › 详情早于目录 · 连续移组并改回原名": "24d3b87032d8632082de-42a5c361be49cc96507b",
+      "forms.spec.mjs › UTC › 闰秒按所在分钟显示，改备注保留原时刻，主动改期和清空仍生效": "6ba52c100d3d0d15aee8-c8c8c753ac8422a53619",
+      "forms.spec.mjs › Asia/Hong_Kong › 闰秒按所在分钟显示，改备注保留原时刻，主动改期和清空仍生效": "6ba52c100d3d0d15aee8-6b0e2cab63e875247fb1",
+      "forms.spec.mjs › 快速新增空表单在首次进入、保存及切换清单后使用当前清单": "6ba52c100d3d0d15aee8-2afe5112a6d1149fe502",
+      "forms.spec.mjs › 快速新增在切页时保留手选清单、草稿字段以及草稿中的新分类": "6ba52c100d3d0d15aee8-a109427636e04d98140e",
+      "forms.spec.mjs › 快速新增清空内容恢复清单默认值，明确点选当前清单会保留归属": "6ba52c100d3d0d15aee8-ecf44f307912fceba34d",
+      "forms.spec.mjs › 分类草稿、提交失败、中文输入与重启": "6ba52c100d3d0d15aee8-3231f010987900f58675",
+      "forms.spec.mjs › 日历中同日只改备注，刷新结束后焦点回到原任务": "6ba52c100d3d0d15aee8-a957aefdb9fe0b78c655",
+      "forms.spec.mjs › 日历改期、两种日期预填、关闭焦点、单日及无日期任务": "6ba52c100d3d0d15aee8-469ff771b24f354f58e2",
+      "forms.spec.mjs › 日历维度切换后不能打开上一查询的同名无日期任务": "6ba52c100d3d0d15aee8-aa4ca6cfb47b639400fc",
+      "forms.spec.mjs › 导入预览拒绝无效警告后可重新选文件，不沿用旧预览": "6ba52c100d3d0d15aee8-712bca15d3b7ac6d5f70",
+      "forms.spec.mjs › 当前筛选与选定范围、JSON 导入预览、恢复标题保留后改备注": "6ba52c100d3d0d15aee8-62c7910cfa971a476283",
+      "forms.spec.mjs › 共享排序点击替代、双语、短窄窗与折叠偏好": "6ba52c100d3d0d15aee8-4cb8c2c1ee80263bfbb0",
+      "forms.spec.mjs › 桌面详情日期并排对齐，窄窗长清单和标签不挤出任务操作": "6ba52c100d3d0d15aee8-cc6f6c147966f03ab86d",
+      "forms.spec.mjs › 步骤和真实附件经界面备份恢复至全新工作区": "6ba52c100d3d0d15aee8-e804e8fe68cf147c9a87",
+      "forms.spec.mjs › 多清单与多标签筛选、切换固定清单范围": "6ba52c100d3d0d15aee8-d45edf86c1e4bf4fdc0d",
+      "forms.spec.mjs › 从任务详情保存每月规则并按原计划日期生成实例": "6ba52c100d3d0d15aee8-e429ccce0839714adbec",
+      "forms.spec.mjs › 单独保存步骤保留规则草稿，回读前可继续编辑刚保存的规则": "6ba52c100d3d0d15aee8-fbe54b707970b0d0f5f7",
+      "forms.spec.mjs › 尚未刷新且无草稿时，不能用另一窗口刚保存的规则生成实例": "6ba52c100d3d0d15aee8-1df5802ec07fd65e29f9",
+      "forms.spec.mjs › 重复规则草稿遇到另一窗口的提交时保留草稿并要求载入最新规则": "6ba52c100d3d0d15aee8-3368104b4d88276f569a",
+      "forms.spec.mjs › 系统保存对话框期间工作区变更须重新预览": "6ba52c100d3d0d15aee8-88902893851533382308",
+      "forms.spec.mjs › AI 授权清单删除后，空范围仍受限，保存时仅保留有效选择": "6ba52c100d3d0d15aee8-a2c2ce861aeb67fb5c27",
+      "forms.spec.mjs › 旧授权草稿不能恢复另一窗口已收窄的访问范围": "6ba52c100d3d0d15aee8-8516cb7dacbe657d46b4",
+      "forms.spec.mjs › 授权配置、撤销和当前完成数与历史动作": "6ba52c100d3d0d15aee8-552b8399dec61cc4d9eb",
+      "forms.spec.mjs › 五种导出范围从设置保存到真实 JSON 文件": "6ba52c100d3d0d15aee8-336d8f3c1a06b1e50886",
+      "forms.spec.mjs › 打开详情时以单任务最新值初始化编辑草稿": "6ba52c100d3d0d15aee8-265660431db150ea52f1",
+      "forms.spec.mjs › 详情加载可关闭、旧读取隔离、失败可重试且刷新保留输入草稿": "6ba52c100d3d0d15aee8-401574564fd7cd737812",
+      "forms.spec.mjs › 切换清单后等待对应查询，再操作同名任务": "6ba52c100d3d0d15aee8-04898aeb3c0f7005e57a",
+      "forms.spec.mjs › 快速新增提交至收到回执期间锁定草稿，随后可继续新增": "6ba52c100d3d0d15aee8-610debf41c63f1943298",
+      "forms.spec.mjs › 详情的迟到保存回执保留此后打开的草稿，包括同一任务": "6ba52c100d3d0d15aee8-4a5c3183de21a7c5a6f5",
+      "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 无关任务写入": "5ac541dcaf15687b8f6d-3f5eb0ce1dba0570cde0",
+      "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 清单改名": "5ac541dcaf15687b8f6d-1611c09dcb455c57601d",
+      "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 发送失败": "5ac541dcaf15687b8f6d-403fc13b195b6659bc58",
+      "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 回执丢失": "5ac541dcaf15687b8f6d-a9d75ec2d18bfe7c3d00",
+      "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 读回失败": "5ac541dcaf15687b8f6d-df23b4d929e4f7f30117",
+      "grant-effective.spec.mjs › 放宽授权，配置旁的生效范围与重启前后实际 MCP 一致 · 发送失败": "5ac541dcaf15687b8f6d-dda5500e7968be2ea5f2",
+      "grant-effective.spec.mjs › 放宽授权，配置旁的生效范围与重启前后实际 MCP 一致 · 回执丢失": "5ac541dcaf15687b8f6d-045080becc2628876fed",
+      "grant-effective.spec.mjs › 撤销客户端须独立确认 · 按一次": "5ac541dcaf15687b8f6d-8d68fe7ee4228751b608",
+      "grant-effective.spec.mjs › 撤销客户端须独立确认 · 按住不放": "5ac541dcaf15687b8f6d-49cbde448d956274810d",
+      "grant-effective.spec.mjs › 撤销客户端须独立确认 · 两次按下": "5ac541dcaf15687b8f6d-1b2036d68f84f946d2c5",
+      "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 签发": "5ac541dcaf15687b8f6d-4a9b8c428698f1dd02d3",
+      "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 首次核对": "5ac541dcaf15687b8f6d-b9614925afea947f8566",
+      "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 首次核对且补读失败": "5ac541dcaf15687b8f6d-f43bc5476ed62f4bfc0a",
+      "grant-effective.spec.mjs › 另一窗口收窄授权后保留旧草稿，载入核对不会扩大权限": "5ac541dcaf15687b8f6d-3075261f51c2587d746c",
+      "grant-effective.spec.mjs › 另一窗口新增同名客户端，核对期间保留原输入、焦点和有效配置": "5ac541dcaf15687b8f6d-52f870438570f5741a76",
+      "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 同一客户端": "5ac541dcaf15687b8f6d-ae7ba7179d4760e36344",
+      "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 其他客户端": "5ac541dcaf15687b8f6d-a8f270a158e2092802a4",
+      "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 离页后重新打开": "5ac541dcaf15687b8f6d-b4cc932460a4c4efbb24",
+      "grant-effective.spec.mjs › 授权在途出现同名清单，核对后实际读取只包含所选 ID": "5ac541dcaf15687b8f6d-8fa1c8c6d0be9ed93981",
+      "invitations.spec.mjs › 确认后撤下单次邀请，原设备可续配，第三台设备和移除后的直连被拒": "d2844e0922669d442bc5-dc4cf9edc538cedcd7b6",
+      "invitations.spec.mjs › 另一窗口换码时立即暂停展示，旧轮询迟到不能撤销新结果": "d2844e0922669d442bc5-27a94cd8651650842a71",
+      "invitations.spec.mjs › 换码后丢回执且补读失败，重试仅重读并核对原码是否有效": "d2844e0922669d442bc5-1590d443acfb89a82ec8",
+      "invitations.spec.mjs › 换码请求未送达且补读失败，重试仅重读并核对原码是否有效": "d2844e0922669d442bc5-447e4f5b6250c110bcae",
+      "invitations.spec.mjs › 确认回执丢失后不重复确认，重启仍仅接受原设备完成配对": "d2844e0922669d442bc5-fb904221fa232008740e",
+      "invitations.spec.mjs › 切库后旧邀请与旧轮询失效，在新库重新签发可配对": "d2844e0922669d442bc5-5cfe9a6a37822476d63e",
+      "invitations.spec.mjs › 文本框复制仅写入已核对的原码，换码尚未通知时也不写入旧码": "d2844e0922669d442bc5-4af0e527e93cfbaba0c0",
+      "invitations.spec.mjs › 复制邀请仅写入已核对的原码，换码尚未通知时也不写入旧码": "d2844e0922669d442bc5-338366427dab50f98bf7",
+      "invitations.spec.mjs › 无剪贴板 API 时的复制仅写入已核对的原码，换码尚未通知时也不写入旧码": "d2844e0922669d442bc5-c0920f8ba03dff62b34f",
+      "invitations.spec.mjs › 复制所选片段仅写入已核对的原码，换码尚未通知时也不写入旧码": "d2844e0922669d442bc5-c24f744fa7e6503bb2c3",
+      "invitations.spec.mjs › 点击复制时刚好到期，未等下一轮刷新也不能复制": "d2844e0922669d442bc5-1da6ab8b72151e0437fe",
+      "invitations.spec.mjs › 轮询尚未返回时按期撤下邀请码，迟到的有效状态不能重新显示": "d2844e0922669d442bc5-6fe0b74d6c01118f9195",
+      "invitations.spec.mjs › 剪贴板拒绝写入时不报成功，期间换码也不恢复旧码或泄漏未处理错误": "d2844e0922669d442bc5-6e79cc0da80d5edce9fd",
+      "invitations.spec.mjs › 副窗口确认在复制核对回执之前，撤码同时撤下复制提示": "d2844e0922669d442bc5-89d908d3735ec298f017",
+      "invitations.spec.mjs › 副窗口确认在复制核对回执之后，撤码同时撤下复制提示": "d2844e0922669d442bc5-9acf5036f267645b9903",
+      "invitations.spec.mjs › 复制核对时副窗口移除待确认设备，采用最新有效会话": "d2844e0922669d442bc5-73bb24ef8553cae97fcf",
+      "invitations.spec.mjs › 复制核对时副窗口移除无关设备，采用最新有效会话": "d2844e0922669d442bc5-49b2b874ab9a0e02491b",
+      "invitations.spec.mjs › 复制回执 · 拒绝 · 不变": "d2844e0922669d442bc5-4241aa100ac975a50877",
+      "invitations.spec.mjs › 复制回执 · 拒绝 · 移除无关设备": "d2844e0922669d442bc5-f46839c63374a8d90f13",
+      "invitations.spec.mjs › 复制回执 · 拒绝 · 换码": "d2844e0922669d442bc5-5eaa57024e46ef96c1d3",
+      "invitations.spec.mjs › 复制回执 · 成功 · 不变": "d2844e0922669d442bc5-0e49b2a316a05edefb33",
+      "invitations.spec.mjs › 复制回执 · 成功 · 移除无关设备": "d2844e0922669d442bc5-cbe2dfe1c6d9566333d1",
+      "invitations.spec.mjs › 复制回执 · 成功 · 换码": "d2844e0922669d442bc5-87a117a27ca96f2932cc",
+      "invitations.spec.mjs › 选区复制等待回执时消费，仅为核实有效的邀请反馈": "d2844e0922669d442bc5-8930cf8c32736c73ec7f",
+      "invitations.spec.mjs › 选区复制等待回执时过期，仅为核实有效的邀请反馈": "d2844e0922669d442bc5-5f70f107d09b752009b4",
+      "invitations.spec.mjs › 选区复制等待回执时切库，仅为核实有效的邀请反馈": "d2844e0922669d442bc5-a39c86305ec6f771eae8",
+      "invitations.spec.mjs › 选区复制等待回执时核对延迟，仅为核实有效的邀请反馈": "d2844e0922669d442bc5-196d272cdd7b26b7b05f",
+      "invitations.spec.mjs › 选区复制等待回执时核对失败，仅为核实有效的邀请反馈": "d2844e0922669d442bc5-932baf462b3a48d08c27",
+      "invitations.spec.mjs › 邀请等待回执 · 同快照换写入者": "d2844e0922669d442bc5-0fd4345f79e4f0f3fe9e",
+      "invitations.spec.mjs › 邀请等待回执 · 原写入者只改任务": "d2844e0922669d442bc5-c02e391f8f25b48f5a03",
+      "issuance.spec.mjs › 正常签发只显示一次，离开后重启仅保留客户端": "6e708c167cad5b557406-6bad944f574748f24419",
+      "issuance.spec.mjs › 发送前失败，原请求可以完成首次签发": "6e708c167cad5b557406-3671eebbfeebbb63208b",
+      "issuance.spec.mjs › 提交后丢回执，重试保留唯一客户端并核对原 ID": "6e708c167cad5b557406-3ac1bccf9b30ded08e3c",
+      "issuance.spec.mjs › 主动再次签发同名客户端使用独立请求": "6e708c167cad5b557406-6ffe1347f1c72ced0495",
+      "issuance.spec.mjs › 另一个窗口创建同名客户端，重启后仅替换丢回执的客户端": "6e708c167cad5b557406-dc10f848b3ef69abd309",
+      "issuance.spec.mjs › 重复丢回执和再次提交旧替换请求都不复活旧客户端": "6e708c167cad5b557406-4949a7c22f02c327afaa",
+      "issuance.spec.mjs › 另一窗口在替换请求送达前收窄权限，原授权保持不变": "6e708c167cad5b557406-dee9a0f985faf5277f67",
+      "issuance.spec.mjs › 撤销后重试原请求不会创建另一个客户端": "6e708c167cad5b557406-2b68b7cbc870555b8367",
+      "issuance.spec.mjs › 丢回执后离页，权限已收窄时只可核对，保留后可主动添加": "6e708c167cad5b557406-7112653302cc439d8884",
+      "issuance.spec.mjs › 签发回执晚于撤销，不展示失效配置": "6e708c167cad5b557406-7411c5afe8a5b64ee1c3",
+      "issuance.spec.mjs › 签发后核对读取失败，刷新只重读状态并展示首次配置": "6e708c167cad5b557406-570c16a7d59e9c734eb6",
+      "issuance.spec.mjs › 请求尚未送达时离页重试，旧请求晚到不影响首次取得的配置": "6e708c167cad5b557406-9bb81d98f1331d5f61cb",
+      "issuance.spec.mjs › 撤销后丢回执，清除失效配置": "6e708c167cad5b557406-112332dae0eb941ea45c",
+      "issuance.spec.mjs › 撤销前发送失败，保留仍有效的一次性配置": "6e708c167cad5b557406-632c45ea26a9750d5f58",
+      "issuance.spec.mjs › 撤销回执与读回同时失败，刷新核对目标 · 已撤销": "6e708c167cad5b557406-6b651d13ca8c0d353146",
+      "issuance.spec.mjs › 撤销回执与读回同时失败，刷新核对目标 · 未送达": "6e708c167cad5b557406-81fbcc1820e2902b507c",
+      "issuance.spec.mjs › 撤销回执与读回同时失败，刷新核对目标 · 撤销其他客户端": "6e708c167cad5b557406-b719b84bc10411938f83",
+      "layout.spec.mjs › 空工作区草稿控件、焦点和短窗布局": "d98756a4c30587bf4905-fa9c932f88d282705845",
+      "layout.spec.mjs › 桌面导航完整显示默认分组，收起后折叠按钮与图标列对齐": "d98756a4c30587bf4905-bfbf6e6e0acfb0cf7ecf",
+      "layout.spec.mjs › 展开草稿和选择器响应减少动态效果偏好且可立即输入": "d98756a4c30587bf4905-f4264b42952dc7faee3e",
+      "layout.spec.mjs › 同一月份复用已查询任务，变更日期维度、月份和原生版本时重查": "d98756a4c30587bf4905-8916cae449774e9131d9",
+      "layout.spec.mjs › Chromium 输入法组合阶段的 Enter 保留草稿": "d98756a4c30587bf4905-7feb461ed18fdcdabf7f",
+      "layout.spec.mjs › 设置页重试并刷新通知权限和最近投递错误": "d98756a4c30587bf4905-748b14af6cf46f6b1dc3",
+      "list-boundaries.spec.mjs › 新增同名清单 · 标星": "6414cdf4f6251ad9ee74-b78aae6c08f3bbdd73cc",
+      "list-boundaries.spec.mjs › 新增同名清单 · 恢复": "6414cdf4f6251ad9ee74-73e6f1a873d70c055dd0",
+      "list-boundaries.spec.mjs › 新增同名清单 · 选择": "6414cdf4f6251ad9ee74-b7279a729d0d4b04507b",
+      "list-boundaries.spec.mjs › 新增同名清单 · 删除": "6414cdf4f6251ad9ee74-d120c994ff142a19dbf6",
+      "list-boundaries.spec.mjs › 新增同名清单 · 保存": "6414cdf4f6251ad9ee74-637190e0871f5e018eb3",
+      "list-boundaries.spec.mjs › 新增同名清单 · 步骤": "6414cdf4f6251ad9ee74-aa063dd96cc8ee5a1cbd",
+      "list-boundaries.spec.mjs › 新增同名清单 · 排序": "6414cdf4f6251ad9ee74-4b0f5b6017202b432336",
+      "list-boundaries.spec.mjs › 限定名交换后又换回 · 保存按钮": "6414cdf4f6251ad9ee74-8eef199e6ae9b65d31bc",
+      "list-boundaries.spec.mjs › 限定名交换后又换回 · 二次删除确认": "6414cdf4f6251ad9ee74-319e1b6cb54d235b97cf",
+      "list-boundaries.spec.mjs › 限定名交换后又换回 · 步骤草稿": "6414cdf4f6251ad9ee74-5a343da094c0d12ef9a3",
+      "list-boundaries.spec.mjs › 限定名交换后又换回 · 原名与删除确认": "6414cdf4f6251ad9ee74-dc23b6a1f7acc2d2eaa2",
+      "list-boundaries.spec.mjs › 选清单按住期间更换限定名 · 鼠标": "6414cdf4f6251ad9ee74-132d0aa477f5ed93ca7c",
+      "list-boundaries.spec.mjs › 选清单按住期间更换限定名 · 键盘": "6414cdf4f6251ad9ee74-edb7b1dce5ca60bba401",
+      "list-boundaries.spec.mjs › 详情先于目录显示新的限定名，首个步骤写入只发给所见任务": "6414cdf4f6251ad9ee74-8944ddc7ab4e084ffaea",
+      "list-boundaries.spec.mjs › 详情先到时不把旧目录的另一个选项也显示成新归属": "6414cdf4f6251ad9ee74-89ff2898ee90b54ca9f0",
+      "list-boundaries.spec.mjs › 未保存的同名清单不改变现有选项的归属依据": "6414cdf4f6251ad9ee74-11b362211ddf556fa86d",
+      "list-boundaries.spec.mjs › 限定路径文字未变但分组身份已替换，旧标星失效后可以重新选择": "6414cdf4f6251ad9ee74-3a1312d356ace3fef8bd",
+      "list-evidence.spec.mjs › 同题行归属 · 发令后交换": "57cd2204777f443e475a-f5c6028b9b5936841b5c",
+      "list-evidence.spec.mjs › 同题行归属 · 按住时交换": "57cd2204777f443e475a-7589a151cc2e13758940",
+      "list-evidence.spec.mjs › 同题行归属 · 发令后唯一": "57cd2204777f443e475a-0f0aff8c8dc334d0b405",
+      "list-evidence.spec.mjs › 同题行归属 · 发令后改名": "57cd2204777f443e475a-7f28f1c9aaaba5cd14fa",
+      "list-evidence.spec.mjs › 同题行归属 · 目录失败后交换": "57cd2204777f443e475a-1350c7c0251477ab24d0",
+      "list-evidence.spec.mjs › 同题行归属 · 目录失败后唯一": "57cd2204777f443e475a-259e94862caf4c6eaab0",
+      "list-evidence.spec.mjs › 同题行归属 · 目录失败后改名": "57cd2204777f443e475a-1a2a9f9301d0ccf9b7dc",
+      "list-evidence.spec.mjs › 同题行归属 · 刷新后交换": "57cd2204777f443e475a-a5566e2bc9edc232cbb4",
+      "list-evidence.spec.mjs › 系统入口与真实清单 · 未归属清单": "57cd2204777f443e475a-b45b570d1a1d411dd143",
+      "list-evidence.spec.mjs › 系统入口与真实清单 · 正常清单": "57cd2204777f443e475a-349a76ae73a789c37c68",
+      "list-evidence.spec.mjs › 系统入口与真实清单 · Unassigned": "57cd2204777f443e475a-6354d1e7e1b74ebbd56f",
+      "list-evidence.spec.mjs › 系统入口与真实清单 · Projects": "57cd2204777f443e475a-19ac145ea4cf1f4c5266",
+      "list-gestures.spec.mjs › 实际拖动期间清单改回，只在目标始终一致时重排": "bea415b2d356fc29d98b-3b7c8cb55a3f151a52f3",
+      "list-gestures.spec.mjs › 实际拖动期间标题改回，只在目标始终一致时重排": "bea415b2d356fc29d98b-562158d0a2cfc7cc486f",
+      "list-gestures.spec.mjs › 实际拖动期间仅备注，只在目标始终一致时重排": "bea415b2d356fc29d98b-f52a9ddf8838edf32bf7",
+      "list-gestures.spec.mjs › 列表按住空格跨过两帧不可交互状态 · 改名": "bea415b2d356fc29d98b-359e2f847f062009afb4",
+      "list-gestures.spec.mjs › 列表按住空格跨过两帧不可交互状态 · 仅备注": "bea415b2d356fc29d98b-41cba22f6f57efa843ec",
+      "list-gestures.spec.mjs › 列表按住空格跨过两帧不可交互状态 · 读取中松开": "bea415b2d356fc29d98b-76c5c6dc52adb9592b24",
+      "list-gestures.spec.mjs › 列表按住空格跨过两帧不可交互状态 · 移焦": "bea415b2d356fc29d98b-14b0d90debbbcc552dc3",
+      "list-gestures.spec.mjs › 列表按住空格跨过两帧不可交互状态 · 切换窗口": "bea415b2d356fc29d98b-723fb00b5c468987c634",
+      "list-gestures.spec.mjs › 列表刷新期间按住空格 · 下移 校对 · 无关的另一行编辑不取消": "bea415b2d356fc29d98b-4d65f37fa35ddfedd422",
+      "list-gestures.spec.mjs › 列表刷新期间按住空格 · 标记重要 校对 · 无关的另一行编辑不取消": "bea415b2d356fc29d98b-beab17482b995bb3b64f",
+      "list-gestures.spec.mjs › 列表刷新期间按住空格 · 选择任务 校对 · 无关的另一行编辑不取消": "bea415b2d356fc29d98b-83621f920dd13b9fc84b",
+      "modal-isolation.spec.mjs › 快速新增时从应用菜单打开关于，点击关闭或按 Esc 均可继续编辑未确认的标签": "cdf7f4bf60aba7ce3b90-f0b09fc8a0085f5483c2",
+      "modal-isolation.spec.mjs › 打开详情时从应用菜单打开关于，点击关闭或按 Esc 均可继续编辑未确认的标签": "cdf7f4bf60aba7ce3b90-901ffbe0c576c8ad075d",
+      "modal-isolation.spec.mjs › 按住测试通知时跨过一次完整核对 · 原版本保持可用": "cdf7f4bf60aba7ce3b90-93bee572f9af192a9fdd",
+      "modal-isolation.spec.mjs › 按住测试通知时跨过一次完整核对 · 关后再开仍须取消": "cdf7f4bf60aba7ce3b90-f497b61006b2154f1deb",
+      "modal-isolation.spec.mjs › 窗口重新聚焦后核对提醒，保留键盘焦点且只允许在核对后操作": "cdf7f4bf60aba7ce3b90-083a4e6869166fd6fe77",
+      "modal-isolation.spec.mjs › 提醒核对期间移焦不被抢回，按下到松开间开关改变时不反向写入": "cdf7f4bf60aba7ce3b90-cda58e9e76880b739121",
+      "navigation.spec.mjs › 清单编辑与标签删除确认只作用于打开时的版本": "eea81427e4fb2b1abe7d-2962756af18ea1dc39bc",
+      "navigation.spec.mjs › 分类创建等待回执，后续编辑保留另一份创建草稿": "eea81427e4fb2b1abe7d-05b0f69169da395b53cb",
+      "navigation.spec.mjs › 分类帮助可悬停阅读、按键关闭，窄窗触控可固定和收起": "eea81427e4fb2b1abe7d-03c853b8ae14eb6131f9",
+      "navigation.spec.mjs › 栏目使用淡出和淡入，连续切换只提交最后一次选择并保留草稿": "eea81427e4fb2b1abe7d-72674e92fb1a8d3c5277",
+      "navigation.spec.mjs › 未归属清单说明删除后的去向，打开原任务可重选清单并保存": "eea81427e4fb2b1abe7d-ff1e22b619935ed487bf",
+      "navigation.spec.mjs › 任务栏目按需解释日期规则，切换后不保留前一个提示": "eea81427e4fb2b1abe7d-ae7c78fefdb084a233db",
+      "quick-diagnostics.spec.mjs › 快速新增失败诊断仅记录本次操作 请求未送达": "cd48c6da5abda369f943-3aa3291192b5db309246",
+      "quick-diagnostics.spec.mjs › 快速新增失败诊断仅记录本次操作 已保存但查询失败": "cd48c6da5abda369f943-a908b27718bb7efecea9",
+      "read-recovery.spec.mjs › today 同一工作区版本读取失败只重试当前查询，恢复后显示真实结果": "a15207355df300caa1ae-0101d612543daade2170",
+      "read-recovery.spec.mjs › calendar 同一工作区版本读取失败只重试当前查询，恢复后显示真实结果": "a15207355df300caa1ae-65f11f1e8c675a38121a",
+      "read-recovery.spec.mjs › catalog 同一工作区版本读取失败只重试当前查询，恢复后显示真实结果": "a15207355df300caa1ae-ac924c1646873fa30c1d",
+      "read-recovery.spec.mjs › stats 同一工作区版本读取失败只重试当前查询，恢复后显示真实结果": "a15207355df300caa1ae-f425abf60c849844d472",
+      "read-recovery.spec.mjs › 撤销其他客户端保留当前配置并验证实际 MCP 权限": "a15207355df300caa1ae-86e706d8ed99df9a2e73",
+      "read-recovery.spec.mjs › 签发前须处理上份配置，刷新后移除另一窗口已撤销的凭据": "a15207355df300caa1ae-3469c70ddc7057cac92e",
+      "read-recovery.spec.mjs › 工作区首次读取失败后切页仍能重试，成功后移除错误": "a15207355df300caa1ae-8242d11ce49b3ee0a826",
+      "read-recovery.spec.mjs › 重试回执晚于切换范围时不覆盖新清单": "a15207355df300caa1ae-462a0ffbe0a2b0f96171",
+      "read-recovery.spec.mjs › 签发前的状态回执晚到不会隐藏刚签发的配置": "a15207355df300caa1ae-506ebbcb80094a5d30c3",
+      "read-recovery.spec.mjs › 任务重试后仍显示已勾选的导出任务": "a15207355df300caa1ae-b9b1c282ad1f0b7bd819",
+      "read-recovery.spec.mjs › 同名客户端可用配置中显示的 ID 对照授权，撤销前一项不影响后一项": "a15207355df300caa1ae-6755c6b1a2d94aa077dc",
+      "read-recovery.spec.mjs › 同名清单授权按分组显示，修改权限后 MCP 仅能读到对应条目": "a15207355df300caa1ae-a713e09d108582a38a5b",
+      "read-recovery.spec.mjs › 同名清单授权送达前所属分组改名须核对，无关任务变更仍允许": "a15207355df300caa1ae-54710d24b714aedb563f",
+      "recurrence-input.spec.mjs › 逐键输入重复间隔与整段插入相同，越界值或非整数不会变成合法整数": "25d8c3afc2d0eb12c5d0-8746617d8f05d105fb35",
+      "recurrence-input.spec.mjs › 重复间隔不能靠浮点舍入通过整数校验，允许前导零与末尾零": "25d8c3afc2d0eb12c5d0-75685e5e4c9873897749",
+      "recurrence-input.spec.mjs › 半填的起止日与生成截止日不能提交，补全或明确清空后按原意保存": "25d8c3afc2d0eb12c5d0-03d799c8cbdc017be598",
+      "recurrence-input.spec.mjs › 空白结束日输入一段后，普通保存保留草稿，放弃规则时清空残留片段": "25d8c3afc2d0eb12c5d0-46bcfcf71c3b33eb18bb",
+      "recurrence-input.spec.mjs › 键盘切换重复频率时收到回执，保留原生选择并按该频率保存": "25d8c3afc2d0eb12c5d0-dc36686cadad053d2926",
+      "recurrence-input.spec.mjs › 勾选已有步骤时收到回执，按原目标仅提交一次": "25d8c3afc2d0eb12c5d0-50c186f228c13a53890e",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 frequency 时收到另一条规则 · input": "25d8c3afc2d0eb12c5d0-ce91d68f4f0ed0954156",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 frequency 时收到另一条规则 · keyup": "25d8c3afc2d0eb12c5d0-50abe6d1412f6b8f2a99",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 interval 时收到另一条规则 · input": "25d8c3afc2d0eb12c5d0-00914e8f81a47702bf2a",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 interval 时收到另一条规则 · keyup": "25d8c3afc2d0eb12c5d0-7061830f7335ed90646c",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 start 时收到另一条规则 · input": "25d8c3afc2d0eb12c5d0-15b7d298740ea85a7b7b",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 start 时收到另一条规则 · keyup": "25d8c3afc2d0eb12c5d0-d6bb9309a6af20d7cc74",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 until 时收到另一条规则 · input": "25d8c3afc2d0eb12c5d0-dcdee75efe2d16e5c4f1",
+      "recurrence-input.spec.mjs › 重复规则第一次修改 until 时收到另一条规则 · keyup": "25d8c3afc2d0eb12c5d0-ec4d7f584e5f81d010bc",
+      "recurrence-input.spec.mjs › 选择规则时区期间收到新规则，不把新时区拼入其他窗口的规则": "25d8c3afc2d0eb12c5d0-ab4637c8c04481e52a39",
+      "reminder-order.spec.mjs › 切页后已启用再关闭提醒，早先发起的旧决定不能重新开启": "706b44cce2e4b766d77c-f18564e4362b8e39e09d",
+      "reminder-order.spec.mjs › 切页后只改无关任务，迟到的启用提醒仍有效并更新当前设置": "706b44cce2e4b766d77c-36e9164d60d1dbdfc9cb",
+      "reminder-order.spec.mjs › 并发开关决定使旧测试通知失效，核对后才接受新的操作": "706b44cce2e4b766d77c-426b6fd67835c43d5fcf",
+      "return-calendar.spec.mjs › 日历取消后工作区读取失败，新月份查询仍显示真实任务": "9ed85db2e95001f408ea-fe58d36ddacc93b34384",
+      "return-calendar.spec.mjs › 日历保存后工作区读取失败，新月份查询仍显示真实任务": "9ed85db2e95001f408ea-3642ed431f4118700bbd",
+      "return-calendar.spec.mjs › 改期后元数据延迟，再次点击当前日历不能解除旧月保护": "9ed85db2e95001f408ea-755f9b6281bd73ad60ad",
+      "return-calendar.spec.mjs › 改期后元数据失败，再次点击当前日历不能解除旧月保护": "9ed85db2e95001f408ea-daf2d38da464ae74bc9f",
+      "return-calendar.spec.mjs › 无日期和截止查询可独立恢复，先前缓存的月结果仍需重新验证": "9ed85db2e95001f408ea-7196636bff573a5d52bc",
+      "return-calendar.spec.mjs › 日历查询等待时单按 CapsLock 不取消原任务焦点": "9ed85db2e95001f408ea-e8df7ac235b5971ded00",
+      "return-calendar.spec.mjs › 关闭前已发起的旧月查询晚到，不能当作关闭后的新查询": "9ed85db2e95001f408ea-eba0be3bd5e41967e720",
+      "return-list.spec.mjs › 列表 all 用键盘保存后回到同名原任务，Enter 可重新打开": "68af47e421a241bc4373-c59136fbb4296327ad4b",
+      "return-list.spec.mjs › 列表 planned 用键盘保存后回到同名原任务，Enter 可重新打开": "68af47e421a241bc4373-7e001be84941ed30c13e",
+      "return-list.spec.mjs › 列表 list/inbox 用键盘保存后回到同名原任务，Enter 可重新打开": "68af47e421a241bc4373-84ac298ae9fbe4ff2743",
+      "return-list.spec.mjs › 移出已计划后焦点退回搜索，不能落到同名另一项": "68af47e421a241bc4373-ade09afc0fabffa9f1f7",
+      "return-list.spec.mjs › 普通列表刷新中等待，只在用户仍等待时恢复原入口": "68af47e421a241bc4373-e3386b1aee6857a79579",
+      "return-list.spec.mjs › 普通列表刷新中通知先到，只在用户仍等待时恢复原入口": "68af47e421a241bc4373-af629e47a3ff13ec9a1d",
+      "return-list.spec.mjs › 普通列表刷新中主动移焦，只在用户仍等待时恢复原入口": "68af47e421a241bc4373-93d00cddf602597d299e",
+      "return-list.spec.mjs › 普通列表刷新中重按侧栏，只在用户仍等待时恢复原入口": "68af47e421a241bc4373-a3744e0ed595e5106eca",
+      "return-list.spec.mjs › 普通列表刷新中切页，只在用户仍等待时恢复原入口": "68af47e421a241bc4373-e6cbd111387132139cf1",
+      "return-list.spec.mjs › 普通列表保存后 workspace_meta 失败只重试读取并回到原任务": "68af47e421a241bc4373-4e0b4f27cfd1d0c90023",
+      "return-list.spec.mjs › 普通列表保存后 search_tasks 失败只重试读取并回到原任务": "68af47e421a241bc4373-9a1b8ede82ff948778c0",
+      "return-list.spec.mjs › 列表详情提交前已关闭，随后送达的写入不会让原任务失焦": "68af47e421a241bc4373-577db0ef71ebb0ae2118",
+      "return-list.spec.mjs › 保存后等待元数据时即使重按当前栏目也不能激活旧行": "68af47e421a241bc4373-0da5433bef2ab52093ad",
+      "return-list.spec.mjs › 宿主已拒绝移出范围的旧入口，元数据失败也不能把焦点交还旧行": "68af47e421a241bc4373-d149e47e55c571a3b25b",
+      "return-list.spec.mjs › 列表 delete_task 正常关闭，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-cc3c6dadfe3f5c9105be",
+      "return-list.spec.mjs › 列表 delete_task 回执前按 Esc，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-6447fdf766bfd6c2de55",
+      "return-list.spec.mjs › 列表 delete_task 提交前按 Esc，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-c7683bbbf955ea4b12aa",
+      "return-list.spec.mjs › 列表 restore_field 正常关闭，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-fb3a3f8620e129ae3d8e",
+      "return-list.spec.mjs › 列表 restore_field 回执前按 Esc，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-68da3396884e3ad8ecfe",
+      "return-list.spec.mjs › 列表 restore_field 提交前按 Esc，读取失败不能重新启用旧行，重试只读": "68af47e421a241bc4373-0c84661f17331804e6e6",
+      "return-list.spec.mjs › 迟到的删除不能关闭另一任务的草稿，读取失败后旧行仍不能操作": "68af47e421a241bc4373-161a7b637b07d19cb0d3",
+      "revisions.spec.mjs › 失效条件在筛选收起时仍有提示，只按明确选择移除并保留有效条件": "20e2ecff700045d621ce-8a4b42a8c00b8db2e20c",
+      "revisions.spec.mjs › 解决重复规则冲突后可在原详情保存备注": "20e2ecff700045d621ce-7fc18e41ffe628aa3022",
+      "revisions.spec.mjs › 生成实例不能采用详情未显示的新标题、备注和清单": "20e2ecff700045d621ce-ab6cf9f09bff3228f3cd",
+      "revisions.spec.mjs › 生成实例提示使用已保存内容，原地保存后才继承新标题和清单": "20e2ecff700045d621ce-9cdc44192af5ccb301ec",
+      "revisions.spec.mjs › 删除分类后，旧范围中的「完成」不能只按任务版本写入": "20e2ecff700045d621ce-b329182869455c13b23f",
+      "revisions.spec.mjs › 删除分类后，旧范围中的「标记重要」不能只按任务版本写入": "20e2ecff700045d621ce-78cc80f0e2d70dfa2d56",
+      "revisions.spec.mjs › 删除分类后，旧范围中的「恢复任务」不能只按任务版本写入": "20e2ecff700045d621ce-22bd5ced4ade758c6c59",
+      "revisions.spec.mjs › 折叠的无效重复间隔不能阻止独立保存备注": "20e2ecff700045d621ce-06c5ef91b531769d14c8",
+      "revisions.spec.mjs › 回收站只能恢复已看到的那一次删除": "20e2ecff700045d621ce-40e15d34ec37f6311cfb",
+      "revisions.spec.mjs › 删除前提示放弃草稿，确认等待中不能再编辑": "20e2ecff700045d621ce-94d2973336b089a80080",
+      "revisions.spec.mjs › 恢复标题前提示放弃草稿，确认等待中不能再编辑": "20e2ecff700045d621ce-60599743da93abdd2d42",
+      "revisions.spec.mjs › 删除的旧确认不能覆盖后续修改，重新查看后可操作": "20e2ecff700045d621ce-54962701587e6d753afc",
+      "revisions.spec.mjs › 恢复标题的旧确认不能覆盖后续修改，重新查看后可操作": "20e2ecff700045d621ce-f08e99ad35a382f1c4c3",
+      "revisions.spec.mjs › 清单查询条件未变时，版本刷新前和等待中均不能改到已移出的同名任务": "20e2ecff700045d621ce-55e1281b0ceef22e8332",
+      "revisions.spec.mjs › 日历查询条件未变时，版本刷新前和等待中均不能改到已移出的同名任务": "20e2ecff700045d621ce-5e677aa751ada42c3efd",
+      "revisions.spec.mjs › 日历 due 空交集不能扩大统计或导出，回到范围内恢复单日选择": "20e2ecff700045d621ce-3fee8d07300cddcf4954",
+      "revisions.spec.mjs › 日历 planned 空交集不能扩大统计或导出，回到范围内恢复单日选择": "20e2ecff700045d621ce-e451761e2cb70faabe51",
+      "revisions.spec.mjs › 勾选时核对旧行范围，复核中不导出部分选择，允许跨清单选择": "20e2ecff700045d621ce-a2040d08b66e43b71f00",
+      "revisions.spec.mjs › 目标清单查询到达前已删除，上一页的同一任务不能成为可操作行": "20e2ecff700045d621ce-7681ceaeffe67ed8bf96",
+      "revisions.spec.mjs › 已删清单旧行无法编辑，原任务可从未归属清单明确打开": "20e2ecff700045d621ce-94cf0682f02c70e64f7c",
+      "revisions.spec.mjs › 旧版保留的倒置日历范围在数据页重启后仍视为空交集": "20e2ecff700045d621ce-e94aca7658a18d31dcf8",
+      "revisions.spec.mjs › 标签筛选失效后不能用旧条件预览导出": "20e2ecff700045d621ce-c02e9c794d95aa7a1b8c",
+      "settings-input.spec.mjs › 输入客户端名称时后台刷新，签发与重启仍保留完整名称": "6815ec8dba33d9b0373f-e4a66b79b848dcde51e0",
+      "settings-input.spec.mjs › 取消勾选「允许访问所有清单」时 pointerdown 收到回执，重启后实际授权仍已收窄": "6815ec8dba33d9b0373f-c744762a5232822d2013",
+      "settings-input.spec.mjs › 取消勾选「允许访问所有清单」时 click 收到回执，重启后实际授权仍已收窄": "6815ec8dba33d9b0373f-e349b061de3d20aa8dce",
+      "settings-input.spec.mjs › 取消勾选「update_task」时 pointerdown 收到回执，重启后实际授权仍已收窄": "6815ec8dba33d9b0373f-95fa53c44873832d0f0d",
+      "settings-input.spec.mjs › 取消勾选「update_task」时 click 收到回执，重启后实际授权仍已收窄": "6815ec8dba33d9b0373f-e0825ef4b3f871ffda77",
+      "settings-input.spec.mjs › 取消包含已完成任务时后台刷新，预览与实际 JSON 均只保留未完成任务": "6815ec8dba33d9b0373f-2393d702a36258a76c06",
+      "settings-input.spec.mjs › 输入邀请与手工端点时后台刷新，提交保留末位且失败后仍可编辑": "6815ec8dba33d9b0373f-c5d2fccc0aada816c0d8",
+      "settings-input.spec.mjs › 「启用此设备提醒」关闭时后台刷新，失败和等待期间仍显示已确认值，重试只生效一次": "6815ec8dba33d9b0373f-f5794257471ef86a5d9c",
+      "settings-input.spec.mjs › 「自动同步」关闭时后台刷新，失败和等待期间仍显示已确认值，重试只生效一次": "6815ec8dba33d9b0373f-931b378bc0e8cd29c769",
+      "settings-input.spec.mjs › 切换语言时后台刷新，实际界面与重启后的显示选项一致": "6815ec8dba33d9b0373f-5cdd012922f0ceade8d6",
+      "settings-input.spec.mjs › 选择导出清单时删除原选项，不得改用其他范围": "6815ec8dba33d9b0373f-59206846418b1f7b2ae8",
+      "settings-input.spec.mjs › 选择导出清单时删除刚选中的选项，不得改用其他范围": "6815ec8dba33d9b0373f-b9450852a5f8b6b6c35b",
+      "settings-input.spec.mjs › 选择导出清单时删除无关选项，不得改用其他范围": "6815ec8dba33d9b0373f-33459277ef7d7e6aaf25",
+      "settings-input.spec.mjs › 选择导出分组时删除原选项，不得改用其他范围": "6815ec8dba33d9b0373f-ab90908d547559cd2658",
+      "settings-input.spec.mjs › 选择导出分组时删除刚选中的选项，不得改用其他范围": "6815ec8dba33d9b0373f-47fc4a5edf635778e68c",
+      "settings-input.spec.mjs › 选择导出分组时删除无关选项，不得改用其他范围": "6815ec8dba33d9b0373f-8eba69dfc342a7d44eb0",
+      "steps.spec.mjs › 步骤删除暂时胜出时可保留原步骤，同一窗口的备注草稿仍能保存": "0c41a052a5361dc01b5a-d226e02f0e8e3bcabf04",
+      "steps.spec.mjs › 步骤完成暂时胜出时可确认移除，过期选择不会覆盖后续编辑": "0c41a052a5361dc01b5a-372dcf66ff8df3180a2f",
+      "steps.spec.mjs › 附件刚保存且详情回读未返回时仍可连续添加和勾选步骤": "0c41a052a5361dc01b5a-8de9553a7eb335235763",
+      "steps.spec.mjs › 任务移动前后添加附件与步骤需要核对最新归属，保留独立草稿": "0c41a052a5361dc01b5a-cdcdde4a7525da5f1aeb",
+      "steps.spec.mjs › 只修改备注无需重新确认，文件选择期间再次移动仍须拒绝旧写入": "0c41a052a5361dc01b5a-383627d10b142811fd19",
+      "steps.spec.mjs › 文件选择期间删除清单不会写入未核对的任务，核对未归属后可以添加": "0c41a052a5361dc01b5a-179c7f71d4ef5bf01c73",
+      "steps.spec.mjs › 确认 B 后移回 A，须重新核对 A，保留步骤与清单草稿 C": "0c41a052a5361dc01b5a-283af1ece142640c8a59",
+      "steps.spec.mjs › 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C": "0c41a052a5361dc01b5a-75ae73767c310897460d",
+      "steps.spec.mjs › 实际清单改为与本地新建草稿同名时，核对区仍显示真实清单 ID": "0c41a052a5361dc01b5a-4dc0b00cad2bdcc2386e",
+      "steps.spec.mjs › 草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名清单": "0c41a052a5361dc01b5a-bd7b56a2bcddb0b13397",
+      "steps.spec.mjs › 打开时已未归属，仅保存备注后可直接添加原步骤": "0c41a052a5361dc01b5a-4ba401b0b82f7c782ed3",
+      "steps.spec.mjs › 归属对照：打开后才删除清单，核对未归属前不能提交": "0c41a052a5361dc01b5a-74e2c49bb00d646b2075",
+      "steps.spec.mjs › 归属对照：未观察到中途的 B，回到 A 后可按当前版本添加步骤": "0c41a052a5361dc01b5a-b9a6c9c90898465f3c56",
+      "steps.spec.mjs › 归属对照：名称始终可见且改名前无独立草稿，随后仅变更分组不拦截": "0c41a052a5361dc01b5a-d683da060620d115c768",
+      "steps.spec.mjs › 归属对照：清单改名前已有步骤草稿，保存备注不能解除待核对状态": "0c41a052a5361dc01b5a-61aecbbbafe1325f72ef",
+      "task-history.spec.mjs › 历史随普通保存和步骤更新，撤回旧确认，保留未提交的草稿": "2506e852fd09f5d4e7a7-dd91a7a11eaff9b39724",
+      "task-history.spec.mjs › 历史读取原位重试，成功后清掉旧错误，不重复写任务": "2506e852fd09f5d4e7a7-51e52caff38dbfe17d4a",
+      "task-history.spec.mjs › 迟到的旧历史不能覆盖重开面板后的新记录和选择": "2506e852fd09f5d4e7a7-d025cc711e677a37c148",
+      "task-history.spec.mjs › 历史先于详情看到外部修改时不允许用旧详情确认恢复": "2506e852fd09f5d4e7a7-04c3f11bd2b9066c8227",
+      "task-history.spec.mjs › 两次完成使用实际完成时刻区分候选和预览，恢复后保留后续备注": "2506e852fd09f5d4e7a7-6d2662ab5d7c7602a835",
+      "task-history.spec.mjs › 失效清单不允许覆盖后续归属": "2506e852fd09f5d4e7a7-5d77950b9da798b3e6ac",
+      "task-history.spec.mjs › 失效标签不允许覆盖后续归属": "2506e852fd09f5d4e7a7-c7ac0b9ef2ac48b81890",
+      "task-history.spec.mjs › 清单删除后旧窗口及未归属视图都不能生成，重选后仍可生成原日期": "2506e852fd09f5d4e7a7-cc7ace46c5eef32d3105",
+      "task-history.spec.mjs › 详情尚未获知其他窗口的写入时，恢复需在提交时核对旧版本": "2506e852fd09f5d4e7a7-18120616954bad7a072a",
+      "task-history.spec.mjs › 详情确认送达前改名 · 删除任务": "2506e852fd09f5d4e7a7-a5aed0f6d7618b1b98eb",
+      "task-history.spec.mjs › 详情确认送达前改名 · 恢复标题": "2506e852fd09f5d4e7a7-1a6fc5bd4b41bd7b055d",
+      "task-history.spec.mjs › 详情确认送达前改名 · 恢复清单": "2506e852fd09f5d4e7a7-db2079d3b6c3592f3da7",
+      "task-history.spec.mjs › 详情确认送达前改名 · 恢复标签": "2506e852fd09f5d4e7a7-876183c232caf6a704a6",
+      "task-history.spec.mjs › 详情确认送达前改名 · 无关清单": "2506e852fd09f5d4e7a7-a7debf8bde594c8c502c",
+      "task-history.spec.mjs › 历史恢复在途出现同名清单 · list_id": "2506e852fd09f5d4e7a7-6922c12391ed35376890",
+      "task-history.spec.mjs › 历史恢复在途出现同名清单 · title": "2506e852fd09f5d4e7a7-5ef43dde80f7b6c3c51d",
+      "time-zones.spec.mjs › System time zone changes › 跨时区保存仍按输入时的时区解释，空白时间随系统变化": "7d7463feeb5c01df8ba9-eb0474af80594443179c",
+      "time-zones.spec.mjs › America/New_York › 夏令时缺口不写入，回拨时截止和提醒各自保留原偏移": "7d7463feeb5c01df8ba9-c680b7c2d2fc4cffa611",
+      "time-zones.spec.mjs › Pacific/Apia › 跳过的纯日期仍有独立的列表、日历标题与读屏标签": "7d7463feeb5c01df8ba9-7fc692dc97afa78c5f2d",
+      "time-zones.spec.mjs › Pacific/Kiritimati › 跨年任务只按核心查询的当地日显示，即使 WebView 的时区规则不同": "7d7463feeb5c01df8ba9-80694c64a86a72453867",
+      "time-zones.spec.mjs › System time zone changes in a detail dialog › 详情首读未返回就切换时区，旧的今天范围不得打开已移出的任务": "7d7463feeb5c01df8ba9-31133f280bb3541287ff",
+      "time-zones.spec.mjs › System time zone changes in a detail dialog › 系统切换时区在途时详情保留输入，重复规则的默认日期和城市在生效后更新": "7d7463feeb5c01df8ba9-ac7daa33286aef048646",
+      "time-zones.spec.mjs › 切换本机时区后今天、日历、统计和编辑器一致，重启不改原始时刻": "7d7463feeb5c01df8ba9-962fb7231dda23a0233c",
+      "time-zones.spec.mjs › 快速新增和日历均可指定具体截止与提醒，切换设置保留已有时刻草稿": "7d7463feeb5c01df8ba9-f54aa0440c853521ee39",
+      "time-zones.spec.mjs › 截止类型来回切换保留改过的日期与时分，清空不恢复旧值": "7d7463feeb5c01df8ba9-fb1ce5216b42eac857f1",
+      "time-zones.spec.mjs › 快速新增切回日期并清空后，隐藏的时分不再锁定旧清单": "7d7463feeb5c01df8ba9-5c687abe062b3c30c943",
+      "time-zones.spec.mjs › 常用城市可扩展和跨语言搜索，旧别名仍可精确选择且不重复加载": "7d7463feeb5c01df8ba9-b8344e1a9d930a63be35",
+      "time-zones.spec.mjs › 规则使用固定城市，重启和修改显示时区不改变已存规则": "7d7463feeb5c01df8ba9-4b18a605f68e2d6549cb",
+      "time-zones.spec.mjs › 旧 WebView 不支持列举时区时仍能选择城市，目录读取失败可重试": "7d7463feeb5c01df8ba9-62bf02d7a66b3df138a0",
+      "time-zones.spec.mjs › 切换时区在途时保留新标题，收到回执后才可输入截止时刻、提醒和保存": "7d7463feeb5c01df8ba9-9f80d4690e8e65d60cd5",
+      "time-zones.spec.mjs › 切换时区失败可重试，保留原有草稿的值和输入时区": "7d7463feeb5c01df8ba9-119eada95cbd6ced6c7d",
+      "time-zones.spec.mjs › 连续切换时区时迟到的旧回执不会解锁新输入": "7d7463feeb5c01df8ba9-754bcad76274cb06b101",
+      "time-zones.spec.mjs › 截止和提醒换算失败可分别原位重试，不重放写入或沿用迟到结果": "7d7463feeb5c01df8ba9-a8dd8006963ffac750e9",
+      "time-zones.spec.mjs › 跨月换区在途首次进入日历，确认后按新日期查询、预填和保存": "7d7463feeb5c01df8ba9-dfdf4fe4d0a1902a403c",
+      "time-zones.spec.mjs › 日历自动日期在换区途中切走仍约束当前筛选，手选日和无日期保持不变": "7d7463feeb5c01df8ba9-a56df8b7e460cd6e4017",
+      "time-zones.spec.mjs › 日历中跨午夜只改备注，刷新结束后仍选原日并聚焦原任务": "7d7463feeb5c01df8ba9-d4d306b8bb57a4d499b3",
+      "time-zones.spec.mjs › 日历自动日期跨午夜后随时钟更新，打开任务再取消时保留操作日": "7d7463feeb5c01df8ba9-459fefdf8024938e4b5d",
+      "time-zones.spec.mjs › 日历自动日期跨午夜后随时钟更新，当天新增再保存时保留操作日": "7d7463feeb5c01df8ba9-1c025593c601c35836b0",
+      "view-version.spec.mjs › reorder 两个窗口首次保存共享视图只接受第一份提交": "cda882503f457185ba0a-1f8a086ae0ffd30b6647",
+      "view-version.spec.mjs › save_view 两个窗口首次保存共享视图只接受第一份提交": "cda882503f457185ba0a-e44fea56f0194f9b6906",
+      "view-version.spec.mjs › 迟到的保存排序回执不清除随后选择的手动排序": "cda882503f457185ba0a-7f67444cb2f50f4775c8",
+      "view-version.spec.mjs › 拖动期间另一窗口提交新排列并刷新后，旧拖动不能覆盖新排列": "cda882503f457185ba0a-7a651af02d8556b14f3e",
+      "view-version.spec.mjs › 选择排序后另一窗口首先保存，已刷新的窗口必须核对后才能覆盖": "cda882503f457185ba0a-596778a3434dff3a7b6c",
+      "view-version.spec.mjs › 首次共享排序在 input 到达，核对前保留首次的选择和原版本": "cda882503f457185ba0a-9ef3be7c7d96cdab0a50",
+      "view-version.spec.mjs › 首次共享排序在 change 到达，核对前保留首次的选择和原版本": "cda882503f457185ba0a-a0efcb83057f84483c80",
+      "view-version.spec.mjs › 首次共享排序在 keyup 到达，核对前保留首次的选择和原版本": "cda882503f457185ba0a-ec23f30fba06dcae571e",
+      "view-version.spec.mjs › 首次共享排序在 input 到达，核对前保留修改中的选择和原版本": "cda882503f457185ba0a-61281fc5aecee92293e9",
+      "view-version.spec.mjs › 首次共享排序在 change 到达，核对前保留修改中的选择和原版本": "cda882503f457185ba0a-0bfa933b45d212f49460",
+      "view-version.spec.mjs › 首次共享排序在 keyup 到达，核对前保留修改中的选择和原版本": "cda882503f457185ba0a-56a775ef60ba62ee9981",
+      "workspace-draft.spec.mjs › 取消和失败保留快速草稿，切换后旧草稿只供复制": "04eceef4dd530efe1079-36e7e3bc86a90c27ede2",
+      "workspace-draft.spec.mjs › 另一窗口恢复了备份，原窗口未送达的快速新增不能写入新工作区": "04eceef4dd530efe1079-e7daec1c829aa43a13d4",
+      "workspace-draft.spec.mjs › 半填的快速新增日期在收起再展开后仍须完成，不能静默改为无日期": "04eceef4dd530efe1079-b6746cadfaaf1c22c5ab",
+      "workspace-draft.spec.mjs › 恢复等待期间新输入的标题与备注不会被悄悄清空或转存": "04eceef4dd530efe1079-89d294365a679b364228",
+      "workspace-draft.spec.mjs › 仅半填计划日期时保持最初清单，清空后重新跟随导航 保留": "04eceef4dd530efe1079-0720b594f648714d186f",
+      "workspace-draft.spec.mjs › 仅半填计划日期时保持最初清单，清空后重新跟随导航 清空": "04eceef4dd530efe1079-e4e3e7bf81dcfc54e29d",
+      "workspace-draft.spec.mjs › 旧窗口签发客户端的请求不能在已恢复的工作区生效": "04eceef4dd530efe1079-963d75773314af2d0ee0",
+      "workspace-draft.spec.mjs › 另一窗口恢复时日历新增只供复制，明确关闭后可在新工作区添加": "04eceef4dd530efe1079-82a8f5bb87faa6629f4b",
+      "workspace-rows.spec.mjs › 切库核对 · 单窗口恢复后搜索 · 目录就绪": "5a3fc6142ac72332513b-eeea98e7fa6709eb7bef",
+      "workspace-rows.spec.mjs › 切库核对 · 单窗口恢复后搜索 · 目录失败": "5a3fc6142ac72332513b-348e5c08dcaea8e8c69e",
+      "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录先到": "5a3fc6142ac72332513b-8e758fc86184b6d31888",
+      "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录迟到": "5a3fc6142ac72332513b-9038e53720785cca7d70",
+      "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录失败后关闭提示": "5a3fc6142ac72332513b-177239059b01fe592ae1",
+      "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 旧回复最后到": "5a3fc6142ac72332513b-fec4b7039ef2dc9b1645",
+      "workspace-rows.spec.mjs › 行操作送达前所属清单变化 · 改名": "5a3fc6142ac72332513b-8f86fcde609ba98431d5",
+      "workspace-rows.spec.mjs › 行操作送达前所属清单变化 · 删除": "5a3fc6142ac72332513b-06521e208ce2261f33ec",
+      "workspace-rows.spec.mjs › 行操作送达前所属清单变化 · 无关清单": "5a3fc6142ac72332513b-079990bc4d03fc1f88b6",
+      "workspace-rows.spec.mjs › 行操作送达前所属清单变化 · 只变更分组": "5a3fc6142ac72332513b-e5fa5d0f29cdbbd98df5",
+      "workspace-rows.spec.mjs › 配对加入期间日历与分类都要等新目录，重读后能打开并保存目标": "5a3fc6142ac72332513b-a46cf953b12deb1b0e20",
+      "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 search_tasks": "5a3fc6142ac72332513b-6d85cb9c4a0389bcc739",
+      "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 set_task_completed": "5a3fc6142ac72332513b-0c8e5b378cbccf1ab2d8",
+      "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 get_task": "5a3fc6142ac72332513b-753801eaf178738a6d2d",
+      "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 save_task": "5a3fc6142ac72332513b-5a96efed6f22d4bea702",
+      "workspace-rows.spec.mjs › 本库新增清单并移入任务早于目录通知，查询必须重新取得归属": "5a3fc6142ac72332513b-29e47b0b5e95f242baf3",
+      "workspace-rows.spec.mjs › 文件目标核对 · backup": "5a3fc6142ac72332513b-04dd4aa1e647701bed38",
+      "workspace-rows.spec.mjs › 文件目标核对 · file_import": "5a3fc6142ac72332513b-dca1c8ea0d820daadbcb",
+      "workspace-rows.spec.mjs › 文件目标核对 · 预览迟到": "5a3fc6142ac72332513b-bc501990408280ab391d",
+      "workspace-rows.spec.mjs › 文件目标核对 · 选择备份后切库": "5a3fc6142ac72332513b-d87dc36dd74a9f76501c",
+      "workspace-rows.spec.mjs › 选择备份路径时恢复已被窗口看到，返回后不再发令，另选一次可恢复实际文件": "5a3fc6142ac72332513b-02f8b09f811a6d31d43a",
+      "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · ai_create": "5a3fc6142ac72332513b-80a21dfe7ad10ee0c451",
+      "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · reminder_set": "5a3fc6142ac72332513b-cdc31bc34132f8e3fb18",
+      "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · sync_auto": "5a3fc6142ac72332513b-f9eac1b5450120336ea7",
+      "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · sync_invite": "5a3fc6142ac72332513b-b70eccdcd8440ef307a2"
+    }
+  },
+  "groups": {
+    "main34": {
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 32.832,
+      "ids": [
+        "7d05ba8f7e646447a7ab-2e8982bbb99299ab2f06",
+        "7d05ba8f7e646447a7ab-bf2dd8120663ee0fe442",
+        "7d05ba8f7e646447a7ab-6c443989aaae8fe2a273",
+        "7d05ba8f7e646447a7ab-e7ab0b7bbfacaec0586d",
+        "7d05ba8f7e646447a7ab-717c7308296779401854",
+        "7d05ba8f7e646447a7ab-e471e0ec7a256bf364a1",
+        "7d05ba8f7e646447a7ab-3f6afddaa700da0a26f0",
+        "7d05ba8f7e646447a7ab-c2c3b80191d1002dd975",
+        "7d05ba8f7e646447a7ab-885455de0281b91de53c",
+        "24d3b87032d8632082de-72d4caab8e09411fff5c",
+        "24d3b87032d8632082de-085b0539497933fc589e",
+        "24d3b87032d8632082de-26caab5bfb11fcada8d9",
+        "24d3b87032d8632082de-9a600e04fe26dc2bb459",
+        "24d3b87032d8632082de-359ccb68d840db40598d",
+        "24d3b87032d8632082de-631f244c5f6aa00a9093",
+        "24d3b87032d8632082de-ac8a006dd914e4ea1ab7",
+        "24d3b87032d8632082de-f61c4f47b1e33be02af1",
+        "24d3b87032d8632082de-09e7992968aa22c8a7bf",
+        "24d3b87032d8632082de-37b4329709f429d6394e",
+        "24d3b87032d8632082de-139ee974746e8bef8460",
+        "24d3b87032d8632082de-b1e252dde1dea0f6c017",
+        "24d3b87032d8632082de-6fc0d2625b248bd9f0cf",
+        "57cd2204777f443e475a-f5c6028b9b5936841b5c",
+        "57cd2204777f443e475a-7589a151cc2e13758940",
+        "57cd2204777f443e475a-0f0aff8c8dc334d0b405",
+        "57cd2204777f443e475a-7f28f1c9aaaba5cd14fa",
+        "57cd2204777f443e475a-1350c7c0251477ab24d0",
+        "57cd2204777f443e475a-259e94862caf4c6eaab0",
+        "57cd2204777f443e475a-1a2a9f9301d0ccf9b7dc",
+        "57cd2204777f443e475a-a5566e2bc9edc232cbb4",
+        "57cd2204777f443e475a-b45b570d1a1d411dd143",
+        "57cd2204777f443e475a-349a76ae73a789c37c68",
+        "57cd2204777f443e475a-6354d1e7e1b74ebbd56f",
+        "57cd2204777f443e475a-19ac145ea4cf1f4c5266"
+      ]
+    },
+    "variants": {
+      "passed": 49,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 46.613,
+      "ids": [
+        "c71a64d61541fdb152cd-aa2a00c584bf3ea847c6",
+        "c71a64d61541fdb152cd-e1a03644fd0a805e9eae",
+        "c71a64d61541fdb152cd-021e894004816c9a7306",
+        "c71a64d61541fdb152cd-4b59b81c771aad0ed5a2",
+        "c71a64d61541fdb152cd-34d16a66b0509df713ac",
+        "c71a64d61541fdb152cd-6926c47cfee525842da2",
+        "c71a64d61541fdb152cd-dfe7d55f2aecdfa08d92",
+        "c71a64d61541fdb152cd-d0c4aeae0f93a09d2a6f",
+        "c71a64d61541fdb152cd-8ba90355f206f1421fcb",
+        "c71a64d61541fdb152cd-e8fa8b3bd29763f83136",
+        "c71a64d61541fdb152cd-ac25f5d7615ee7265f89",
+        "64f39f508395c8546410-2300d583eaa9b6bc4a44",
+        "64f39f508395c8546410-4aba70a35b835b3a116d",
+        "64f39f508395c8546410-85add4ceeeb742c2d03f",
+        "7d05ba8f7e646447a7ab-78f78ac4ddf5e837299b",
+        "7d05ba8f7e646447a7ab-d1ea636ec853fdb8dc9b",
+        "7d05ba8f7e646447a7ab-58e22a03f496548bc4a0",
+        "7d05ba8f7e646447a7ab-29e3e94a36d31386313a",
+        "7d05ba8f7e646447a7ab-9caec80cb10d21c2bb79",
+        "7d05ba8f7e646447a7ab-fbb3b27cfcc99897c682",
+        "24d3b87032d8632082de-aa18447aff08ed38c986",
+        "24d3b87032d8632082de-e6a8dd23003900cc4d78",
+        "24d3b87032d8632082de-8032572a5543a04771e3",
+        "24d3b87032d8632082de-d77c2fdb74ec191e69ed",
+        "24d3b87032d8632082de-2f0456523bb37415b31a",
+        "24d3b87032d8632082de-48cfc6d2c1fc5732f6da",
+        "24d3b87032d8632082de-5bde7ea3b949c58e6261",
+        "24d3b87032d8632082de-2ac5d8e0ff2972b65640",
+        "24d3b87032d8632082de-42a5c361be49cc96507b",
+        "5ac541dcaf15687b8f6d-8fa1c8c6d0be9ed93981",
+        "6414cdf4f6251ad9ee74-b78aae6c08f3bbdd73cc",
+        "6414cdf4f6251ad9ee74-73e6f1a873d70c055dd0",
+        "6414cdf4f6251ad9ee74-b7279a729d0d4b04507b",
+        "6414cdf4f6251ad9ee74-d120c994ff142a19dbf6",
+        "6414cdf4f6251ad9ee74-637190e0871f5e018eb3",
+        "6414cdf4f6251ad9ee74-aa063dd96cc8ee5a1cbd",
+        "6414cdf4f6251ad9ee74-4b0f5b6017202b432336",
+        "6414cdf4f6251ad9ee74-8eef199e6ae9b65d31bc",
+        "6414cdf4f6251ad9ee74-319e1b6cb54d235b97cf",
+        "6414cdf4f6251ad9ee74-5a343da094c0d12ef9a3",
+        "6414cdf4f6251ad9ee74-dc23b6a1f7acc2d2eaa2",
+        "6414cdf4f6251ad9ee74-132d0aa477f5ed93ca7c",
+        "6414cdf4f6251ad9ee74-edb7b1dce5ca60bba401",
+        "6414cdf4f6251ad9ee74-8944ddc7ab4e084ffaea",
+        "6414cdf4f6251ad9ee74-89ff2898ee90b54ca9f0",
+        "6414cdf4f6251ad9ee74-11b362211ddf556fa86d",
+        "6414cdf4f6251ad9ee74-3a1312d356ace3fef8bd",
+        "2506e852fd09f5d4e7a7-6922c12391ed35376890",
+        "2506e852fd09f5d4e7a7-5ef43dde80f7b6c3c51d"
+      ]
+    },
+    "twenty": {
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 24.404,
+      "ids": [
+        "1d8e4e2cb8f22c205f66-1d840068565f3a21adaa",
+        "1d8e4e2cb8f22c205f66-3e23cecb3bc63f8f21db",
+        "1d8e4e2cb8f22c205f66-83d37ddb29024472b939",
+        "7d05ba8f7e646447a7ab-e4105a84e4e5c02971fa",
+        "7d05ba8f7e646447a7ab-b26cf93fe17cec02ba49",
+        "7d05ba8f7e646447a7ab-8cd6bfe9cd3db1b19820",
+        "7d05ba8f7e646447a7ab-42b356b38290c6c6eeb5",
+        "7d05ba8f7e646447a7ab-f3f695e342b8166080da",
+        "7d05ba8f7e646447a7ab-2e8982bbb99299ab2f06",
+        "d2844e0922669d442bc5-4241aa100ac975a50877",
+        "d2844e0922669d442bc5-f46839c63374a8d90f13",
+        "d2844e0922669d442bc5-5eaa57024e46ef96c1d3",
+        "d2844e0922669d442bc5-0e49b2a316a05edefb33",
+        "d2844e0922669d442bc5-cbe2dfe1c6d9566333d1",
+        "d2844e0922669d442bc5-87a117a27ca96f2932cc",
+        "5a3fc6142ac72332513b-eeea98e7fa6709eb7bef",
+        "5a3fc6142ac72332513b-348e5c08dcaea8e8c69e",
+        "5a3fc6142ac72332513b-8e758fc86184b6d31888",
+        "5a3fc6142ac72332513b-9038e53720785cca7d70",
+        "5a3fc6142ac72332513b-177239059b01fe592ae1"
+      ]
+    },
+    "seventeen": {
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 21.505,
+      "ids": [
+        "1d8e4e2cb8f22c205f66-d8f3e643453cab31a77b",
+        "1d8e4e2cb8f22c205f66-0181b9daec1b6d116f66",
+        "1d8e4e2cb8f22c205f66-d7078c6f9928cf67f343",
+        "1d8e4e2cb8f22c205f66-845dc450dafd5e5ca141",
+        "1d8e4e2cb8f22c205f66-6cd097b414d164a0fd07",
+        "1d8e4e2cb8f22c205f66-64e31381a151c83424a4",
+        "528bd900509ae46c4619-86a22f3962377915660f",
+        "528bd900509ae46c4619-9c8aa2718ed1f2589b59",
+        "6e3e4dc0e952f9aefb3f-70fc6e0573c02fc7a226",
+        "6e3e4dc0e952f9aefb3f-5070e3e36336324c612e",
+        "6e3e4dc0e952f9aefb3f-61d41b2070b97bbeaeac",
+        "6e3e4dc0e952f9aefb3f-8a53b95245fddb2c37ff",
+        "3bb43083a4c8fabdc030-6c55e464bcc0768ef815",
+        "3bb43083a4c8fabdc030-0313146926d687778888",
+        "6ba52c100d3d0d15aee8-a957aefdb9fe0b78c655",
+        "d2844e0922669d442bc5-dc4cf9edc538cedcd7b6",
+        "7d7463feeb5c01df8ba9-d4d306b8bb57a4d499b3"
+      ]
+    },
+    "cross": {
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 21.918,
+      "ids": [
+        "1d8e4e2cb8f22c205f66-a44ecf40ffb3c09af117",
+        "1d8e4e2cb8f22c205f66-e3de1345f89a56f25b5b",
+        "1d8e4e2cb8f22c205f66-cd9eccf46c4e1da87dcb",
+        "1d8e4e2cb8f22c205f66-e25476922013603dc481",
+        "528bd900509ae46c4619-58d26cafe07fa929378c",
+        "7d05ba8f7e646447a7ab-6c443989aaae8fe2a273",
+        "7d05ba8f7e646447a7ab-095a652e88f80cd66455",
+        "7d05ba8f7e646447a7ab-f17df9013c14b394e1cb",
+        "d2844e0922669d442bc5-8930cf8c32736c73ec7f",
+        "d2844e0922669d442bc5-5f70f107d09b752009b4",
+        "d2844e0922669d442bc5-a39c86305ec6f771eae8",
+        "d2844e0922669d442bc5-196d272cdd7b26b7b05f",
+        "d2844e0922669d442bc5-932baf462b3a48d08c27",
+        "5a3fc6142ac72332513b-fec4b7039ef2dc9b1645",
+        "5a3fc6142ac72332513b-e5fa5d0f29cdbbd98df5",
+        "5a3fc6142ac72332513b-04dd4aa1e647701bed38",
+        "5a3fc6142ac72332513b-dca1c8ea0d820daadbcb",
+        "5a3fc6142ac72332513b-bc501990408280ab391d",
+        "5a3fc6142ac72332513b-d87dc36dd74a9f76501c",
+        "5a3fc6142ac72332513b-02f8b09f811a6d31d43a"
+      ]
+    },
+    "pick": {
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 22.515,
+      "ids": [
+        "24d3b87032d8632082de-ea67666d1c80c4c43807",
+        "24d3b87032d8632082de-edd5eab2031c3330d288",
+        "24d3b87032d8632082de-20174915f51b8e3cd39a",
+        "24d3b87032d8632082de-9e1b79fdacf9c2d2fe4d",
+        "24d3b87032d8632082de-dcdbc3898e563d560690",
+        "24d3b87032d8632082de-a3170fb59ad2acc2b816",
+        "24d3b87032d8632082de-842b400f9eaa753e4925",
+        "24d3b87032d8632082de-552ee3760790794fbc52",
+        "24d3b87032d8632082de-78f20442bfac9b306259",
+        "24d3b87032d8632082de-72d4caab8e09411fff5c",
+        "24d3b87032d8632082de-eba736b21fe3ea65a198",
+        "2506e852fd09f5d4e7a7-a5aed0f6d7618b1b98eb",
+        "2506e852fd09f5d4e7a7-1a6fc5bd4b41bd7b055d",
+        "2506e852fd09f5d4e7a7-db2079d3b6c3592f3da7",
+        "2506e852fd09f5d4e7a7-876183c232caf6a704a6",
+        "2506e852fd09f5d4e7a7-a7debf8bde594c8c502c"
+      ]
+    },
+    "local": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 9.222,
+      "ids": [
+        "d2844e0922669d442bc5-0fd4345f79e4f0f3fe9e",
+        "d2844e0922669d442bc5-c02e391f8f25b48f5a03",
+        "5a3fc6142ac72332513b-80a21dfe7ad10ee0c451",
+        "5a3fc6142ac72332513b-cdc31bc34132f8e3fb18",
+        "5a3fc6142ac72332513b-f9eac1b5450120336ea7",
+        "5a3fc6142ac72332513b-b70eccdcd8440ef307a2"
+      ]
+    }
+  },
+  "mapping": [
+    {
+      "no": 1,
+      "bug": "BUG-0134",
+      "handoff_title": "group.spec.mjs › cohort-after",
+      "handoff_id": "06eb30461963cd39628f-ba66b62a904eba78a900",
+      "id": "57cd2204777f443e475a-f5c6028b9b5936841b5c",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 2,
+      "bug": "BUG-0134",
+      "handoff_title": "group.spec.mjs › cohort-before",
+      "handoff_id": "06eb30461963cd39628f-9dd4dcbf4cb6d3289cc2",
+      "id": "57cd2204777f443e475a-7589a151cc2e13758940",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 3,
+      "bug": "BUG-0134",
+      "handoff_title": "group.spec.mjs › singleton-after",
+      "handoff_id": "06eb30461963cd39628f-0221eeeff2bc0583c637",
+      "id": "57cd2204777f443e475a-0f0aff8c8dc334d0b405",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 4,
+      "bug": "BUG-0134",
+      "handoff_title": "group.spec.mjs › raw-after",
+      "handoff_id": "06eb30461963cd39628f-9abb8492016e23a29ea2",
+      "id": "57cd2204777f443e475a-7f28f1c9aaaba5cd14fa",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 5,
+      "bug": "BUG-0134",
+      "handoff_title": "groups.spec.mjs › 另存发令后分组与归属变化 swap",
+      "handoff_id": "596f96527cebd7a93795-908f3a86efd5502c2b55",
+      "id": "24d3b87032d8632082de-085b0539497933fc589e",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 6,
+      "bug": "BUG-0134",
+      "handoff_title": "groups.spec.mjs › 另存发令后分组与归属变化 unique",
+      "handoff_id": "596f96527cebd7a93795-d0723c4e9cfeb3453914",
+      "id": "24d3b87032d8632082de-26caab5bfb11fcada8d9",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 7,
+      "bug": "BUG-0134",
+      "handoff_title": "groups.spec.mjs › 另存发令后分组与归属变化 rename",
+      "handoff_id": "596f96527cebd7a93795-a46c1eee3750ad0ecba5",
+      "id": "24d3b87032d8632082de-72d4caab8e09411fff5c",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 8,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 swap 另存",
+      "handoff_id": "af9c9d248ee28bf25f80-0a36c6293c7424e55499",
+      "id": "24d3b87032d8632082de-9a600e04fe26dc2bb459",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 9,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 unique 另存",
+      "handoff_id": "af9c9d248ee28bf25f80-329f928420ff924a047d",
+      "id": "24d3b87032d8632082de-359ccb68d840db40598d",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 10,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 rename 另存",
+      "handoff_id": "af9c9d248ee28bf25f80-e192384727d9ef470507",
+      "id": "24d3b87032d8632082de-631f244c5f6aa00a9093",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 11,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 swap 添加",
+      "handoff_id": "af9c9d248ee28bf25f80-30178d17c06f7e431995",
+      "id": "24d3b87032d8632082de-ac8a006dd914e4ea1ab7",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 12,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 unique 添加",
+      "handoff_id": "af9c9d248ee28bf25f80-1c5f0475558c579383c8",
+      "id": "24d3b87032d8632082de-f61c4f47b1e33be02af1",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 13,
+      "bug": "BUG-0134",
+      "handoff_title": "picker.spec.mjs › 选择器期间分组与归属变化 rename 添加",
+      "handoff_id": "af9c9d248ee28bf25f80-6b6cee356d16265b1e30",
+      "id": "24d3b87032d8632082de-09e7992968aa22c8a7bf",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 14,
+      "bug": "BUG-0137",
+      "handoff_title": "recheck.spec.mjs › 旧附件 重读前 同内容",
+      "handoff_id": "1c6936928b5618650c57-97e06c8f123ecb569793",
+      "id": "24d3b87032d8632082de-37b4329709f429d6394e",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 15,
+      "bug": "BUG-0137",
+      "handoff_title": "recheck.spec.mjs › 旧附件 重读后 同内容",
+      "handoff_id": "1c6936928b5618650c57-ade3cf0776999e17d9f6",
+      "id": "24d3b87032d8632082de-b1e252dde1dea0f6c017",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 16,
+      "bug": "BUG-0137",
+      "handoff_title": "recheck.spec.mjs › 旧附件 重读前 不同内容",
+      "handoff_id": "1c6936928b5618650c57-37cc0acdfb2e1216c137",
+      "id": "24d3b87032d8632082de-139ee974746e8bef8460",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 17,
+      "bug": "BUG-0137",
+      "handoff_title": "recheck.spec.mjs › 旧附件 重读后 不同内容",
+      "handoff_id": "1c6936928b5618650c57-124d46955aacd020ab4a",
+      "id": "24d3b87032d8632082de-6fc0d2625b248bd9f0cf",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 18,
+      "bug": "BUG-0134",
+      "handoff_title": "reorder.spec.mjs › 重排分组区分 unique-after",
+      "handoff_id": "ef83a5b80cfbee216b0f-f6fe816dc008e6d558ee",
+      "id": "7d05ba8f7e646447a7ab-6c443989aaae8fe2a273",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 19,
+      "bug": "BUG-0134",
+      "handoff_title": "reorder.spec.mjs › 重排分组区分 duplicate-before",
+      "handoff_id": "ef83a5b80cfbee216b0f-a59acb4d47d2adc523fb",
+      "id": "7d05ba8f7e646447a7ab-e7ab0b7bbfacaec0586d",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 20,
+      "bug": "BUG-0134",
+      "handoff_title": "reorder.spec.mjs › 重排分组区分 duplicate-after",
+      "handoff_id": "ef83a5b80cfbee216b0f-5e0743f6b04d9300b70a",
+      "id": "7d05ba8f7e646447a7ab-717c7308296779401854",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 21,
+      "bug": "BUG-0134",
+      "handoff_title": "reorder.spec.mjs › 重排分组区分 renamed-after",
+      "handoff_id": "ef83a5b80cfbee216b0f-d9240dc1ff12c26fcd8e",
+      "id": "7d05ba8f7e646447a7ab-bf2dd8120663ee0fe442",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 22,
+      "bug": "BUG-0135",
+      "handoff_title": "reserved.spec.mjs › system list identity 未归属清单",
+      "handoff_id": "337288d1e276a3c411a7-8b5a495acf04cb2ec64c",
+      "id": "57cd2204777f443e475a-b45b570d1a1d411dd143",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 23,
+      "bug": "BUG-0135",
+      "handoff_title": "reserved.spec.mjs › system list identity 正常清单",
+      "handoff_id": "337288d1e276a3c411a7-9f1c068da7512fbc4d33",
+      "id": "57cd2204777f443e475a-349a76ae73a789c37c68",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 24,
+      "bug": "BUG-0135",
+      "handoff_title": "reserved.spec.mjs › system list identity Unassigned",
+      "handoff_id": "337288d1e276a3c411a7-dfadbfaed5ce2fc7e041",
+      "id": "57cd2204777f443e475a-6354d1e7e1b74ebbd56f",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 25,
+      "bug": "BUG-0135",
+      "handoff_title": "reserved.spec.mjs › system list identity Projects",
+      "handoff_id": "337288d1e276a3c411a7-b4215af10e8fa50e4990",
+      "id": "57cd2204777f443e475a-19ac145ea4cf1f4c5266",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 26,
+      "bug": "BUG-0134",
+      "handoff_title": "swapped.spec.mjs › work group after directory refresh namesake",
+      "handoff_id": "ecdeecb943337c220ccb-d0364829888fcd9ed6a4",
+      "id": "57cd2204777f443e475a-1350c7c0251477ab24d0",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 27,
+      "bug": "BUG-0134",
+      "handoff_title": "swapped.spec.mjs › work group after directory refresh unique",
+      "handoff_id": "ecdeecb943337c220ccb-d0963b2eab1660821478",
+      "id": "57cd2204777f443e475a-259e94862caf4c6eaab0",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 28,
+      "bug": "BUG-0134",
+      "handoff_title": "swapped.spec.mjs › work group after directory refresh raw",
+      "handoff_id": "ecdeecb943337c220ccb-81ad74959ef7a2777912",
+      "id": "57cd2204777f443e475a-1a2a9f9301d0ccf9b7dc",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 29,
+      "bug": "BUG-0134",
+      "handoff_title": "swapped.spec.mjs › work group after directory refresh fresh",
+      "handoff_id": "ecdeecb943337c220ccb-73567468b53e48d2bf38",
+      "id": "57cd2204777f443e475a-a5566e2bc9edc232cbb4",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 30,
+      "bug": "BUG-0136",
+      "handoff_title": "threshold.spec.mjs › 读结果未到时跨越起拖阈值 note-during",
+      "handoff_id": "5a6dcfff49b95a65d711-f39f2434925a5f8cba17",
+      "id": "7d05ba8f7e646447a7ab-e471e0ec7a256bf364a1",
+      "f3a8ec5_reported": "failed",
+      "baseline_probe": "failed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "no": 31,
+      "bug": "BUG-0136",
+      "handoff_title": "threshold.spec.mjs › 读结果未到时跨越起拖阈值 note-after",
+      "handoff_id": "5a6dcfff49b95a65d711-ed5911b4beda10fb7685",
+      "id": "7d05ba8f7e646447a7ab-2e8982bbb99299ab2f06",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 32,
+      "bug": "BUG-0136",
+      "handoff_title": "threshold.spec.mjs › 读结果未到时跨越起拖阈值 note-before",
+      "handoff_id": "5a6dcfff49b95a65d711-6f9225e5326f47a9c88b",
+      "id": "7d05ba8f7e646447a7ab-3f6afddaa700da0a26f0",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 33,
+      "bug": "BUG-0136",
+      "handoff_title": "threshold.spec.mjs › 读结果未到时跨越起拖阈值 rename-during",
+      "handoff_id": "5a6dcfff49b95a65d711-3d77fafcd55778adc891",
+      "id": "7d05ba8f7e646447a7ab-c2c3b80191d1002dd975",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "no": 34,
+      "bug": "BUG-0136",
+      "handoff_title": "threshold.spec.mjs › 读结果未到时跨越起拖阈值 none",
+      "handoff_id": "5a6dcfff49b95a65d711-c03889d4e0db844e1fdc",
+      "id": "7d05ba8f7e646447a7ab-885455de0281b91de53c",
+      "f3a8ec5_reported": "passed",
+      "baseline_probe": "passed",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    }
+  ],
+  "variants": [
+    {
+      "id": "c71a64d61541fdb152cd-aa2a00c584bf3ea847c6",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-e1a03644fd0a805e9eae",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-021e894004816c9a7306",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-4b59b81c771aad0ed5a2",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-34d16a66b0509df713ac",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-6926c47cfee525842da2",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-dfe7d55f2aecdfa08d92",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-d0c4aeae0f93a09d2a6f",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-8ba90355f206f1421fcb",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-e8fa8b3bd29763f83136",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "c71a64d61541fdb152cd-ac25f5d7615ee7265f89",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "64f39f508395c8546410-2300d583eaa9b6bc4a44",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "64f39f508395c8546410-4aba70a35b835b3a116d",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "64f39f508395c8546410-85add4ceeeb742c2d03f",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-78f78ac4ddf5e837299b",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-d1ea636ec853fdb8dc9b",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-58e22a03f496548bc4a0",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-29e3e94a36d31386313a",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-9caec80cb10d21c2bb79",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "7d05ba8f7e646447a7ab-fbb3b27cfcc99897c682",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-aa18447aff08ed38c986",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-e6a8dd23003900cc4d78",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-8032572a5543a04771e3",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-d77c2fdb74ec191e69ed",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-2f0456523bb37415b31a",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-48cfc6d2c1fc5732f6da",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-5bde7ea3b949c58e6261",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-2ac5d8e0ff2972b65640",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "24d3b87032d8632082de-42a5c361be49cc96507b",
+      "baseline_repo": "passed",
+      "candidate": "passed"
+    },
+    {
+      "id": "5ac541dcaf15687b8f6d-8fa1c8c6d0be9ed93981",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-b78aae6c08f3bbdd73cc",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-73e6f1a873d70c055dd0",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-b7279a729d0d4b04507b",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-d120c994ff142a19dbf6",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-637190e0871f5e018eb3",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-aa063dd96cc8ee5a1cbd",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-4b0f5b6017202b432336",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-8eef199e6ae9b65d31bc",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-319e1b6cb54d235b97cf",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-5a343da094c0d12ef9a3",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-dc23b6a1f7acc2d2eaa2",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-132d0aa477f5ed93ca7c",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-edb7b1dce5ca60bba401",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-8944ddc7ab4e084ffaea",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-89ff2898ee90b54ca9f0",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-11b362211ddf556fa86d",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "6414cdf4f6251ad9ee74-3a1312d356ace3fef8bd",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "2506e852fd09f5d4e7a7-6922c12391ed35376890",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    },
+    {
+      "id": "2506e852fd09f5d4e7a7-5ef43dde80f7b6c3c51d",
+      "baseline_repo": "failed",
+      "candidate": "passed"
+    }
+  ],
+  "native": {
+    "passed": 39,
+    "cases": [
+      "title",
+      "search",
+      "checkbox",
+      "radio",
+      "important",
+      "step-control",
+      "step-merge",
+      "generate-control",
+      "generate-merge",
+      "decision-space",
+      "decision-mouse",
+      "decision-unrelated",
+      "draft-rename",
+      "retry-name",
+      "row-rename",
+      "row-unrelated",
+      "row-qualified",
+      "row-unique",
+      "drag-reorder",
+      "drag-note",
+      "drag-pending",
+      "invite-text",
+      "invite-item",
+      "invite-selection",
+      "invite-expired",
+      "invite-replaced",
+      "invite-denied",
+      "invite-denied-replaced",
+      "invite-item-refresh",
+      "invite-denied-refresh",
+      "revoke-once",
+      "revoke-held",
+      "revoke-twice",
+      "about-click",
+      "about-escape",
+      "interval-1e02",
+      "interval-1e03",
+      "until-partial",
+      "ime-collapse"
+    ],
+    "matched_driver_and_assets": true,
+    "skipped": 0,
+    "attempts_per_case": 1,
+    "extra": {
+      "row-qualified": {
+        "pathChecked": true,
+        "errors": [],
+        "blurred": true,
+        "keys": [
+          [
+            " ",
+            true,
+            "submit",
+            true
+          ]
+        ],
+        "focusKept": true,
+        "submits": 0,
+        "inert": true,
+        "webkit": "21622.2.11.11.9",
+        "writes": [],
+        "notes": "",
+        "steps": [],
+        "state": "open",
+        "candidates": [],
+        "history": [],
+        "tags": 0
+      },
+      "row-unique": {
+        "pathChecked": true,
+        "keys": [
+          [
+            " ",
+            true,
+            "submit",
+            true
+          ]
+        ],
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "focusKept": true,
+        "errors": [],
+        "blurred": true,
+        "inert": true,
+        "writes": [
+          "set_task_completed"
+        ],
+        "notes": "",
+        "steps": [],
+        "state": "completed",
+        "candidates": [],
+        "history": [],
+        "tags": 0
+      },
+      "drag-pending": {
+        "gripOnly": true,
+        "up": 1,
+        "submits": 0,
+        "accepted": [
+          true
+        ],
+        "webkit": "21622.2.11.11.9",
+        "down": [
+          "A"
+        ],
+        "keys": [],
+        "errors": [],
+        "writes": [
+          "reorder"
+        ],
+        "order": "BCA",
+        "notes": "later"
+      }
+    }
+  },
+  "independent_subscription_and_export": {
+    "in_full_suite": false,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "retries": 0,
+    "flaky": 0,
+    "seconds": 3.139,
+    "cases": [
+      "listener-probe.spec.mjs › 受控监听 old",
+      "listener-probe.spec.mjs › 受控监听 new",
+      "system-export-probe.spec.mjs › 按展示范围导出真实清单及重名路径 zh-CN",
+      "system-export-probe.spec.mjs › 按展示范围导出真实清单及重名路径 en"
+    ],
+    "subscription_callback_counts": {
+      "previous": [
+        0,
+        2,
+        0
+      ],
+      "candidate": [
+        1,
+        1,
+        2,
+        0
+      ]
+    },
+    "writer_repetitions": {
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "flaky": 0,
+      "seconds": 12.073,
+      "attempts_by_title": {
+        "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 search_tasks": 3,
+        "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 set_task_completed": 3,
+        "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 get_task": 3,
+        "workspace-rows.spec.mjs › 同一备份换写入者 · 旧窗口不能沿用 save_task": 3
+      }
+    },
+    "exports": [
+      "system-export-probe.spec.mjs › 按展示范围导出真实清单及重名路径 zh-CN",
+      "system-export-probe.spec.mjs › 按展示范围导出真实清单及重名路径 en"
+    ],
+    "compared": [
+      "scope.list_id",
+      "ordered task IDs",
+      "raw list name",
+      "absence of qualifiers",
+      "unassigned after restart"
+    ]
+  },
+  "workload": {
+    "driver_sha256": {
+      "new": "fee372ce855ffa41d2505fc491da9486d3a3032eb60fa5ff1a6ca42b8d26f2e8",
+      "old": "5169d0eadb3783d5534abc9afb3479e08c8d627a764ecba0d524eb507750847e"
+    },
+    "rounds_ms": [
+      "catalog_search",
+      "detail_selection"
+    ],
+    "samples": [
+      {
+        "version": "old",
+        "lists_excluding_inbox": 12,
+        "tasks": 60,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            8.703,
+            11.82
+          ],
+          [
+            2.304,
+            10.801
+          ],
+          [
+            2.311,
+            10.889
+          ],
+          [
+            2.304,
+            10.934
+          ]
+        ],
+        "cpu_ms": 56.803,
+        "maxrss": 16433152
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 12,
+        "tasks": 60,
+        "qualified": 6,
+        "rounds_ms": [
+          [
+            8.81,
+            12.858
+          ],
+          [
+            2.645,
+            12.461
+          ],
+          [
+            2.448,
+            12.205
+          ],
+          [
+            2.559,
+            12.342
+          ]
+        ],
+        "cpu_ms": 62.635,
+        "maxrss": 16793600
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 12,
+        "tasks": 60,
+        "qualified": 6,
+        "rounds_ms": [
+          [
+            8.891,
+            12.6
+          ],
+          [
+            2.612,
+            12.446
+          ],
+          [
+            2.486,
+            12.126
+          ],
+          [
+            2.543,
+            12.437
+          ]
+        ],
+        "cpu_ms": 62.484,
+        "maxrss": 16809984
+      },
+      {
+        "version": "old",
+        "lists_excluding_inbox": 12,
+        "tasks": 60,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            8.837,
+            11.101
+          ],
+          [
+            2.483,
+            11.202
+          ],
+          [
+            2.512,
+            11.209
+          ],
+          [
+            2.46,
+            11.586
+          ]
+        ],
+        "cpu_ms": 58.041,
+        "maxrss": 16384000
+      },
+      {
+        "version": "old",
+        "lists_excluding_inbox": 40,
+        "tasks": 200,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            18.088,
+            36.607
+          ],
+          [
+            7.864,
+            39.527
+          ],
+          [
+            8.184,
+            42.466
+          ],
+          [
+            7.816,
+            36.736
+          ]
+        ],
+        "cpu_ms": 182.539,
+        "maxrss": 18907136
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 40,
+        "tasks": 200,
+        "qualified": 20,
+        "rounds_ms": [
+          [
+            19.351,
+            42.306
+          ],
+          [
+            8.293,
+            41.465
+          ],
+          [
+            8.177,
+            41.296
+          ],
+          [
+            8.169,
+            41.448
+          ]
+        ],
+        "cpu_ms": 196.841,
+        "maxrss": 19283968
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 40,
+        "tasks": 200,
+        "qualified": 20,
+        "rounds_ms": [
+          [
+            19.216,
+            42.058
+          ],
+          [
+            8.275,
+            41.303
+          ],
+          [
+            8.366,
+            40.773
+          ],
+          [
+            8.299,
+            41.191
+          ]
+        ],
+        "cpu_ms": 195.975,
+        "maxrss": 19103744
+      },
+      {
+        "version": "old",
+        "lists_excluding_inbox": 40,
+        "tasks": 200,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            18.995,
+            37.45
+          ],
+          [
+            8.246,
+            36.603
+          ],
+          [
+            8.322,
+            37.008
+          ],
+          [
+            8.023,
+            36.691
+          ]
+        ],
+        "cpu_ms": 179.22,
+        "maxrss": 18776064
+      },
+      {
+        "version": "old",
+        "lists_excluding_inbox": 100,
+        "tasks": 500,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            40.798,
+            92.838
+          ],
+          [
+            20.723,
+            91.112
+          ],
+          [
+            20.529,
+            90.612
+          ],
+          [
+            19.899,
+            90.614
+          ]
+        ],
+        "cpu_ms": 434.442,
+        "maxrss": 23085056
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 100,
+        "tasks": 500,
+        "qualified": 50,
+        "rounds_ms": [
+          [
+            42.782,
+            105.702
+          ],
+          [
+            21.43,
+            102.316
+          ],
+          [
+            20.945,
+            102.862
+          ],
+          [
+            21.215,
+            102.58
+          ]
+        ],
+        "cpu_ms": 484.378,
+        "maxrss": 23478272
+      },
+      {
+        "version": "new",
+        "lists_excluding_inbox": 100,
+        "tasks": 500,
+        "qualified": 50,
+        "rounds_ms": [
+          [
+            42.884,
+            104.234
+          ],
+          [
+            21.321,
+            104.256
+          ],
+          [
+            21.09,
+            103.873
+          ],
+          [
+            20.635,
+            104.238
+          ]
+        ],
+        "cpu_ms": 486.56,
+        "maxrss": 24068096
+      },
+      {
+        "version": "old",
+        "lists_excluding_inbox": 100,
+        "tasks": 500,
+        "qualified": 0,
+        "rounds_ms": [
+          [
+            41.821,
+            94.3
+          ],
+          [
+            20.49,
+            93.623
+          ],
+          [
+            21.002,
+            92.767
+          ],
+          [
+            20.65,
+            92.795
+          ]
+        ],
+        "cpu_ms": 443.204,
+        "maxrss": 23396352
+      }
+    ]
+  },
+  "intermediate_not_combined_with_candidate": {
+    "peers1": {
+      "expected": 241,
+      "unexpected": 30,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "peers2": {
+      "expected": 320,
+      "unexpected": 2,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "edgesTry": {
+      "expected": 1,
+      "unexpected": 3,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "preflightLead": {
+      "expected": 2,
+      "unexpected": 1,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "trial2": {
+      "expected": 3,
+      "unexpected": 1,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "filesTrial": {
+      "expected": 4,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "navCheck": {
+      "expected": 23,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "groupOld": {
+      "expected": 2,
+      "unexpected": 5,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "preSelect": {
+      "expected": 1,
+      "unexpected": 2,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "selection3": {
+      "expected": 4,
+      "unexpected": 1,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "selection4": {
+      "expected": 19,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "74ef440d": {
+      "suite": "ui",
+      "head": "local-74ef440d455703ca8232a4e90e861a9ef1c605f490a8012f334c8472eb048a40",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json"
+      ],
+      "seconds": 681.817,
+      "exit_code": 1,
+      "collected": 722,
+      "passed": 721,
+      "failed": 1,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [
+        "workspace-rows.spec.mjs:322 同一备份换写入者 · 旧窗口不能沿用 set_task_completed"
+      ],
+      "required": {
+        "required-review-pending": [
+          "steps.spec.mjs:451 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+        ],
+        "required-unassigned-write": [
+          "steps.spec.mjs:564 打开时已未归属，仅保存备注后可直接添加原步骤"
+        ],
+        "required-client-retry": [
+          "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+        ],
+        "required-client-namesake": [
+          "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+        ],
+        "required-workspace-reject": [
+          "adoption.spec.mjs:182 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+        ],
+        "required-workspace-allow": [
+          "adoption.spec.mjs:148 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+        ]
+      },
+      "required_errors": {}
+    },
+    "a25757c8": {
+      "suite": "ui",
+      "head": "local-a25757c8975c293064d8e718051274af31ede32f229625d3556c66837ee53ae7",
+      "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json"
+      ],
+      "seconds": 679.058,
+      "exit_code": 1,
+      "collected": 708,
+      "passed": 707,
+      "failed": 1,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [
+        "navigation.spec.mjs:6 清单编辑与标签删除确认只作用于打开时的版本"
+      ],
+      "required": {
+        "required-review-pending": [
+          "steps.spec.mjs:451 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+        ],
+        "required-unassigned-write": [
+          "steps.spec.mjs:564 打开时已未归属，仅保存备注后可直接添加原步骤"
+        ],
+        "required-client-retry": [
+          "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+        ],
+        "required-client-namesake": [
+          "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+        ],
+        "required-workspace-reject": [
+          "adoption.spec.mjs:182 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+        ],
+        "required-workspace-allow": [
+          "adoption.spec.mjs:148 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+        ]
+      },
+      "required_errors": {}
+    }
+  }
+}

@@ -106,3 +106,53 @@ fn first_order_checks_both_handles_and_the_named_list_before_creating_a_view() -
     );
     Ok(())
 }
+
+#[test]
+fn a_reviewed_order_requires_all_live_members_but_keeps_hidden_references() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let mut add = |title| ws.command("save_task", json!({"task":{"title":title}}));
+    let (a, b, c) = (add("A")?, add("B")?, add("C")?);
+    let (a, b, c) = (
+        a["id"].as_str().unwrap(),
+        b["id"].as_str().unwrap(),
+        c["id"].as_str().unwrap(),
+    );
+    let order = |version: &Value| {
+        json!({
+            "list_id":"inbox", "order":[c,a], "expected_version":version,
+            "expected_titles":{a:"A",c:"C"}
+        })
+    };
+    let start = ws.sync_heads()?;
+    let stale = ws.command("reorder", order(&Value::Null)).unwrap_err();
+    assert_eq!(stale.to_string(), "stale_version");
+    assert_eq!(ws.sync_heads()?, start);
+    assert_eq!(ws.command("workspace_meta", json!({}))?["views"], json!([]));
+
+    let old = ws.command("reorder", json!({"list_id":"inbox","order":[a,b,c]}))?;
+    ws.command("delete_task", json!({"id":b}))?;
+    ws.command("update_task", json!({"id":a,"notes":"new"}))?;
+    let current = ws.command("reorder", order(&old["version"]))?;
+    assert_eq!(current["order"], json!([c, a, b]));
+    let mut reverse = order(&current["version"]);
+    reverse["order"] = json!([a, c]);
+    ws.command("restore_task", json!({"id":b}))?;
+    let restored = ws.sync_heads()?;
+    let stale = ws.command("reorder", reverse.clone()).unwrap_err();
+    assert_eq!(stale.to_string(), "stale_version");
+    assert_eq!(ws.sync_heads()?, restored);
+
+    // A count alone would pass a simultaneous departure and arrival.
+    ws.command("delete_task", json!({"id":a}))?;
+    let changed = ws.sync_heads()?;
+    assert!(ws.command("reorder", reverse).is_err());
+    assert_eq!(ws.sync_heads()?, changed);
+    drop(ws);
+    let mut reopened = Workspace::open(dir.path())?;
+    assert_eq!(
+        reopened.command("workspace_meta", json!({}))?["views"][0],
+        current
+    );
+    Ok(())
+}

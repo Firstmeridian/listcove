@@ -36,6 +36,12 @@ CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id);
 CREATE TABLE IF NOT EXISTS conflict(kind TEXT NOT NULL,id TEXT NOT NULL,field TEXT NOT NULL,candidates TEXT NOT NULL,PRIMARY KEY(kind,id,field));
 CREATE TABLE IF NOT EXISTS command_receipt(client TEXT NOT NULL,op TEXT NOT NULL,key TEXT NOT NULL,input TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(client,op,key));";
 
+// Match the partial projection index installed after the workspace opens.
+const LIVE_LIST_COUNT: &str = "
+    SELECT count(*) FROM object
+     WHERE kind='task' AND json_extract(body,'$.deleted')=0
+       AND json_extract(body,'$.list_id')=?";
+
 // Read the clicked task, its current list and its effective tags together.
 // CROSS JOIN keeps the task's tag IDs on the outside of the loop so each
 // membership uses the (kind,id) index instead of scanning the whole catalog.
@@ -262,6 +268,13 @@ impl Workspace {
             persist(&tx, &mut d, None)?;
             d
         };
+        // Install after rebuilding a stale projection. A complete desktop
+        // reorder checks only live members of this list, never all task bodies.
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS live_tasks_by_list
+             ON object(json_extract(body,'$.list_id'))
+             WHERE kind='task' AND json_extract(body,'$.deleted')=0;",
+        )?;
         if storage < 2 {
             let wid = read(&doc, "workspace")?.context("missing workspace")?;
             let wid = wid.as_str().context("workspace id")?;
@@ -639,6 +652,20 @@ impl Workspace {
         }
     }
     fn change(&mut self, op: &str, input: Value, receipt: Option<NewReceipt<'_>>) -> Result<Value> {
+        if op == "reorder" && input.get("expected_titles").is_some() {
+            // The desktop supplies a complete, unfiltered order. The domain
+            // edit below checks every ID is unique, live and in this list.
+            // Equal cardinality then proves no member joined or returned
+            // since the gesture, even if the view version did not change.
+            let live: i64 = self
+                .conn
+                .prepare_cached(LIVE_LIST_COUNT)?
+                .query_row([id(&input, "list_id")?], |r| r.get(0))?;
+            ensure!(
+                input["order"].as_array().context("invalid order")?.len() == usize::try_from(live)?,
+                "stale_version"
+            );
+        }
         let mut batch = transfer::BlobBatch::default();
         let mut d = self.doc.clone();
         let mut edit = Edit::new(
@@ -699,5 +726,32 @@ fn check_native(d: &AutoCommit) -> Result<()> {
         d.get_all(ROOT, "workspace")?.len() == 1,
         "incompatible workspace roots"
     );
+    Ok(())
+}
+
+#[test]
+fn reviewed_order_count_does_not_scan_unrelated_tasks() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut ws = Workspace::open(root.path())?;
+    let other = ws.command("create_list", json!({"name":"Other"}))?["id"].clone();
+    let mut costs = Vec::new();
+    for (add, list, expected) in [
+        (10, json!("inbox"), 10),
+        (90, other.clone(), 10),
+        (400, other, 10),
+        (90, json!("inbox"), 100),
+    ] {
+        for tasks in vec![json!({"list_id":list,"title":"Review"}); add].chunks(50) {
+            ws.command("create_tasks", json!({"tasks":tasks}))?;
+        }
+        let mut query = ws.connection().prepare(LIVE_LIST_COUNT)?;
+        let live: i64 = query.query_row(["inbox"], |r| r.get(0))?;
+        assert_eq!(live, expected);
+        costs.push(query.get_status(rusqlite::StatementStatus::VmStep));
+    }
+    println!("Membership VM steps for 10/10, 10/100, 10/500, 100/590: {costs:?}");
+    assert_eq!(costs[0], costs[1]);
+    assert_eq!(costs[0], costs[2]);
+    assert!(costs[3] > costs[0]);
     Ok(())
 }

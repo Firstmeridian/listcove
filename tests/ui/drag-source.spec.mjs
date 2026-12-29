@@ -537,3 +537,63 @@ test("按住拖柄时旧行不可激活，返回后仍可按新备注拖动", as
     notes: "保留提醒",
   });
 });
+
+for (const change of ["离线移回", "回收站恢复", "另一清单新增", "只改备注"]) {
+  test("重排等待宿主时 · " + change, async ({ app }) => {
+    const { page, call } = app;
+    const view = await prepare(app, true);
+    const { ids, list, stored } = view;
+    const [a, b, c] = ids;
+    const restore = change === "回收站恢复";
+    const returned = restore || change === "离线移回";
+    if (restore) await call("delete_task", { id: b });
+    else await call("update_task", { id: b, list_id: "inbox" });
+    await refreshRows(app, 2);
+    if (change === "离线移回")
+      await call("test_prepare_peer", [
+        { op: "update_task", input: { id: b, list_id: list.id } },
+      ]);
+    const pending = app.holdNextRequest("reorder");
+    if (restore || change === "另一清单新增")
+      await page.getByRole("button", { name: "下移 一" }).click();
+    else
+      await ready(page)
+        .first()
+        .locator("[draggable]")
+        .dragTo(ready(page).last());
+    expect((await pending.received).order).toEqual([c, a]);
+    let before;
+    try {
+      if (restore) await call("restore_task", { id: b });
+      else if (returned) await call("test_merge_peer");
+      else if (change === "只改备注")
+        await call("update_task", { id: a, notes: "应保留" });
+      else await call("save_task", { task: { title: "收集箱新任务" } });
+      before = await call("workspace_meta");
+    } finally {
+      pending.release();
+    }
+    const result = await pending.delivered.then(
+      () => "saved",
+      (e) => e.message,
+    );
+    expect(app.requests("reorder")).toHaveLength(1);
+    expect(await stored()).toEqual(returned ? ids : [c, a, b]);
+    if (returned) {
+      expect(result).toBe("stale_version");
+      expect(await call("workspace_meta")).toEqual(before);
+      await expect(page.getByRole("alert")).toContainText("已更新");
+      await expect(ready(page)).toHaveCount(3);
+      await retry(app, view, ids);
+    } else {
+      expect(result).toBe("saved");
+      await app.restart();
+      expect(await stored()).toEqual([c, a, b]);
+      if (change === "只改备注")
+        expect((await call("get_task", { id: a })).notes).toBe("应保留");
+    }
+    expect((await call("get_task", { id: b })).list_id).toBe(
+      returned ? list.id : "inbox",
+    );
+  });
+}

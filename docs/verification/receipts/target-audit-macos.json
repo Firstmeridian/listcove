@@ -1,0 +1,1280 @@
+{
+  "date_local": "2026-12-30",
+  "timezone": "Asia/Hong_Kong",
+  "scope": "Local production assets and isolated synthetic workspaces. CI and installers are tracked on PR #1.",
+  "commits": {
+    "f3a8ec5": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+    "b07d30d": "b07d30dc91bf9a40bc190831fbab3f0ec0ed001a",
+    "75fd33b": "75fd33bbd8e4a6a519c61f5269a2b2e7d7a63bd9",
+    "5ccae1a": "5ccae1a8f8c4c2b2e77935d7f67a094deed76f25",
+    "c33ef44": "c33ef44afd63fb210a41b9369d2f6496717c3884",
+    "8638008": "8638008e44ba762dec95ca5af488b5fdbe13026f",
+    "30e20bd": "30e20bd023093e10540752ff509e2489b5a847d5",
+    "846b893": "846b8933f5e1e402b6e00293a2bcb49451c7fe7e"
+  },
+  "code_commit": "846b8933f5e1e402b6e00293a2bcb49451c7fe7e",
+  "source": {
+    "sha256": "08fcf8cd24e5d329ef5e2b51a36cceab3fef368325ad2dc057738f63ce4e0731",
+    "non_document_files": 197,
+    "base": "list-targets-macos.json#candidate.files",
+    "changed": {
+      "crates/core/src/lib.rs": "2996361858cffe303b9ce14830f96604add570bd20a01042dad8e6c60d50dc86",
+      "crates/core/tests/view_version.rs": "5f5225e3b2743dbd4ad581dd0efd4c4694a75eeb51c7ca3f125aea8db8dfd6b7",
+      "src/calendar.tsx": "1b2d363dd7b023d8ebb0cc61b709ae1f553bb7db91036a4b83513a2e30c0891f",
+      "src/catalog.tsx": "81d8f25d944ed6e18281ab5a8f502f41face2b7295b16179b0f85f92d6310644",
+      "src/category-labels.ts": "c73ec5f741a8e297e002a6a61441f0f281da28955e75485815cfc6aa2fa016ed",
+      "src/controls.tsx": "78747c484fe11fd5045e123044b69b53af1d0d4b8684bc85fcdd06f9dadcc6f5",
+      "src/data-settings.tsx": "755dae05e18ddc27e76e8a0e35ddac55ae99f64029a02d85c0622b6e1b083359",
+      "src/editor.tsx": "1247acc156d37fa08a04ecf15abed56f30e22287dfba454f56ef290fdbfcfbea",
+      "src/extras.tsx": "77afd185374fbe30706cd59763ca763338064ef73405ff53a9ca554cf27b581f",
+      "src/task-history.tsx": "72d6af07fc1716b1480230e89f7db6e0898bd336b9726578c1bb8bc0f2d883bd",
+      "src/task-list.tsx": "9f3b9a8613db5816bd78e1ab5dd852ebd69576ac5dde7171868c7a93375f9624",
+      "tests/native/macos/enter.js": "669a7e27aa53900c077e842525a9f55ed0e9da29baed1b488124b0a10d7d4e4e",
+      "tests/native/macos/enter.py": "5f33f341065cd28614f9cae2e91d734fb59867a41546e5d37c4a402780514d9d",
+      "tests/ui/calendar-return.mjs": "35cded2f0f7f54f54d37ac41c867431bd6f11b0e0f2cc1ecf1d8e02cac4713b3",
+      "tests/ui/drag-source.spec.mjs": "a2201550fc876c40da6c57fbfc5e7c79e2d83de9ea8ce7c3d19162f41260f6be",
+      "tests/ui/history-directory.spec.mjs": "91201835d0a085294a92a15cf322ee172a58c11f2938741fd58886d5070cae82",
+      "tests/ui/row-identity.spec.mjs": "fe76ac1545d8de1c95e1c6f37b6e81783dc67af850a118513a9206a48000ce64",
+      "tests/ui/selection-review.spec.mjs": "8be0b3bc624836052bd352768c9a60fadcbd1f5d08fc6725811556b8c57ee20f",
+      "tests/ui/steps.spec.mjs": "259e56de86598dd5bde5bb12752a7032a33a19a30a1b2067830e753bcdfea8ad"
+    },
+    "removed": []
+  },
+  "tools": {
+    "macOS": "26.1 (25B78) arm64",
+    "sdk": "26.2",
+    "clt": "26.2.0.0.1.1764812424",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "python": "3.14.2",
+    "playwright": "1.65.2",
+    "chromium": "Google Chrome for Testing 148.0.7778.96",
+    "webkit": "21622.2.11.11.9",
+    "sqlite": "3.54.1"
+  },
+  "locks": {
+    "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f",
+    "Cargo.lock": "5c5d8bc73b6c44094af8122098215969be719b69c651c0a86a8d259c8c4d2199"
+  },
+  "assets": {
+    "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+    "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d",
+    "index-nKur4hm3.js": "49e51715c9fc7cdcb8f1e3f9a19f444c49f20aee8ad830f83c0df44b5d9c17fe"
+  },
+  "driver_sha256": "9d08bade672736aa6ed22e4f6deec0ecd6eb1e4a95c20d2d64d5486a2e49c41c",
+  "checks": [
+    "npm ci --offline --no-audit --no-fund",
+    "npm run format:check",
+    "cargo fmt --all -- --check",
+    "npm run build",
+    "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings",
+    "npm run test:mutations"
+  ],
+  "suites": {
+    "ui": {
+      "collected": 758,
+      "passed": 758,
+      "failed": 0,
+      "retries": 0,
+      "skipped": 0,
+      "seconds": 706.275
+    },
+    "python": {
+      "collected": 12,
+      "passed": 12,
+      "failed": 0,
+      "retries": 0,
+      "skipped": 0,
+      "seconds": 0.829
+    },
+    "detail": {
+      "collected": 17,
+      "passed": 17,
+      "failed": 0,
+      "retries": 0,
+      "skipped": 0,
+      "seconds": 0.162
+    },
+    "rust": {
+      "collected": 106,
+      "passed": 106,
+      "failed": 0,
+      "retries": 0,
+      "skipped": 0,
+      "seconds": 69.211
+    }
+  },
+  "required": {
+    "required-review-pending": [
+      "steps.spec.mjs:547 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+    ],
+    "required-unassigned-write": [
+      "steps.spec.mjs:660 打开时已未归属，仅保存备注后可直接添加原步骤"
+    ],
+    "required-client-retry": [
+      "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+    ],
+    "required-client-namesake": [
+      "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+    ],
+    "required-workspace-reject": [
+      "adoption.spec.mjs:182 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+    ],
+    "required-workspace-allow": [
+      "adoption.spec.mjs:148 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+    ]
+  },
+  "mutations": [
+    "v24.23.0 return-to-origin: detected at active → move → move (97.0 ms)",
+    "v24.23.0 unrelated-refresh: detected at active → notes (95.6 ms)",
+    "v24.23.0 restored: both controls passed (89.7 ms)"
+  ],
+  "ui": {
+    "preserved_from": "list-targets-macos.json#collection.passed_once",
+    "preserved": 722,
+    "added": 36,
+    "collected_and_passed_once": 758,
+    "titles_and_ids_sha256": "a78f28ff3073013db1b54e8f6858c3895d6da9edfd55d2de68dde7ac00d54355",
+    "controls": {
+      "drag-source.spec.mjs › 重排等待宿主时 · 另一清单新增": {
+        "id": "7d05ba8f7e646447a7ab-4d64c5aeb8b0cb2a0e99",
+        "bug": "BUG-0138",
+        "before": "passed",
+        "after": "passed"
+      },
+      "drag-source.spec.mjs › 重排等待宿主时 · 只改备注": {
+        "id": "7d05ba8f7e646447a7ab-bbe85cb94a735656231a",
+        "bug": "BUG-0138",
+        "before": "passed",
+        "after": "passed"
+      },
+      "drag-source.spec.mjs › 重排等待宿主时 · 回收站恢复": {
+        "id": "7d05ba8f7e646447a7ab-e35a8d288734533c929e",
+        "bug": "BUG-0138",
+        "before": "failed",
+        "after": "passed"
+      },
+      "drag-source.spec.mjs › 重排等待宿主时 · 离线移回": {
+        "id": "7d05ba8f7e646447a7ab-0bda8db53048b5ae3f43",
+        "bug": "BUG-0138",
+        "before": "failed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 离线清单冲突在旧目录下按当前路径确认，确认前不丢失另一个候选": {
+        "id": "6803bf45840ee6bea1a7-b539cf93197f10881e38",
+        "bug": "BUG-0143",
+        "before": "failed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 详情先于目录的历史恢复 · 交换组名": {
+        "id": "6803bf45840ee6bea1a7-6016e80df13a2bc99f80",
+        "bug": "BUG-0143",
+        "before": "failed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 详情先于目录的历史恢复 · 其他目标": {
+        "id": "6803bf45840ee6bea1a7-035db583ede7f5f0e7e3",
+        "bug": "BUG-0143",
+        "before": "passed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 详情先于目录的历史恢复 · 删除清单": {
+        "id": "6803bf45840ee6bea1a7-056974ed28fba53fbb19",
+        "bug": "BUG-0143",
+        "before": "failed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 详情先于目录的历史恢复 · 改清单名": {
+        "id": "6803bf45840ee6bea1a7-c251373be81222b4356f",
+        "bug": "BUG-0143",
+        "before": "failed",
+        "after": "passed"
+      },
+      "history-directory.spec.mjs › 详情先于目录的历史恢复 · 无关新增": {
+        "id": "6803bf45840ee6bea1a7-8180ba24d2a82bcfe4d2",
+        "bug": "BUG-0143",
+        "before": "passed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 同名同大小附件按内容或标识区分并移除指定副本 · 不同内容": {
+        "id": "45ac86ffeb431aea8301-a0ea22c082c98f9efe60",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 同名同大小附件按内容或标识区分并移除指定副本 · 相同内容": {
+        "id": "45ac86ffeb431aea8301-e63b5c4ad0a25d6c195c",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 同名步骤完成后仍能按原标识移除另一项": {
+        "id": "45ac86ffeb431aea8301-9661109650084d100686",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 同清单的同题行有可辨识的操作描述，重排不交换身份": {
+        "id": "45ac86ffeb431aea8301-a9d3ac5c7a637b5dd146",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 无日期的同题日历入口显示各自归属，换组后按新路径打开并保存": {
+        "id": "45ac86ffeb431aea8301-a83c6a6738b06f422ca8",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 日历标题与另一项的路径说明重名，按文字打开和保存原项": {
+        "id": "45ac86ffeb431aea8301-09d01b431b7b60ff2beb",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "row-identity.spec.mjs › 步骤标题包含另一项的短标识时仍可分别完成和移除": {
+        "id": "45ac86ffeb431aea8301-222f740092d418d04fbc",
+        "bug": "BUG-0142",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 再建前改名": {
+        "id": "68d35e5fe0db58a52136-bb5ea3363cf3ceb0827b",
+        "bug": "BUG-0139",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 再建清单": {
+        "id": "68d35e5fe0db58a52136-55b497199886f6e9d9b2",
+        "bug": "BUG-0139",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 无关修改": {
+        "id": "68d35e5fe0db58a52136-677249693b0d7b7b8864",
+        "bug": "BUG-0139",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 来源改名": {
+        "id": "68d35e5fe0db58a52136-2db4ed81c3f62aebb09b",
+        "bug": "BUG-0139",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 来源重名": {
+        "id": "68d35e5fe0db58a52136-6e284b15e6ccf73c8a99",
+        "bug": "BUG-0139",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 刚建的来源清单尚未读回 · 目标改名": {
+        "id": "68d35e5fe0db58a52136-b3c2602677081e28075e",
+        "bug": "BUG-0139",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出分组归空 · 主动清空": {
+        "id": "68d35e5fe0db58a52136-59a48011df9eb5c175fa",
+        "bug": "BUG-0141",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出分组归空 · 原生选择时删除目标": {
+        "id": "68d35e5fe0db58a52136-c84a846568e92e104e92",
+        "bug": "BUG-0141",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出选择过程中 · group交换组名": {
+        "id": "68d35e5fe0db58a52136-1c64e2add95e472b162f",
+        "bug": "BUG-0141",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出选择过程中 · group无关修改": {
+        "id": "68d35e5fe0db58a52136-b25d67e5f0210a5d8bec",
+        "bug": "BUG-0141",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出选择过程中 · list交换组名": {
+        "id": "68d35e5fe0db58a52136-784d39b5266bb5fd35f7",
+        "bug": "BUG-0141",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 导出选择过程中 · list无关修改": {
+        "id": "68d35e5fe0db58a52136-5ad1cd5a41159cf58bf4",
+        "bug": "BUG-0141",
+        "before": "passed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 弹窗点击选项文字 · 仅备注": {
+        "id": "68d35e5fe0db58a52136-52cccb6de5c9e784159c",
+        "bug": "BUG-0140",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 弹窗点击选项文字 · 按住时换组": {
+        "id": "68d35e5fe0db58a52136-2a50b74b818b544b5152",
+        "bug": "BUG-0140",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 弹窗点击选项文字 · 日历新增": {
+        "id": "68d35e5fe0db58a52136-f783549c7fe0fae73ccc",
+        "bug": "BUG-0140",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 弹窗点击选项文字 · 标签": {
+        "id": "68d35e5fe0db58a52136-c161ddee274967b937a0",
+        "bug": "BUG-0140",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selection-review.spec.mjs › 弹窗点击选项文字 · 清单": {
+        "id": "68d35e5fe0db58a52136-0867a9d7510a20b2e699",
+        "bug": "BUG-0140",
+        "before": "failed",
+        "after": "passed"
+      },
+      "steps.spec.mjs › 同时解决两个步骤冲突 · 同名先移除": {
+        "id": "0c41a052a5361dc01b5a-7dd4acf75b87b647a8e2",
+        "bug": "BUG-0144",
+        "before": "failed",
+        "after": "passed"
+      },
+      "steps.spec.mjs › 同时解决两个步骤冲突 · 异名先保留": {
+        "id": "0c41a052a5361dc01b5a-5cf5f33156055698d9dd",
+        "bug": "BUG-0144",
+        "before": "failed",
+        "after": "passed"
+      }
+    }
+  },
+  "comparison": {
+    "before": "75fd33b",
+    "after": "846b893",
+    "before_passed": 11,
+    "after_passed": 36,
+    "two_step_sequences_repeated": 20,
+    "isolated_builds": {
+      "f3a8ec5": {
+        "js": "0f96ea877e1419918d032670621693538c14be4f9e2f1065e2aed60a0f7a4d04",
+        "driver": "dad78573b862efe52c2ca5f544fe09d5f529714b04bdfec01f38d1f555ba9373"
+      },
+      "b07d30d": {
+        "js": "e25e22a7ba54d02f396e84eb283e8f2d529d600f7686a550cc9fe66b94db1a24",
+        "driver": "ca98f840d5a0a1cbd106bb24d045ac111da3f094205ba0e6d816046d27d919b3"
+      },
+      "75fd33b": {
+        "js": "362c0d3b1c87ecdd3087b1c4262193ea5fe4d8ca1803b35abfaa35853ca2359f",
+        "driver": "e51bfdee0657123300eb020332d9ae08d9527fb01d490abab1f2ed6d6c1932ea"
+      },
+      "846b893": {
+        "js": "49e51715c9fc7cdcb8f1e3f9a19f444c49f20aee8ad830f83c0df44b5d9c17fe",
+        "driver": "c6bcaf50b769460fdcf1716df968613d6df0bfe6d5530941ccec259a12a1d6ac"
+      }
+    },
+    "earlier_30_passed_counts_omitting_clear_and_literal_cases": {
+      "f3a8ec5": {
+        "BUG-0138": 2,
+        "BUG-0139": 2,
+        "BUG-0140": 0,
+        "BUG-0141": 2,
+        "BUG-0142": 0,
+        "BUG-0143": 0
+      },
+      "b07d30d": {
+        "BUG-0138": 2,
+        "BUG-0139": 2,
+        "BUG-0140": 0,
+        "BUG-0141": 2,
+        "BUG-0142": 0,
+        "BUG-0143": 0
+      },
+      "75fd33b": {
+        "BUG-0138": 2,
+        "BUG-0139": 4,
+        "BUG-0140": 0,
+        "BUG-0141": 2,
+        "BUG-0142": 0,
+        "BUG-0143": 2
+      }
+    },
+    "order_core": {
+      "before": [
+        2,
+        3
+      ],
+      "after": [
+        3,
+        3
+      ]
+    }
+  },
+  "native": {
+    "cases": [
+      "about-click",
+      "about-escape",
+      "checkbox",
+      "decision-mouse",
+      "decision-space",
+      "decision-unrelated",
+      "draft-rename",
+      "drag-note",
+      "drag-pending",
+      "drag-reorder",
+      "generate-control",
+      "generate-merge",
+      "ime-collapse",
+      "important",
+      "interval-1e02",
+      "interval-1e03",
+      "invite-denied",
+      "invite-denied-refresh",
+      "invite-denied-replaced",
+      "invite-expired",
+      "invite-item",
+      "invite-item-refresh",
+      "invite-replaced",
+      "invite-selection",
+      "invite-text",
+      "label-list",
+      "label-tag",
+      "radio",
+      "retry-name",
+      "revoke-held",
+      "revoke-once",
+      "revoke-twice",
+      "row-qualified",
+      "row-rename",
+      "row-unique",
+      "row-unrelated",
+      "search",
+      "step-control",
+      "step-merge",
+      "title",
+      "until-partial"
+    ],
+    "previous_failed_labels": {
+      "label-list": {
+        "errors": [],
+        "down": true,
+        "webkit": "21622.2.11.11.9",
+        "hit": "LABEL",
+        "submits": 0,
+        "keys": [],
+        "persisted": false,
+        "writes": [],
+        "notes": "",
+        "steps": [],
+        "state": "open",
+        "candidates": [],
+        "history": [],
+        "tags": 0
+      },
+      "label-tag": {
+        "keys": [],
+        "errors": [],
+        "hit": "LABEL",
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "down": true,
+        "persisted": false,
+        "writes": [],
+        "notes": "",
+        "steps": [],
+        "state": "open",
+        "candidates": [],
+        "history": [],
+        "tags": 1
+      }
+    },
+    "label_outcomes": {
+      "label-list": {
+        "forwarded": true,
+        "hit": "LABEL",
+        "down": true,
+        "keys": [],
+        "errors": [],
+        "submits": 1,
+        "webkit": "21622.2.11.11.9",
+        "persisted": true,
+        "writes": [
+          "save_task"
+        ],
+        "notes": "",
+        "steps": [],
+        "state": "open",
+        "candidates": [],
+        "history": [
+          "update_task"
+        ],
+        "tags": 0
+      },
+      "label-tag": {
+        "errors": [],
+        "keys": [],
+        "forwarded": true,
+        "submits": 1,
+        "webkit": "21622.2.11.11.9",
+        "down": true,
+        "hit": "LABEL",
+        "persisted": true,
+        "writes": [
+          "save_task"
+        ],
+        "notes": "",
+        "steps": [],
+        "state": "open",
+        "candidates": [],
+        "history": [
+          "update_task"
+        ],
+        "tags": 1
+      }
+    }
+  },
+  "cost": {
+    "directory": {
+      "driver_sha256": {
+        "new": "9d08bade672736aa6ed22e4f6deec0ecd6eb1e4a95c20d2d64d5486a2e49c41c"
+      },
+      "rounds_ms": [
+        "catalog_search",
+        "detail_selection"
+      ],
+      "samples": [
+        {
+          "version": "new",
+          "lists_excluding_inbox": 12,
+          "tasks": 60,
+          "qualified": 6,
+          "rounds_ms": [
+            [
+              9.8,
+              14.731
+            ],
+            [
+              2.785,
+              14.469
+            ],
+            [
+              2.742,
+              14.371
+            ],
+            [
+              2.745,
+              14.531
+            ]
+          ],
+          "cpu_ms": 70.817,
+          "maxrss": 16891904
+        },
+        {
+          "version": "new",
+          "lists_excluding_inbox": 12,
+          "tasks": 60,
+          "qualified": 6,
+          "rounds_ms": [
+            [
+              9.624,
+              15.803
+            ],
+            [
+              3.26,
+              14.66
+            ],
+            [
+              3.683,
+              16.525
+            ],
+            [
+              2.708,
+              22.169
+            ]
+          ],
+          "cpu_ms": 79.697,
+          "maxrss": 16973824
+        },
+        {
+          "version": "new",
+          "lists_excluding_inbox": 40,
+          "tasks": 200,
+          "qualified": 20,
+          "rounds_ms": [
+            [
+              21.063,
+              50.613
+            ],
+            [
+              8.886,
+              49.08
+            ],
+            [
+              8.806,
+              47.397
+            ],
+            [
+              8.68,
+              51.395
+            ]
+          ],
+          "cpu_ms": 225.24,
+          "maxrss": 19136512
+        },
+        {
+          "version": "new",
+          "lists_excluding_inbox": 40,
+          "tasks": 200,
+          "qualified": 20,
+          "rounds_ms": [
+            [
+              20.471,
+              49.065
+            ],
+            [
+              8.727,
+              48.085
+            ],
+            [
+              8.933,
+              52.6
+            ],
+            [
+              10.702,
+              54.791
+            ]
+          ],
+          "cpu_ms": 230.532,
+          "maxrss": 19300352
+        },
+        {
+          "version": "new",
+          "lists_excluding_inbox": 100,
+          "tasks": 500,
+          "qualified": 50,
+          "rounds_ms": [
+            [
+              51.514,
+              125.185
+            ],
+            [
+              22.596,
+              123.025
+            ],
+            [
+              21.979,
+              121.985
+            ],
+            [
+              21.743,
+              124.608
+            ]
+          ],
+          "cpu_ms": 558.436,
+          "maxrss": 23691264
+        },
+        {
+          "version": "new",
+          "lists_excluding_inbox": 100,
+          "tasks": 500,
+          "qualified": 50,
+          "rounds_ms": [
+            [
+              44.625,
+              137.535
+            ],
+            [
+              22.245,
+              134.509
+            ],
+            [
+              22.165,
+              127.721
+            ],
+            [
+              22.22,
+              126.562
+            ]
+          ],
+          "cpu_ms": 577.323,
+          "maxrss": 23805952
+        }
+      ]
+    },
+    "count_tasks_in_list_and_total_and_steps": [
+      [
+        10,
+        10,
+        51
+      ],
+      [
+        10,
+        100,
+        51
+      ],
+      [
+        10,
+        500,
+        51
+      ],
+      [
+        100,
+        590,
+        411
+      ]
+    ],
+    "reorder": {
+      "drivers": {
+        "before": "e51bfdee0657123300eb020332d9ae08d9527fb01d490abab1f2ed6d6c1932ea",
+        "after": "9d08bade672736aa6ed22e4f6deec0ecd6eb1e4a95c20d2d64d5486a2e49c41c"
+      },
+      "samples": [
+        {
+          "tasks": 100,
+          "active": 10,
+          "revision": "before",
+          "cold_open_ms": 19.543,
+          "order_ms": [
+            16.323,
+            16.082,
+            14.376,
+            18.68,
+            16.448,
+            19.757,
+            17.451,
+            19.181
+          ],
+          "cpu_ms": 284.916,
+          "maxrss": 19628032,
+          "bytes_db": 278528
+        },
+        {
+          "tasks": 100,
+          "active": 10,
+          "revision": "after",
+          "cold_open_ms": 1507.621,
+          "order_ms": [
+            19.59,
+            17.501,
+            19.625,
+            18.94,
+            16.445,
+            19.295,
+            17.941,
+            23.882
+          ],
+          "cpu_ms": 314.317,
+          "maxrss": 19791872,
+          "bytes_db": 282624
+        },
+        {
+          "tasks": 100,
+          "active": 10,
+          "revision": "after",
+          "cold_open_ms": 18.651,
+          "order_ms": [
+            21.116,
+            18.714,
+            17.865,
+            20.199,
+            16.078,
+            19.872,
+            16.621,
+            30.838
+          ],
+          "cpu_ms": 303.187,
+          "maxrss": 19660800,
+          "bytes_db": 282624
+        },
+        {
+          "tasks": 100,
+          "active": 10,
+          "revision": "before",
+          "cold_open_ms": 18.458,
+          "order_ms": [
+            16.466,
+            22.984,
+            25.851,
+            23.968,
+            23.566,
+            26.082,
+            21.616,
+            25.285
+          ],
+          "cpu_ms": 345.097,
+          "maxrss": 19644416,
+          "bytes_db": 278528
+        },
+        {
+          "tasks": 500,
+          "active": 10,
+          "revision": "before",
+          "cold_open_ms": 54.422,
+          "order_ms": [
+            91.926,
+            80.494,
+            109.668,
+            91.261,
+            85.799,
+            85.838,
+            84.583,
+            91.961
+          ],
+          "cpu_ms": 1437.077,
+          "maxrss": 27901952,
+          "bytes_db": 929792
+        },
+        {
+          "tasks": 500,
+          "active": 10,
+          "revision": "after",
+          "cold_open_ms": 46.489,
+          "order_ms": [
+            78.371,
+            79.116,
+            87.819,
+            87.305,
+            86.795,
+            90.063,
+            78.284,
+            84.421
+          ],
+          "cpu_ms": 1360.303,
+          "maxrss": 27951104,
+          "bytes_db": 958464
+        },
+        {
+          "tasks": 500,
+          "active": 10,
+          "revision": "after",
+          "cold_open_ms": 45.323,
+          "order_ms": [
+            99.328,
+            81.326,
+            84.278,
+            75.492,
+            88.782,
+            83.83,
+            86.153,
+            87.786
+          ],
+          "cpu_ms": 1370.638,
+          "maxrss": 27262976,
+          "bytes_db": 958464
+        },
+        {
+          "tasks": 500,
+          "active": 10,
+          "revision": "before",
+          "cold_open_ms": 42.194,
+          "order_ms": [
+            84.753,
+            86.285,
+            82.549,
+            84.585,
+            86.18,
+            85.53,
+            84.82,
+            79.091
+          ],
+          "cpu_ms": 1353.636,
+          "maxrss": 26853376,
+          "bytes_db": 929792
+        },
+        {
+          "tasks": 500,
+          "active": 100,
+          "revision": "before",
+          "cold_open_ms": 35.653,
+          "order_ms": [
+            104.044,
+            116.535,
+            110.718,
+            103.436,
+            98.522,
+            104.627,
+            107.983,
+            111.363
+          ],
+          "cpu_ms": 1544.944,
+          "maxrss": 27574272,
+          "bytes_db": 937984
+        },
+        {
+          "tasks": 500,
+          "active": 100,
+          "revision": "after",
+          "cold_open_ms": 45.313,
+          "order_ms": [
+            104.22,
+            98.295,
+            100.444,
+            96.064,
+            107.617,
+            106.764,
+            98.302,
+            107.443
+          ],
+          "cpu_ms": 1506.591,
+          "maxrss": 28049408,
+          "bytes_db": 962560
+        },
+        {
+          "tasks": 500,
+          "active": 100,
+          "revision": "after",
+          "cold_open_ms": 44.878,
+          "order_ms": [
+            101.333,
+            102.262,
+            119.318,
+            103.68,
+            95.797,
+            101.175,
+            101.427,
+            106.54
+          ],
+          "cpu_ms": 1515.754,
+          "maxrss": 28196864,
+          "bytes_db": 962560
+        },
+        {
+          "tasks": 500,
+          "active": 100,
+          "revision": "before",
+          "cold_open_ms": 43.083,
+          "order_ms": [
+            106.22,
+            92.072,
+            106.049,
+            103.006,
+            109.689,
+            108.359,
+            113.006,
+            109.032
+          ],
+          "cpu_ms": 1531.825,
+          "maxrss": 26722304,
+          "bytes_db": 937984
+        }
+      ]
+    },
+    "hint_abba_original_final_final_original": [
+      {
+        "n": 50,
+        "mode": "distinct",
+        "labels": 50,
+        "description": 0,
+        "count": 300,
+        "time_ms": [
+          0.0066,
+          0.0077,
+          0.0063,
+          0.006
+        ],
+        "cpu_ms": [
+          0.01118,
+          0.01239,
+          0.00873,
+          0.009756666666666667
+        ],
+        "distinct": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "max_rss_kib": [
+          55312,
+          56864,
+          56880,
+          58912
+        ]
+      },
+      {
+        "n": 50,
+        "mode": "duplicate",
+        "labels": 50,
+        "description": 50,
+        "count": 300,
+        "time_ms": [
+          0.0298,
+          0.0463,
+          0.0486,
+          0.03
+        ],
+        "cpu_ms": [
+          0.04236,
+          0.05372,
+          0.07157,
+          0.05525
+        ],
+        "distinct": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "max_rss_kib": [
+          60336,
+          60432,
+          60928,
+          63728
+        ]
+      },
+      {
+        "n": 50,
+        "mode": "literal",
+        "labels": 50,
+        "description": 25,
+        "count": 300,
+        "time_ms": [
+          0.0239,
+          0.0806,
+          0.0741,
+          0.0359
+        ],
+        "cpu_ms": [
+          0.031266666666666665,
+          0.08883,
+          0.10472,
+          0.10296666666666666
+        ],
+        "distinct": [
+          25,
+          50,
+          50,
+          25
+        ],
+        "max_rss_kib": [
+          63760,
+          63856,
+          64000,
+          66288
+        ]
+      },
+      {
+        "n": 250,
+        "mode": "distinct",
+        "labels": 250,
+        "description": 0,
+        "count": 60,
+        "time_ms": [
+          0.0302,
+          0.0309,
+          0.0268,
+          0.0263
+        ],
+        "cpu_ms": [
+          0.06938333333333334,
+          0.04708333333333333,
+          0.041633333333333335,
+          0.03945
+        ],
+        "distinct": [
+          250,
+          250,
+          250,
+          250
+        ],
+        "max_rss_kib": [
+          67344,
+          67344,
+          67344,
+          67344
+        ]
+      },
+      {
+        "n": 250,
+        "mode": "duplicate",
+        "labels": 250,
+        "description": 250,
+        "count": 60,
+        "time_ms": [
+          0.1469,
+          0.24,
+          0.2299,
+          0.1561
+        ],
+        "cpu_ms": [
+          0.18578333333333333,
+          0.3089,
+          0.4267166666666667,
+          0.22346666666666667
+        ],
+        "distinct": [
+          250,
+          250,
+          250,
+          250
+        ],
+        "max_rss_kib": [
+          67360,
+          71696,
+          72064,
+          72400
+        ]
+      },
+      {
+        "n": 250,
+        "mode": "literal",
+        "labels": 250,
+        "description": 125,
+        "count": 60,
+        "time_ms": [
+          0.1249,
+          0.3283,
+          0.3087,
+          0.1347
+        ],
+        "cpu_ms": [
+          0.15606666666666666,
+          0.3883,
+          0.51835,
+          0.18615
+        ],
+        "distinct": [
+          125,
+          250,
+          250,
+          125
+        ],
+        "max_rss_kib": [
+          72448,
+          72528,
+          72576,
+          72592
+        ]
+      },
+      {
+        "n": 1000,
+        "mode": "distinct",
+        "labels": 1000,
+        "description": 0,
+        "count": 15,
+        "time_ms": [
+          0.1116,
+          0.1128,
+          0.1057,
+          0.1022
+        ],
+        "cpu_ms": [
+          0.25933333333333336,
+          0.27,
+          0.20506666666666667,
+          0.1632
+        ],
+        "distinct": [
+          1000,
+          1000,
+          1000,
+          1000
+        ],
+        "max_rss_kib": [
+          72880,
+          72880,
+          72880,
+          72880
+        ]
+      },
+      {
+        "n": 1000,
+        "mode": "duplicate",
+        "labels": 1000,
+        "description": 1000,
+        "count": 15,
+        "time_ms": [
+          0.6798,
+          0.8583,
+          0.8287,
+          0.5564
+        ],
+        "cpu_ms": [
+          0.7304666666666667,
+          0.9263333333333333,
+          0.9040666666666667,
+          0.6228
+        ],
+        "distinct": [
+          1000,
+          1000,
+          1000,
+          1000
+        ],
+        "max_rss_kib": [
+          76528,
+          81184,
+          81328,
+          81328
+        ]
+      },
+      {
+        "n": 1000,
+        "mode": "literal",
+        "labels": 1000,
+        "description": 500,
+        "count": 15,
+        "time_ms": [
+          0.4145,
+          1.1966,
+          1.1994,
+          0.44
+        ],
+        "cpu_ms": [
+          0.4789333333333333,
+          1.2971333333333332,
+          1.2723333333333333,
+          0.5039333333333333
+        ],
+        "distinct": [
+          500,
+          1000,
+          1000,
+          500
+        ],
+        "max_rss_kib": [
+          81328,
+          81328,
+          81328,
+          81328
+        ]
+      }
+    ]
+  },
+  "intermediate_only": {
+    "30e20bd": {
+      "ui": 756,
+      "step_removal_descriptions_before": [
+        1,
+        1
+      ],
+      "step_removal_descriptions_after": [
+        2,
+        2
+      ]
+    },
+    "c33ef44": {
+      "ui_passed": 751,
+      "ui_total": 752,
+      "failure": [
+        "about.spec.mjs:50 关于显示构建元数据，复制只含版本和平台，Esc 退出并返回入口"
+      ],
+      "separate_cold_and_about_passed": 16
+    },
+    "8638008": {
+      "ui_passed": 754,
+      "ui_total": 754,
+      "additional_literal_probes_failed": [
+        "row-identity.spec.mjs › 日历标题与另一项的路径说明重名，按文字打开和保存原项",
+        "row-identity.spec.mjs › 步骤标题包含另一项的短标识时仍可分别完成和移除"
+      ]
+    }
+  }
+}

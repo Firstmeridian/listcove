@@ -1,5 +1,7 @@
 # 清单归属、拖动与附件的复验
 
+后续归档时核对了包含未跟踪文件在内的全部文件内容。起点对应 [`b07d30d`](https://github.com/Firstmeridian/listcove/commit/b07d30dc91bf9a40bc190831fbab3f0ec0ed001a)，本页候选对应 [`75fd33b`](https://github.com/Firstmeridian/listcove/commit/75fd33bbd8e4a6a519c61f5269a2b2e7d7a63bd9)。[其后发现的问题及独立复审结果](target-audit.md)另列。
+
 2026-12-30，macOS 本机隔离验收。[逐项回执及源码清单](receipts/list-targets-macos.json) · [缺陷台账](../bugs.md#bug-0134) · [前一轮](operation-continuity.md)
 
 | 对象 | 识别依据 |
@@ -104,11 +106,11 @@
 
 Chromium 使用真实浏览器键鼠事件，文件选择器与通知、时钟及网络先后由夹具控制，文件读写及 Rust 宿主真实执行。WKWebView 使用 AppKit 的原生按下、松开及按键，起拖与放下中段在 WebKit 内派发。未覆盖系统级完整拖放、真实系统文件对话框、剪贴板和权限弹窗。仅观察到的变化及执行时仍可核实的依据可触发拒绝。未观察的中途往返不能一概识别。起拖前 Escape 无新增定义。未重测物理双机、Windows、Linux、WSLg、安装升级、签名与公证。未修改日常工作区、安装版、远端、PR 或 CI。
 
-**合并建议。** 本轮四项通过本机验收，可进入代码审查。当前 Git HEAD 尚不包含这份工作树。提交时应核对未跟踪的实现、测试和证据，再按将要合并的提交验证 CI 与各平台安装包。旧包和旧 CI 均不能代表本轮候选。
+**合并建议。** 本轮四项通过本机验收，可进入代码审查。首次记录时 Git HEAD 尚不包含这份工作树。后续归档见页首，CI 与各平台安装验证见[当前审查候选](https://github.com/Firstmeridian/listcove/pull/1)。旧包和旧 CI 均不能代表本轮候选。
 
 ## 干净检出复跑
 
-在含本轮未跟踪文件的源码副本或收录这些改动的检出上运行。只检出历史提交无法得到本轮代码。按[环境说明](../workflow.md#开发命令与环境)准备依赖、Chromium、IPv4 组播接口及 macOS 桌面会话。使用兼容的缓存浏览器时设置 `LISTCOVE_CHROMIUM` 指向可执行文件。以下从源码根、同一终端运行。先执行 `unset LISTCOVE_WORKSPACE LISTCOVE_TOKEN`，再按[上轮命令](reliability-boundaries.md#干净检出复跑)执行 `npm ci` 至 `export LISTCOVE_FORM_DRIVER=...`，包括静态检查、Python、详情、变异和 Rust 扩展。指定 `CARGO_TARGET_DIR` 时从其 `debug/examples` 复制刚构建的驱动。`CHECK_DIR` 必须是新建的目录。
+要复原本页的精确测试集合，请检出 `75fd33b`。按[环境说明](../workflow.md#开发命令与环境)准备依赖、Chromium、IPv4 组播接口及 macOS 桌面会话。使用兼容的缓存浏览器时设置 `LISTCOVE_CHROMIUM` 指向可执行文件。以下从源码根、同一终端运行。先执行 `unset LISTCOVE_WORKSPACE LISTCOVE_TOKEN`，再按[上轮命令](reliability-boundaries.md#干净检出复跑)执行 `npm ci` 至 `export LISTCOVE_FORM_DRIVER=...`，包括静态检查、Python、详情、变异和 Rust 扩展。指定 `CARGO_TARGET_DIR` 时从其 `debug/examples` 复制刚构建的驱动。`CHECK_DIR` 必须是新建的目录。
 
 ```sh
 unset LISTCOVE_WORKSPACE LISTCOVE_TOKEN
@@ -208,4 +210,4 @@ print(len(files), len(all_cases), len(required), len(wk["cases"]), "OK")
 PY
 ```
 
-如需复验修复前的拒绝与放行，须另有 `9ec8c59a3d4b…` 对应的源码。该源码含当时未提交的文件，单独检出历史 HEAD 无法复原。核对清单后单独构建其生产前端和 Rust 驱动。用本轮测试，将 Playwright 静态服务指向旧 `dist`，`LISTCOVE_FORM_DRIVER` 指向旧驱动。运行 `main34` 与 `variants` 的并集，按回执中每项的 `baseline_repo` 比较。修复前这一组预期非零退出。只对新驱动复跑工作量脚本无需旧包，做同库对照可另传 `--baseline 旧驱动路径`。
+如需复验修复前的拒绝与放行，可用 `b07d30d` 获得 `9ec8c59a3d4b…` 对应的源码，复跑本页测试请用 `75fd33b`。核对清单后单独构建其生产前端和 Rust 驱动。用本轮测试，将 Playwright 静态服务指向旧 `dist`，`LISTCOVE_FORM_DRIVER` 指向旧驱动。运行 `main34` 与 `variants` 的并集，按回执中每项的 `baseline_repo` 比较。修复前这一组预期非零退出。只对新驱动复跑工作量脚本无需旧包，做同库对照可另传 `--baseline 旧驱动路径`。

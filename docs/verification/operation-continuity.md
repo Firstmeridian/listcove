@@ -1,5 +1,7 @@
 # 切换工作区、用户操作与二次合并的复验
 
+后续已将当时的文件逐一核对并保留为 [`b07d30d`](https://github.com/Firstmeridian/listcove/commit/b07d30dc91bf9a40bc190831fbab3f0ec0ed001a)。以下仍记录原验收当时的状态。[后续独立复审](target-audit.md)
+
 2026-12-28，macOS 隔离验收。基线 [`f3a8ec5`](https://github.com/Firstmeridian/listcove/commit/f3a8ec5db3e6b765a95f29817e39c6db690e6f94) · [本机逐项回执](receipts/operation-continuity-macos.json) · [BUG-0126～0133](../bugs.md#bug-0126) · [效果观察](reliability-observation.md) · [上轮的 17 项](reliability-boundaries.md)
 
 候选由基线归档加 51 个实现和测试文件独立装配。按路径排列的 188 个非文档文件清单 SHA-256 为 `9ec8c59a3d4b12492b1d5294aaaf1723e47b174f5e390600f4d8581fec4603cb`。按字节核对工作树和隔离目录。这里的 `local-` 标识代表本机源码清单，Git HEAD 仍为基线。未对该候选执行远程 CI 或安装包验收。

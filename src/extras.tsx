@@ -763,7 +763,7 @@ export function TaskExtras({
                 ),
             );
             return (
-              <div className="line" key={s.id}>
+              <div className="line step-row" key={s.id}>
                 <label className="check" {...press}>
                   <ActionCheckbox
                     disabled={blockChanges}

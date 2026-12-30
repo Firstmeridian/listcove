@@ -956,6 +956,12 @@ details[open] > summary::after {
 .client .section-body {
   padding: 0.8rem 0;
 }
+.line.step-row {
+  flex-wrap: nowrap;
+}
+.step-row label {
+  overflow-wrap: anywhere;
+}
 .extras .danger {
   margin-top: 0.55rem;
 }

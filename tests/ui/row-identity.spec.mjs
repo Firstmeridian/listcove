@@ -212,3 +212,56 @@ for (const same of [false, true]) {
     },
   );
 }
+
+test("同名步骤含长编号时复选框和移除按钮仍在同一行", async ({ app }) => {
+  const { page, call } = app;
+  const { id } = await call("save_task", { task: { title: "交付" } });
+  const title = "Order" + "923412".repeat(16);
+  const [one] = (await call("add_step", { id, title })).steps;
+  const two = (await call("add_step", { id, title })).steps.find(
+    (step) => step.id !== one.id,
+  );
+  await page.setViewportSize({ width: 340, height: 360 });
+  await page.reload();
+  await page.locator("#task-entry-" + id).click();
+  const d = page.getByRole("dialog");
+  await d.locator("summary").filter({ hasText: "任务步骤" }).click();
+  const labels = d.locator("label.check").filter({ hasText: title });
+  await expect(labels).toHaveCount(2);
+  // A horizontal scrollbar can move the checkbox off screen while the
+  // label and the keyboard action both continue to work.
+  for (const width of [340, 1040]) {
+    await page.setViewportSize({ width, height: width === 340 ? 360 : 760 });
+    expect(
+      await d.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth),
+    ).toBe(0);
+    const bounds = await labels.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const action = node.parentElement
+          .querySelector("button")
+          .getBoundingClientRect();
+        const box = node.querySelector("input").getBoundingClientRect();
+        return (
+          box.right <= action.left &&
+          box.top < action.bottom &&
+          action.top < box.bottom
+        );
+      }),
+    );
+    expect(bounds).toEqual([true, true]);
+  }
+  await page.setViewportSize({ width: 340, height: 360 });
+  const chosen = labels.filter({ hasText: suffix(two.id) });
+  const checked = app.observeReply("set_step");
+  await chosen.locator("span").click();
+  await checked;
+  await expect(chosen.getByRole("checkbox")).toBeChecked();
+  const removed = app.observeReply("remove_step");
+  const first = labels.filter({ hasText: suffix(one.id) });
+  await button(first.locator(".."), "移除步骤").click();
+  await removed;
+  await app.restart();
+  expect((await call("get_task", { id })).steps).toEqual([
+    { ...two, completed: true },
+  ]);
+});

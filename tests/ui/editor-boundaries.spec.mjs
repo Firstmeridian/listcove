@@ -214,7 +214,21 @@ for (const field of ["备注", "搜索选项", "新建清单", "新增标签"]) 
     if (editing) {
       await expect(await candidate(form, calendar)).toHaveValue("候选");
       await title.click();
+      const saved = app.observeReply("save_task");
       await button(form, "保存").click();
+      const committed = await saved;
+      expect(committed).toMatchObject({ title: "组合输入", tag_ids: [] });
+      if (!calendar) {
+        // Saving an existing task leaves the IME candidate available in
+        // the independent tag editor. Explicitly clear it to finish.
+        await expect(form).toContainText("标签名尚未确认");
+        const kept = await candidate(form, false);
+        await expect(kept).toHaveValue("候选");
+        expect((await app.call("snapshot")).tags).toHaveLength(0);
+        await kept.fill("");
+        await title.click();
+        await button(form, "取消").click();
+      }
       await expect(form).toHaveCount(0);
     } else {
       await title.press("Enter");

@@ -306,6 +306,8 @@ for (const [panel, label, op] of [
     label + " · 跨清单改名松手取消，无关更新后仍可重新激活",
     async ({ app }) => {
       const { page, call } = app;
+      if (op === "generate_occurrences")
+        await page.clock.setFixedTime(new Date("2026-11-30T05:00:00Z"));
       const { id, dialog, list } = await openDetail(app, panel);
       if (op === "delete_task") await button(dialog, "删除任务").click();
       if (op === "file_attachment")
@@ -328,6 +330,15 @@ for (const [panel, label, op] of [
         await expect(action).toHaveCount(0);
         await button(dialog, "删除任务").click();
       }
+      if (op === "generate_occurrences") {
+        // A generation date that was entered by hand is still unsaved.
+        // The old press is over. Check the renamed target before reusing it.
+        await expect(action).toBeDisabled();
+        await expect(dialog.getByLabel("生成实例至")).toHaveValue("2026-12-01");
+        await button(dialog, "确认当前任务").press("Space");
+        expect(app.requests(op)).toHaveLength(0);
+        await expect(dialog.getByLabel("生成实例至")).toHaveValue("2026-12-01");
+      }
       const retry = await hold(page, action, true);
       const read = app.observeReply("get_task");
       await call("create_tag", { name: "其他修改" });
@@ -344,13 +355,42 @@ for (const [panel, label, op] of [
         expect((await call("get_task", { id })).attachments).toEqual([]);
       if (op === "delete_task")
         expect((await call("get_task", { id })).deleted).toBe(true);
-      if (op === "generate_occurrences")
+      if (op === "generate_occurrences") {
+        await app.restart();
         expect(
           (await call("snapshot")).tasks.filter((t) => t.series_id === id),
-        ).toHaveLength(1);
+        ).toMatchObject([{ list_id: list.id, planned_date: "2026-12-01" }]);
+      }
     },
   );
 }
+
+test("默认生成日没有独立草稿，清单改名后看清新名称即可直接生成", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  await page.clock.setFixedTime(new Date("2026-12-01T05:00:00Z"));
+  const { id, list, dialog } = await openDetail(app, "重复任务");
+  const through = dialog.getByLabel("生成实例至");
+  await expect(through).toHaveValue("2026-12-01");
+  const action = button(dialog, "生成实例");
+  const release = await hold(page, action, true);
+  await call("rename_list", { id: list.id, name: "改名后" });
+  await app.notify();
+  await expect(button(dialog, "所属清单")).toHaveText("改名后");
+  await release();
+  await expect(interrupted(dialog)).toBeVisible();
+  await expect(button(dialog, "确认当前任务")).toHaveCount(0);
+  expect(app.requests("generate_occurrences")).toHaveLength(0);
+  const reply = app.observeReply("generate_occurrences");
+  await action.press("Space");
+  await reply;
+  expect(app.requests("generate_occurrences")).toHaveLength(1);
+  await app.restart();
+  expect(
+    (await call("snapshot")).tasks.filter((t) => t.series_id === id),
+  ).toMatchObject([{ list_id: list.id, planned_date: "2026-12-01" }]);
+});
 
 for (const timing of ["核对前", "派发后"]) {
   test(

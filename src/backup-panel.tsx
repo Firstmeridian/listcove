@@ -115,7 +115,7 @@ export function BackupPanel({
       if (create) {
         setBusy("backup");
         await call("backup", { path, ...owner });
-        if (same()) say(path);
+        if (same()) say(t("已保存完整备份", "Full backup saved") + "\n" + path);
         return;
       }
       choice = { path, check_id: crypto.randomUUID() };

@@ -86,6 +86,8 @@ import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
 import { useFileFeedback } from "./file-feedback";
 import { DataSettings } from "./data-settings";
+import { Selection } from "./selection";
+import type { LastReview } from "./export-members";
 import { usePageTransition } from "./navigation";
 import "./style.css";
 import "./navigation.css";
@@ -220,6 +222,14 @@ function Workspace({
   const [selection, setSelection] = useState(
     () => new Map<string, "checking" | "selected">(),
   );
+  const pendingSelection = useRef(new Map<string, symbol>());
+  const selected = useMemo(
+    () =>
+      Array.from(selection.values()).includes("checking")
+        ? null
+        : [...selection.keys()],
+    [selection],
+  );
   const [detail, renderDetail] = useState<Draft | null>(null),
     [quickId, setQuickId] = useState(0),
     [quickOwner, setQuickOwner] = useState<{
@@ -275,6 +285,11 @@ function Workspace({
   const unavailable = !!list && !!data && !labels.lists.has(list);
   const workspace = JSON.stringify([data?.workspace_id, data?.writer_id]);
   const [scope, setScope] = useTaskScope(workspace);
+  // A late export can only update the previous writer's own comparison.
+  const lastReview = useMemo<LastReview>(
+    () => ({ current: null }),
+    [workspace],
+  );
   // Keep an unsaved quick entry attached to its source, including edits
   // typed while another window or a pairing request adopts a workspace.
   const previous =
@@ -347,6 +362,7 @@ function Workspace({
             d && !d.id ? { ...d, detached: d.detached ?? previous } : null,
           );
           setSort({});
+          pendingSelection.current.clear();
           setSelection(new Map());
           setMessage("");
           setError("");
@@ -436,8 +452,8 @@ function Workspace({
     localWrite("filters", filters);
   }, [filters]);
   useEffect(() => {
-    if (taskPage && data) setScope(query);
-  }, [key, taskPage, setScope]);
+    if (taskPage && data) setScope(list ? { list: query } : query);
+  }, [key, taskPage, list, setScope]);
   useEffect(() => {
     if (main.current && restoreScroll.current && (!taskPage || ready)) {
       main.current.scrollTop = scroll.current[page] || 0;
@@ -720,6 +736,19 @@ function Workspace({
   ]);
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
+  function clearSelection(id?: string) {
+    if (!id) {
+      pendingSelection.current.clear();
+      setSelection(new Map());
+      return;
+    }
+    pendingSelection.current.delete(id);
+    setSelection((current) => {
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }
   const selectTask = async (
     task: Task,
     checked: boolean,
@@ -733,7 +762,14 @@ function Workspace({
         else next.delete(task.id);
         return next;
       });
-    if (!checked) return mark();
+    if (!checked) return clearSelection(task.id);
+    // Clearing then rechecking the same ID is a new decision, even in
+    // the same window and at the same revision.
+    const token = Symbol();
+    pendingSelection.current.set(task.id, token);
+    const valid = () =>
+      pendingSelection.current.get(task.id) === token &&
+      sameWorkspace(latestMeta.current, data);
     // The checkbox stays disabled while its row is checked. No partial set
     // is exportable, even if the user leaves for Data before the reply.
     mark("checking");
@@ -748,9 +784,9 @@ function Workspace({
       });
       // A switch resets selection. A delayed check from the old UI must
       // neither reselect its row nor undo a newer choice of the same ID.
-      if (sameWorkspace(latestMeta.current, data)) mark("selected");
+      if (valid()) mark("selected");
     } catch (e) {
-      if (!sameWorkspace(latestMeta.current, data)) return;
+      if (!valid()) return;
       mark();
       refresh();
       setError(
@@ -761,6 +797,8 @@ function Workspace({
             )
           : errorMessage(e),
       );
+    } finally {
+      if (valid()) pendingSelection.current.delete(task.id);
     }
   };
   const lists = available(data?.lists || []),
@@ -980,6 +1018,16 @@ function Workspace({
             )}
             {data && (
               <>
+                {selection.size > 0 && (
+                  <Selection
+                    key={workspace + page}
+                    data={data}
+                    ids={selected}
+                    count={selection.size}
+                    clear={clearSelection}
+                    refresh={refresh}
+                  />
+                )}
                 {unavailable && (
                   <div className="inline wrap" role="status">
                     <span className="meta">
@@ -1112,11 +1160,8 @@ function Workspace({
                     quickDraft={quickDraft}
                     data={data}
                     filterScope={scope}
-                    selected={
-                      Array.from(selection.values()).includes("checking")
-                        ? null
-                        : [...selection.keys()]
-                    }
+                    selected={selected}
+                    lastReview={lastReview}
                     refresh={refresh}
                   />
                 )}

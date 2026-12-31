@@ -318,6 +318,7 @@ export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
     lang,
     lists,
     targets,
+    groupForList: (id: string) => active.get(id)?.group_id,
     forLists,
     identity: (list: ListRef) => listIdentity(list, lang),
     review: (id: string) => ({

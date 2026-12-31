@@ -1397,3 +1397,89 @@ dialog.about {
   max-height: 35vh;
   overflow: auto;
 }
+
+/* File names, unbroken group qualifiers and hashes must remain readable
+   without forcing the entire page to scroll horizontally. */
+.export-panel,
+.export-actions > *,
+.member-review,
+.chosen-tasks,
+.review-members,
+.review-members li,
+.review-members .inline > *,
+.scope-summary,
+.scope-terms > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.export-count {
+  flex: 1 1 14rem;
+}
+.export-actions > button {
+  flex: none;
+  /* Leave room for the keyboard focus ring at either scroll edge. */
+  scroll-margin-block: 0.75rem;
+}
+.scope-summary,
+.chosen-tasks {
+  padding: 0.72rem 0.9rem;
+  background: var(--soft);
+  border-radius: 0.65rem;
+}
+.scope-summary > p,
+.review-members p {
+  margin: 0;
+}
+.scope-terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+.scope-terms > span + span {
+  padding: 0.12rem 0.4rem;
+  background: var(--panel);
+  border-radius: 0.3rem;
+}
+.chosen-tasks {
+  margin-bottom: 0.9rem;
+}
+.member-review > summary,
+.chosen-tasks > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 550;
+}
+.chosen-tasks[open] > .section-body,
+.review-pages {
+  margin-top: 0.6rem;
+}
+.review-pages {
+  font-variant-numeric: tabular-nums;
+}
+.review-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.review-members > li {
+  border-top: 1px solid var(--line);
+  padding: 0.75rem 0 0.55rem;
+  margin-top: 0.5rem;
+}
+.review-members .inline {
+  gap: 0.4rem 0.65rem;
+}
+.review-members .included,
+.review-changes {
+  color: var(--accent);
+}
+.review-members .meta {
+  margin-top: 0.3rem;
+}
+.review-members p code {
+  display: block;
+  user-select: text;
+}

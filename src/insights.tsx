@@ -1,3 +1,4 @@
+import { ScopeSummary } from "./scope-summary";
 import { useActivation } from "./activation";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -894,7 +895,7 @@ export function Statistics({
           )}
         </PageHelp>
       </div>
-      {filtered && current.notice && <p role="status">{current.notice}</p>}
+      {filtered && <ScopeSummary current={current} />}
       {s && (
         <>
           <div className="metrics">

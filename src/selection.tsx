@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useState } from "react";
+import { useCategoryLabels } from "./category-labels";
+import { Members, memberRows, type ExportReport } from "./export-members";
+import { scopeOwner } from "./filter-scope";
+import { call, errorMessage, useText, type WorkspaceMeta } from "./model";
+
+type Props = {
+  data: WorkspaceMeta;
+  ids: string[] | null;
+  count: number;
+  clear: (id?: string) => void;
+  refresh: () => void;
+};
+
+// A selection is a set of IDs, not a frozen copy of the chosen tasks.
+// Resolve it lazily, including trash and completed tasks, without attaching
+// any file bytes or creating a preview that could authorize an export.
+export function Selection({ data, ids, count, clear, refresh }: Props) {
+  const t = useText();
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="chosen-tasks"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        {t(`已勾选 ${count} 项`, `${count} checked`)} ·{" "}
+        {ids ? t("查看选择", "Review selection") : t("正在核对", "Checking")}
+      </summary>
+      {open && (
+        <div className="section-body">
+          <div className="inline wrap">
+            <span className="meta">
+              {t(
+                "选择会跨页面保留，导出后也不会自动清空。",
+                "Selections persist across views and after export.",
+              )}
+            </span>
+            <button type="button" onClick={() => clear()}>
+              {t("清空选择", "Clear selection")}
+            </button>
+          </div>
+          {ids ? (
+            <Reader ids={ids} data={data} remove={clear} refresh={refresh} />
+          ) : (
+            <p className="meta">
+              {t(
+                "完成核对后显示全部已选任务。",
+                "The full selection will appear after verification.",
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+type Result = {
+  data: WorkspaceMeta;
+  ids: string[];
+  rows?: ReturnType<typeof memberRows>;
+  lang: string;
+  error?: string;
+};
+function Reader({
+  ids,
+  data,
+  remove,
+  refresh,
+}: Pick<Props, "data" | "refresh"> & {
+  ids: string[];
+  remove: (id: string) => void;
+}) {
+  const t = useText(),
+    labels = useCategoryLabels();
+  const [result, setResult] = useState<Result>();
+  const [attempt, retry] = useState(0);
+  // Only removal can change a settled selection while the reader stays
+  // mounted. Each addition passes through the checking state.
+  const current =
+    result?.data === data && result.lang === labels.lang ? result : undefined;
+  const error = current?.ids === ids ? current.error : undefined;
+  const rows = useMemo(() => {
+    if (!current?.rows) return;
+    if (current.ids === ids) return current.rows;
+    const included = new Set(ids);
+    const members = current.rows.filter((m) => included.has(m.task.id));
+    if (members.length !== ids.length) return;
+    return members;
+  }, [current, ids]);
+  useEffect(() => {
+    if (rows || error) return;
+    let active = true;
+    void call<ExportReport>("preview_export", {
+      ...scopeOwner(data),
+      scope: "selected",
+      ids,
+      include_completed: true,
+      include_deleted: true,
+    })
+      .then((report) => {
+        if (!active) return;
+        if (report.revision !== data.revision) throw Error("stale_version");
+        setResult({
+          data,
+          ids,
+          lang: labels.lang,
+          rows: memberRows(report, labels, ids),
+        });
+      })
+      .catch((e) => {
+        if (!active) return;
+        const reason = errorMessage(e);
+        if (reason === "stale_version" || reason === "workspace_changed")
+          refresh();
+        setResult({ data, ids, lang: labels.lang, error: reason });
+      });
+    return () => {
+      active = false;
+    };
+  }, [data, ids, labels, attempt, rows, error, refresh]);
+  if (error)
+    return (
+      <div className="inline wrap" role="alert">
+        {t(
+          "无法核对已选任务，请重试。",
+          "Could not check the selection. Try again.",
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setResult(undefined);
+            retry((n) => n + 1);
+          }}
+        >
+          {t("重试", "Retry")}
+        </button>
+      </div>
+    );
+  if (!rows)
+    return (
+      <p className="meta">
+        {t("正在读取已选任务…", "Reading selected tasks…")}
+      </p>
+    );
+  return <Members rows={rows} remove={remove} />;
+}

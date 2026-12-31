@@ -3,7 +3,7 @@ import { useDraftSelect } from "./controls";
 import { rowHints, useCategoryLabels } from "./category-labels";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
-import { bounded, type FilterScope } from "./filter-scope";
+import { bounded, calendarScope, type FilterScope } from "./filter-scope";
 import {
   useContext,
   useState,
@@ -104,14 +104,9 @@ export function Calendar({
   // null is a known empty intersection. Never send a reversed interval or
   // drop its bounds, which would widen a scoped export or statistics query.
   const query = { ...base, dimension: dim };
-  const target =
-    day === "undated"
-      ? base.from || base.to
-        ? null
-        : { ...query, undated: true }
-      : bounded(query, day, day);
+  const target = calendarScope(query, day);
   const filter = selection
-    ? target
+    ? { calendarDay: day, base: query }
     : {
         calendarToday: { ...query, today: undefined, timezone: undefined },
       };

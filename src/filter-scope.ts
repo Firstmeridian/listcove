@@ -12,7 +12,14 @@ import {
 
 // null means a known empty intersection. undefined means that no task view
 // has established a filter for this workspace yet. Neither is an all query.
-export type FilterScope = Query | { calendarToday: Query } | null;
+// Remember the entry point as well as its constraints. A manually selected
+// day can coincide with an automatic day or a one-day task-list filter.
+export type FilterScope =
+  | Query
+  | { list: Query }
+  | { calendarToday: Query }
+  | { calendarDay: string; base: Query }
+  | null;
 type SavedScope = { workspace: string; filter: FilterScope };
 
 export function scopeOwner(data: WorkspaceMeta) {
@@ -66,17 +73,106 @@ export function bounded(
   return from > to ? null : { ...base, from, to };
 }
 
-function resolveScope(scope: FilterScope | undefined, day: string) {
-  if (!scope || typeof scope !== "object")
-    return scope === null ? null : undefined;
-  if ("calendarToday" in scope) {
-    const base = scope.calendarToday;
-    if (base?.dimension !== "planned" && base?.dimension !== "due") return;
-    return bounded(base, day, day);
-  }
-  return scope.from && scope.to && scope.from > scope.to ? null : scope;
+export function calendarScope(base: Query, day: string): Query | null {
+  if (day === "undated")
+    return base.from || base.to ? null : { ...base, undated: true };
+  return bounded(base, day, day);
 }
 
+const scopeKeys = new Set([
+  "view",
+  "sort",
+  "text",
+  "state",
+  "list_ids",
+  "tag_ids",
+  "tag_mode",
+  "dimension",
+  "from",
+  "to",
+  "today",
+  "timezone",
+  "undated",
+]);
+const dayValue = (value: string) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const d = new Date(value + "T00:00:00Z");
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
+
+// Persisted scopes can originate in older builds. Validate their shape
+// before resolving empty intersections or projecting category names. A
+// missing or unknown constraint must never silently become 'everything'.
+function knownScope(q: Query) {
+  return (
+    q &&
+    typeof q === "object" &&
+    Object.keys(q).every((key) => scopeKeys.has(key)) &&
+    !!q.view &&
+    ["today", "all", "planned", "unassigned", "important", "trash"].includes(
+      q.view,
+    ) &&
+    (q.text === undefined || typeof q.text === "string") &&
+    (q.state === undefined || ["all", "open", "completed"].includes(q.state)) &&
+    (q.dimension === undefined ||
+      q.dimension === "planned" ||
+      q.dimension === "due") &&
+    (q.tag_mode === undefined ||
+      q.tag_mode === "any" ||
+      q.tag_mode === "all") &&
+    (q.undated === undefined || typeof q.undated === "boolean") &&
+    [q.list_ids, q.tag_ids].every(
+      (ids) =>
+        ids === undefined ||
+        (Array.isArray(ids) &&
+          ids.every((id) => typeof id === "string" && id.length > 0)),
+    ) &&
+    [q.from, q.to].every((d) => d === undefined || dayValue(d))
+  );
+}
+
+function resolveScope(scope: FilterScope | undefined, day: string) {
+  if (!scope || typeof scope !== "object") return;
+  if ("calendarToday" in scope || "calendarDay" in scope) {
+    const automatic = "calendarToday" in scope;
+    const base = automatic ? scope.calendarToday : scope.base;
+    const date = automatic ? day : scope.calendarDay;
+    if (
+      !knownScope(base) ||
+      base.view !== "all" ||
+      (base.dimension !== "planned" && base.dimension !== "due") ||
+      Object.keys(scope).length !== (automatic ? 1 : 2) ||
+      (date === "undated" ? automatic : !dayValue(date))
+    )
+      return;
+    return {
+      source: "calendar",
+      automatic,
+      base,
+      date,
+      query: calendarScope(base, date),
+    };
+  }
+  const list = "list" in scope;
+  const base = list ? scope.list : scope;
+  if (
+    !knownScope(base) ||
+    !base.view ||
+    (list &&
+      (Object.keys(scope).length !== 1 ||
+        base.view !== "all" ||
+        base.list_ids?.length !== 1))
+  )
+    return;
+  return {
+    source: list ? "list" : base.view,
+    automatic: base.view === "today",
+    base,
+    date: base.view === "today" ? day : undefined,
+    query: base.from && base.to && base.from > base.to ? null : base,
+  };
+}
 // Statistics and export must resolve the same relative day against the
 // confirmed clock, including while the calendar itself is unmounted.
 export function useScopeQuery(scope: FilterScope | undefined) {
@@ -84,18 +180,20 @@ export function useScopeQuery(scope: FilterScope | undefined) {
   const checkClock = useScopeClock();
   const labels = useCategoryLabels();
   const t = useText();
-  if (switching) return { query: null, notice: null };
-  const query = resolveScope(scope, day);
-  if (query === null)
+  if (switching)
     return {
       query: null,
+      notice: t("正在确认显示时区…", "Checking the display time zone…"),
+    };
+  const info = resolveScope(scope, day);
+  if (scope === null || info?.query === null)
+    return {
+      query: null,
+      info,
       notice: t("当前筛选没有匹配的任务", "No tasks match the current filter"),
     };
-  if (
-    !query?.view ||
-    (query.list_ids !== undefined && !Array.isArray(query.list_ids)) ||
-    (query.tag_ids !== undefined && !Array.isArray(query.tag_ids))
-  )
+  const query = info?.query;
+  if (!info || !query)
     return {
       query: null,
       notice: t(
@@ -118,15 +216,15 @@ export function useScopeQuery(scope: FilterScope | undefined) {
         "A filtered tag is unavailable. Return to the task list to update your filters.",
       ),
     );
-  if (notices.length) return { query: null, notice: notices.join(" ") };
-  const relative =
-    !!scope && ("calendarToday" in scope || scope.view === "today");
+  if (notices.length) return { query: null, info, notice: notices.join(" ") };
+  const relative = info.automatic;
   return {
     // Only a relative scope consumes the current civil day. For fixed
     // filters keep the original observation, including in the exported
     // scope, so a clock tick cannot invalidate an otherwise exact preview.
     query: { ...query, timezone: zone, today: relative ? day : query.today },
     notice: null,
+    info,
     automaticDay: relative,
     verifyClock: async () => {
       if (!(await checkClock(relative)))

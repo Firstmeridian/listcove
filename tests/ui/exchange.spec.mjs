@@ -295,7 +295,7 @@ test("同名清单的分组在选择、筛选和导出预览中可见，按显�
   await scope.selectOption("filter");
   await button(page, "预览范围").click();
   await expect(
-    page.locator("main strong").filter({ hasText: "个人 / 项目" }),
+    page.locator(".scope-terms").getByText("个人 / 项目", { exact: true }),
   ).toBeVisible();
   expect(
     (await savePreview(app, "filter.json")).tasks.map((t) => t.id),
@@ -308,7 +308,7 @@ test("同名清单的分组在选择、筛选和导出预览中可见，按显�
     await expect(button(page, "保存 JSON…")).toHaveCount(0);
     await button(page, "预览范围").click();
     await expect(
-      page.locator("main strong").filter({ hasText: label }),
+      page.locator(".export-count strong").filter({ hasText: label }),
     ).toBeVisible();
     expect(
       (await savePreview(app, id + ".json")).tasks.map((t) => t.id),
@@ -382,7 +382,13 @@ test("同名清单在预览前离线换组，不能拿旧名称确认新版本�
   await expect(list.locator("option:checked")).toHaveText("私人 / 项目");
   await list.selectOption({ label: "工作 / 项目" });
   await preview.click();
-  await expect(page.locator("main strong")).toContainText("工作 / 项目");
+  await expect(page.locator(".export-count strong")).toContainText(
+    "工作 / 项目",
+  );
+  await expect(page.locator(".member-review [data-member]")).toHaveAttribute(
+    "data-member",
+    task.id,
+  );
   const doc = await savePreview(app, "work.json");
   expect(doc.groups.map((g) => g.id)).toEqual([a.id]);
   expect(doc.tasks.map((t) => t.id)).toEqual([task.id]);

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, jump } from "./fixture.mjs";
 
@@ -75,3 +75,157 @@ for (const mode of ["native", "promise", "void"])
     }
     expect(app.requests("file_export")).toHaveLength(2);
   });
+
+for (const [width, height] of [
+  [340, 360],
+  [1040, 760],
+]) {
+  test(
+    "导出、备份和导入在操作区呈现失败与可复试的实物结果 · " + width,
+    async ({ app }) => {
+      const { page, directory, files, call } = app;
+      const { id } = await call("save_task", {
+        task: { title: "中文合成数据", notes: "路径核验" },
+      });
+      await page.reload();
+      await jump(page, "data");
+      await page.setViewportSize({ width, height });
+      const exporter = panel(page, "导出 JSON"),
+        backup = panel(page, "完整备份与恢复"),
+        load = panel(page, "导入 JSON");
+      const check = button(exporter, "预览范围"),
+        save = button(exporter, "保存 JSON…");
+      const target = join(directory, "界".repeat(45) + ".json");
+      files.save = join(directory, "不存在", "scope.json");
+      await check.click();
+      await save.click();
+      await onscreen(exporter.getByRole("alert"));
+      await expect(readFile(files.save)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(save).toHaveCount(0);
+      files.save = target;
+      await check.click();
+      await expect(exporter.getByRole("alert")).toHaveCount(0);
+      const pending = app.holdNextReply("file_export");
+      const other = button(load, "选择并预览…");
+      try {
+        await save.click();
+        await pending.received;
+        await other.focus();
+      } finally {
+        pending.release();
+      }
+      await pending.delivered;
+      const result = exporter.getByRole("status");
+      await expect(result).toContainText("已导出 1 项任务");
+      await expect(result).toContainText(target);
+      await onscreen(result);
+      await expect(other).toBeFocused();
+      expect(JSON.parse(await readFile(target, "utf8")).tasks).toMatchObject([
+        { id, notes: "路径核验" },
+      ]);
+
+      const create = button(backup, "创建备份…");
+      files.save = join(directory, "不存在", "backup.lcb");
+      await create.click();
+      await onscreen(backup.getByRole("alert"));
+      await expect(readFile(files.save)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      files.save = join(directory, "原档.lcb");
+      await create.click();
+      await expect(backup.getByRole("status")).toContainText(files.save);
+      await onscreen(backup.getByRole("status"));
+      expect((await readFile(files.save)).length).toBeGreaterThan(0);
+      await expect(backup.getByRole("alert")).toHaveCount(0);
+
+      files.open = join(directory, "丢失.json");
+      await other.click();
+      await onscreen(load.getByRole("alert"));
+      files.open = target;
+      await other.click();
+      await button(load, "导入为副本").click();
+      await expect(load.getByRole("status")).toContainText("导入完成");
+      await onscreen(load.getByRole("status"));
+      await expect(load.getByRole("alert")).toHaveCount(0);
+      await expect(result).toContainText(target);
+      expect(app.requests("file_export")).toHaveLength(2);
+      expect(app.requests("backup")).toHaveLength(2);
+      expect(app.requests("file_import")).toHaveLength(1);
+      await app.restart();
+      const tasks = (await call("snapshot")).tasks;
+      expect(tasks).toHaveLength(2);
+      expect(tasks.map((t) => t.notes)).toEqual(["路径核验", "路径核验"]);
+      expect(tasks.filter((t) => t.id !== id)[0].source.id).toBe(id);
+    },
+  );
+
+  test(
+    "完整恢复在操作附近提示换件并允许重选，通过后可读 · " + width,
+    async ({ app }) => {
+      const { page, call, directory, files } = app;
+      const row = await call("save_task", { task: { title: "复原目标" } });
+      const file = join(directory, "保全.lcb");
+      await call("backup", { path: file });
+      const bytes = await readFile(file);
+      await app.restart(true);
+      await jump(page, "data");
+      await page.setViewportSize({ width, height });
+      const box = panel(page, "完整备份与恢复");
+      const choose = button(box, "选择备份…"),
+        apply = button(box, "恢复到本机");
+      files.open = file;
+      await choose.click();
+      await expect(apply).toBeEnabled();
+      await writeFile(file, Buffer.concat([bytes, Buffer.from(" ")]));
+      await apply.click();
+      await onscreen(box.getByRole("alert"));
+      expect((await call("snapshot")).tasks).toHaveLength(0);
+      await writeFile(file, bytes);
+      await choose.click();
+      await apply.click();
+      await expect(box.getByRole("status")).toContainText("恢复完成");
+      await onscreen(box.getByRole("status"));
+      await expect(box.getByRole("alert")).toHaveCount(0);
+      await app.restart();
+      expect(await call("get_task", { id: row.id })).toMatchObject({
+        title: "复原目标",
+      });
+    },
+  );
+}
+test("较早的导出结果晚到，不能替换新操作的成功路径", async ({ app }) => {
+  const { page, files, call, directory } = app;
+  const row = await call("save_task", { task: { title: "两次导出" } });
+  await page.reload();
+  await jump(page, "data");
+  const [one, two] = ["较早", "较新"].map((name) =>
+    join(directory, name + ".json"),
+  );
+  const box = panel(page, "导出 JSON");
+  const submit = async (path) => {
+    files.save = path;
+    await button(box, "预览范围").click();
+    await button(box, "保存 JSON…").click();
+  };
+  const hold = app.holdNextReply("file_export");
+  try {
+    await submit(one);
+    await hold.received;
+    await jump(page, "settings");
+    await jump(page, "data");
+    await submit(two);
+    await expect(box.getByRole("status")).toContainText(two);
+  } finally {
+    hold.release();
+  }
+  await hold.delivered;
+  await expect(box.getByRole("status")).toContainText(two);
+  await expect(box).not.toContainText(one);
+  for (const path of [one, two])
+    expect(
+      JSON.parse(await readFile(path, "utf8")).tasks.map((t) => t.id),
+    ).toEqual([row.id]);
+  expect(app.requests("file_export")).toHaveLength(2);
+});

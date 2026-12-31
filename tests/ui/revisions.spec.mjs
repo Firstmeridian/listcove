@@ -58,8 +58,8 @@ test("失效条件在筛选收起时仍有提示，只按明确选择移除并�
   await jump(page, "all");
   await expect(button(page, "清单筛选")).toContainText("1 项已失效");
   await remove.click();
-  await expect(button(page, "清单筛选")).toHaveText("现有清单");
-  await expect(button(page, "标签筛选")).toHaveText("现有标签");
+  await expect(button(page, "清单筛选")).toHaveText("已选 1 项 · 现有清单");
+  await expect(button(page, "标签筛选")).toHaveText("已选 1 项 · 现有标签");
   await expect(remove).toHaveCount(0);
   await app.restart();
   await expect(rows).toHaveText([/保留这项/]);

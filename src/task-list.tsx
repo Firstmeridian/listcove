@@ -281,6 +281,7 @@ type Props = {
   list?: string;
   sort: string;
   failed: boolean;
+  unavailable: boolean;
   choiceVersion?: string | null;
   setSort: (s: string, version: string | null) => void;
   canMove: boolean;
@@ -297,6 +298,7 @@ export function TaskList({
   list,
   sort,
   failed,
+  unavailable,
   choiceVersion,
   setSort,
   canMove,
@@ -351,6 +353,7 @@ export function TaskList({
   }, [sort, expectedVersion, list, data.workspace_id, data.writer_id]);
   const savedSort = shared?.sort || shared?.base?.sort || "created";
   const reviewSort =
+    !unavailable &&
     choiceVersion !== undefined &&
     choiceVersion !== expectedVersion &&
     sort !== savedSort;
@@ -507,12 +510,14 @@ export function TaskList({
           Keep local choices mounted and focused. Only rows and writes wait. */}
       <div className="list-tools">
         <h2>
-          {t("任务", "Tasks")} <small>{ready ? rows.length : "…"}</small>
+          {t("任务", "Tasks")}{" "}
+          {!unavailable && <small>{ready ? rows.length : "…"}</small>}
         </h2>
         <div className="inline wrap">
           <button
             className="subtle"
             aria-pressed={selection}
+            disabled={unavailable}
             onClick={() => setSelection(!selection)}
           >
             <CheckCheck size={16} />
@@ -520,6 +525,7 @@ export function TaskList({
           </button>
           <select
             className="sort"
+            disabled={unavailable}
             aria-label={t("排序方式", "Sort order")}
             key={JSON.stringify([data.workspace_id, data.writer_id, list])}
             defaultValue={sort}
@@ -535,7 +541,7 @@ export function TaskList({
           {list && (
             <button
               className="subtle"
-              disabled={failed}
+              disabled={failed || unavailable}
               {...guard(
                 () => [
                   data.workspace_id,
@@ -571,15 +577,17 @@ export function TaskList({
           )}
         </p>
       )}
-      {shared && Object.keys(shared.conflicts || {}).length > 0 && (
-        <details className="conflict">
-          <summary>
-            {t("共享排序有多个版本", "Multiple versions of the shared order")}
-          </summary>
-          <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
-        </details>
-      )}
-      {sort === "manual" && ready && !canMove && (
+      {!unavailable &&
+        shared &&
+        Object.keys(shared.conflicts || {}).length > 0 && (
+          <details className="conflict">
+            <summary>
+              {t("共享排序有多个版本", "Multiple versions of the shared order")}
+            </summary>
+            <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
+          </details>
+        )}
+      {!unavailable && sort === "manual" && ready && !canMove && (
         <p className="meta">
           {shared?.sort && shared.sort !== "manual"
             ? t("保存手动排序后可移动任务。", "Save manual sort to move tasks.")
@@ -857,7 +865,7 @@ export function TaskList({
             </div>
           );
         })}
-        {ready && !rows.length && (
+        {!unavailable && ready && !rows.length && (
           <div className="empty empty-tasks">
             <div className="empty-icon">
               <ListChecks size={29} />

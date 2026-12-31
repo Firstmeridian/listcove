@@ -328,11 +328,36 @@ pre {
   margin: 0.07rem 0;
   min-width: 0;
 }
-.nav-scroll button span,
-.group-label {
+.nav-scroll button span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.group-label,
+.nav-scroll button:has([data-list-code]):focus-visible span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nav-scroll button:has([data-list-code]) {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  row-gap: 0;
+}
+.nav-scroll [data-list-code] {
+  display: none;
+  grid-column: 2;
+  color: var(--muted);
+  font:
+    0.8rem/1.35 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.nav-scroll [data-list-code]::after {
+  content: attr(data-list-code);
+}
+.nav-scroll button[data-clipped] [data-list-code],
+.compact .nav-scroll [data-list-code] {
+  display: block;
 }
 .nav-scroll button[aria-current],
 .nav-scroll button[aria-current]:hover {
@@ -383,6 +408,38 @@ pre {
 .compact .rail-bottom button {
   /* Keep icons on the same axis throughout the width transition. */
   padding-inline: calc((4.35rem - 1px - 1rem - 18px) / 2) 0;
+}
+.compact .nav-scroll button:has([data-list-code]) {
+  padding-inline: 0;
+  grid-template-columns: 100%;
+  justify-items: center;
+  row-gap: 0.2rem;
+}
+.compact .nav-scroll [data-list-code] {
+  grid-column: 1;
+  text-align: center;
+  font-size: 0.67rem;
+}
+.compact .nav-scroll button:has([data-list-code]) span {
+  display: none;
+}
+.compact .nav-scroll button:has([data-list-code]):focus-visible span {
+  display: block;
+  pointer-events: none;
+  visibility: visible;
+  position: fixed;
+  z-index: 2;
+  top: 1rem;
+  left: 4.75rem;
+  width: min(30rem, 100vw - 6rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 0.7rem;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.48rem;
+  box-shadow: var(--shadow);
 }
 @media (max-height: 820px) {
   .brand {

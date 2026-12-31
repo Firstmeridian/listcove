@@ -586,6 +586,9 @@ export function Editor({
       const selectedList = lists.find((l) => l.id === effectiveList);
       if (!selectedList) {
         setExpanded(true);
+        listField.current
+          ?.querySelector<HTMLButtonElement>(".pick-trigger")
+          ?.focus();
         setError(
           t(
             "此清单已不可用，请重新选择清单。",
@@ -741,17 +744,22 @@ export function Editor({
         setRetry(undefined);
         setReview((r) => ({ ...r, proposal: undefined }));
         setError(
-          message.includes("stale_version")
+          quick && /^(stale_version|not_found)\b/.test(message)
             ? t(
-                "任务已更新，本次保存未执行。请核对最新内容。",
-                "The task changed. Review its latest contents before saving.",
+                "清单或标签已变化，本次新增未执行。请核对后重试。",
+                "The list or tags changed. Review them before adding the task again.",
               )
-            : message.includes("invalid_local_time")
+            : message.includes("stale_version")
               ? t(
-                  "此本地时间不存在，请另选时刻",
-                  "This local time does not exist. Choose a different time.",
+                  "任务已更新，本次保存未执行。请核对最新内容。",
+                  "The task changed. Review its latest contents before saving.",
                 )
-              : message,
+              : message.includes("invalid_local_time")
+                ? t(
+                    "此本地时间不存在，请另选时刻",
+                    "This local time does not exist. Choose a different time.",
+                  )
+                : message,
         );
       } else {
         setRetry(attempt);

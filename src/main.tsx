@@ -10,6 +10,7 @@ import {
   useCallback,
   useSyncExternalStore,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
@@ -46,7 +47,6 @@ import {
   available,
   call,
   errorMessage,
-  labelOf,
   useClock,
   localRead,
   localWrite,
@@ -271,6 +271,8 @@ function Workspace({
     timezone: zone,
   };
   const labels = useMemo(() => categoryLabels(data, lang), [data, lang]);
+  // A pending or failed initial read cannot establish that the list is gone.
+  const unavailable = !!list && !!data && !labels.lists.has(list);
   const workspace = JSON.stringify([data?.workspace_id, data?.writer_id]);
   const [scope, setScope] = useTaskScope(workspace);
   // Keep an unsaved quick entry attached to its source, including edits
@@ -384,14 +386,14 @@ function Workspace({
   );
   const board = useBoardWrites(workspace, refresh);
   const taskRead = useTaskRead(
-    taskPage ? query : null,
+    taskPage && !unavailable ? query : null,
     revision,
     detailRefresh,
     data,
     refresh,
     60,
   );
-  const ready = !switching && !!taskRead.value;
+  const ready = !switching && (unavailable || !!taskRead.value);
   useEntryReturn({
     scope: workspace + page,
     busy: !taskPage || drawer || !!detail,
@@ -505,7 +507,12 @@ function Workspace({
       } else setError(actionMessage(e, t));
     }
   };
-  const nav = (id: string, label: string, Icon: RouteEntry[3]) => (
+  const nav = (
+    id: string,
+    label: string,
+    Icon: RouteEntry[3],
+    code?: string,
+  ) => (
     <button
       key={id}
       data-nav={id}
@@ -516,19 +523,20 @@ function Workspace({
     >
       <Icon size={18} />
       <span>{label}</span>
+      {code && <small aria-hidden="true" data-list-code={code} />}
     </button>
   );
   const navRows = (items: RouteEntry[]) =>
     items.map(([id, zh, en, Icon]) => nav(id, t(zh, en), Icon));
-  const title = list ? data?.lists.find((l) => l.id === list) : null,
-    route = allRoutes.find((r) => r[0] === page);
-  const name = title
-    ? (labels.lists.get(title.id) ?? labelOf(title, lang))
+  const route = allRoutes.find((r) => r[0] === page);
+  const name = unavailable
+    ? t("此清单已不可用", "This list is unavailable")
     : route
       ? t(route[1], route[2])
-      : t("清单", "List");
+      : ((list && labels.lists.get(list)) ?? t("清单", "List"));
   const canMove =
     !!list &&
+    !unavailable &&
     sort === "manual" &&
     (!shared?.sort || shared.sort === "manual") &&
     !filters.text &&
@@ -766,16 +774,49 @@ function Workspace({
     group.push(item);
     byGroup.set(id, group);
   }
+  const rail = useRef<HTMLElement>(null);
+  const listCodes = useMemo(() => {
+    // Match the host's short qualifier. Different labels can share the
+    // same clipped beginning, so detect prefix ties across all live lists.
+    const codes = new Map<string, string>();
+    const prefixes = new Map<string, string>();
+    for (const id of labels.lists.keys()) {
+      if (id === "inbox") continue;
+      const prefix = id.slice(0, 8);
+      const first = prefixes.get(prefix);
+      if (first) codes.set(first, first);
+      else prefixes.set(prefix, id);
+      codes.set(id, first ? id : prefix);
+    }
+    return codes;
+  }, [labels.lists]);
+  useLayoutEffect(() => {
+    // Measure the rendered label at its actual width and weight. Share one
+    // observer and batch reads before writes, without rendering the task view.
+    const observer = new ResizeObserver((entries) => {
+      const clipped = entries.map(
+        ({ target }) => target.scrollWidth > target.clientWidth,
+      );
+      entries.forEach(({ target }, i) =>
+        target.parentElement?.toggleAttribute("data-clipped", clipped[i]),
+      );
+    });
+    rail.current
+      ?.querySelectorAll("button:has([data-list-code]) span")
+      .forEach((label) => observer.observe(label));
+    return () => observer.disconnect();
+  }, [listCodes, drawer, narrow, page]);
   const listNav = (id: string) =>
     (byGroup.get(id) || []).map((l) =>
       nav(
         "list/" + l.id,
         labels.lists.get(l.id)!,
         l.id === "inbox" ? Inbox : Folder,
+        listCodes.get(l.id),
       ),
     );
   const navigation = (
-    <nav className="nav-scroll">
+    <nav className="nav-scroll" ref={rail}>
       <section>
         <h3>{t("工作区", "Workspace")}</h3>
         {navRows(tasks)}
@@ -939,6 +980,23 @@ function Workspace({
             )}
             {data && (
               <>
+                {unavailable && (
+                  <div className="inline wrap" role="status">
+                    <span className="meta">
+                      {t(
+                        "原清单中的任务可在未归属清单中查找。新增任务前请先选择清单。",
+                        "Look for these tasks in Unassigned. Choose another list before adding a task.",
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => go("unassigned")}
+                    >
+                      {t("查看未归属任务", "View unassigned tasks")}
+                    </button>
+                  </div>
+                )}
                 <div
                   hidden={
                     !taskPage || page === "trash" || page === "unassigned"
@@ -983,6 +1041,7 @@ function Workspace({
                     list={list}
                     sort={sort}
                     failed={!!taskRead.failure}
+                    unavailable={unavailable}
                     choiceVersion={sortChoice[page]?.version}
                     setSort={(value, version) =>
                       setSort((current) => ({

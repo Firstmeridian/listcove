@@ -310,6 +310,13 @@ export function Picker({
   const missing = selectedIds.size - names.length;
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
+  const count =
+    clearLabel && selectedIds.size
+      ? t(`已选 ${selectedIds.size} 项 · `, `${selectedIds.size} selected · `)
+      : "";
+  const description = names.length
+    ? count + names.join(", ")
+    : (clearLabel ?? "");
   const needle = labels
     ? categorySearchKey(search)
     : search.trim().toLocaleLowerCase();
@@ -374,7 +381,7 @@ export function Picker({
         ref={trigger}
         className="pick-trigger"
         aria-label={label}
-        aria-description={names.join(", ")}
+        aria-description={description}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => {
@@ -383,9 +390,10 @@ export function Picker({
           setOpen(true);
         }}
       >
-        <span title={names.join(", ")}>
+        <span title={description}>
           {names.length
-            ? names.slice(0, 2).join(", ") +
+            ? count +
+              names.slice(0, 2).join(", ") +
               (names.length > 2 ? " +" + (names.length - 2) : "")
             : empty || label}
         </span>

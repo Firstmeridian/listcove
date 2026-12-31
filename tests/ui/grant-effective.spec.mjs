@@ -357,3 +357,59 @@ test("授权在途出现同名清单，核对后实际读取只包含所选 ID",
   expect(readable(profile, app)).toEqual([one.id]);
   expect(app.requests("ai_grant")).toHaveLength(2);
 });
+
+test("选择摘要 · 授权区分未选择、字面提示与包含顿号的清单，重启核实可读范围", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const lists = [],
+    tasks = [];
+  for (const name of [
+    "未选择清单",
+    "甲",
+    "甲、甲",
+    "甲、甲、甲",
+    "甲、甲、甲、甲",
+  ]) {
+    const item = await call("create_list", { name });
+    lists.push(item);
+    tasks.push(
+      (
+        await call("save_task", {
+          task: { list_id: item.id, title: "可读" + tasks.length },
+        })
+      ).id,
+    );
+  }
+  await page.reload();
+  const profile = await issue(page);
+  await call("test_start_mcp");
+  const captions = [];
+  let last = [];
+  for (const next of [[0], [1, 4], [2, 3]]) {
+    await edit(page);
+    const client = row(page);
+    if (!last.length) await client.getByLabel("允许访问所有清单").uncheck();
+    const pick = button(client, "可访问清单");
+    const empty = await pick.innerText();
+    await pick.click();
+    for (const i of [...last, ...next])
+      await client
+        .getByRole("checkbox", { name: lists[i].name, exact: true })
+        .press("Space");
+    await page.keyboard.press("Escape");
+    if (!last.length) expect.soft(await pick.innerText()).not.toEqual(empty);
+    const draft = await client.getByText(/^所选清单/).innerText();
+    await button(client, "保存授权").click();
+    await expect(client).not.toHaveAttribute("open");
+    const active = await effective(page).locator("p").first().innerText();
+    captions.push({ draft, active });
+    expect(readable(profile, app)).toEqual(next.map((i) => tasks[i]).sort());
+    last = next;
+  }
+  await app.restart();
+  await call("test_start_mcp");
+  expect(readable(profile, app)).toEqual(last.map((i) => tasks[i]).sort());
+  for (const field of ["draft", "active"])
+    expect.soft(captions[1][field]).not.toEqual(captions[2][field]);
+});

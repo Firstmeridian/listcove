@@ -10,7 +10,7 @@ import {
   type IssueReply,
   type Issuance,
 } from "./issuance";
-import { useCategoryLabels } from "./category-labels";
+import { categoryCaption, useCategoryLabels } from "./category-labels";
 import { useQueryRead } from "./query-read";
 import { scopeOwner, useScopeQuery, type FilterScope } from "./filter-scope";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -92,7 +92,9 @@ function EffectiveGrant({
                 `指定清单（${lists.length}）`,
                 `Selected lists (${lists.length}) `,
               ) +
-              lists.map((id) => labels.lists.get(id) ?? id).join(t("、", ", "))}
+              lists
+                .map((id) => categoryCaption(labels.lists.get(id) ?? id))
+                .join(t("、", ", "))}
       </p>
       <p className="meta">
         {t("写入权限", "Write permissions")} ·{" "}
@@ -248,7 +250,7 @@ function Grant({
                 <p className="meta">
                   {t("所选清单", "Selected lists")} ·{" "}
                   {selected
-                    .map((id) => labels.lists.get(id))
+                    .map((id) => categoryCaption(labels.lists.get(id) ?? id))
                     .join(t("、", ", "))}
                 </p>
               )}

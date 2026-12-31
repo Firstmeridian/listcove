@@ -307,3 +307,59 @@ for (const detail of [true, false]) {
     expect(tasks[0].tag_ids.sort()).toEqual([live.id, fresh[0].id].sort());
   });
 }
+
+test("选择摘要 · 空提示、一个带逗号的标签和两个标签指向不同保存结果", async ({
+  app,
+}) => {
+  const { call, page } = app;
+  const tags = [];
+  for (const name of ["选择标签", '"选择标签"', "甲", "乙", "甲, 乙", "乙, 甲"])
+    tags.push(await call("create_tag", { name }));
+  const list = await call("create_list", { name: "请重新选择清单" });
+  await page.reload();
+  const q = quick(page),
+    title = q.locator("#quick-title");
+  const trigger = button(q, "标签"),
+    target = button(q, "所属清单");
+  const summaries = [],
+    saved = [];
+  let pair;
+  for (const selection of [[], [0], [1], [2, 3], null]) {
+    const which = selection ?? [tags.findIndex((tag) => tag.name === pair)];
+    await title.fill("操作 " + summaries.length);
+    await target.click();
+    await q.getByRole("radio", { name: list.name, exact: true }).click();
+    await expect(target).toHaveAttribute("aria-expanded", "false");
+    expect.soft(await target.innerText()).not.toBe(list.name);
+    if (which.length) {
+      await trigger.press("Enter");
+      for (const i of which)
+        await q
+          .getByRole("checkbox", { name: tags[i].name, exact: true })
+          .press("Space");
+      await page.keyboard.press("Escape");
+    }
+    const summary = await trigger.innerText();
+    if (which.length === 2) {
+      expect(["甲, 乙", "乙, 甲"]).toContain(summary);
+      pair = summary;
+    }
+    summaries.push([summary, await trigger.getAttribute("aria-description")]);
+    saved.push(which.map((i) => tags[i].id).sort());
+    await title.press("Enter");
+    await expect(title).toHaveValue("");
+  }
+  await app.restart();
+  const { tasks } = await call("snapshot");
+  expect(tasks).toHaveLength(saved.length);
+  saved.forEach((tag_ids, i) =>
+    expect(tasks.find((t) => t.title === "操作 " + i)).toMatchObject({
+      list_id: list.id,
+      tag_ids,
+    }),
+  );
+  for (const field of [0, 1])
+    expect
+      .soft(new Set(summaries.map((s) => s[field])).size)
+      .toBe(summaries.length);
+});

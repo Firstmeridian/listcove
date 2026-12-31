@@ -12,7 +12,7 @@ import {
   type RefObject,
   type Ref,
 } from "react";
-import { categorySearchKey } from "./category-labels";
+import { categoryCaption, categorySearchKey } from "./category-labels";
 import { useActivation } from "./activation";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import {
@@ -308,12 +308,15 @@ export function Picker({
     .filter((x) => selectedIds.has(x.id))
     .map((x) => display(x));
   const missing = selectedIds.size - names.length;
-  // A name containing a delimiter can make two equally sized selections
-  // read identically. Quote ambiguous multi-select values only in the
-  // summary. The options and the query keep their original names and IDs.
-  if (selectedIds.size > 1)
+  // A counted filter already distinguishes a single value from several.
+  // The task and grant editors also need to distinguish their empty state.
+  if (labels && (!clearLabel || selectedIds.size > 1))
     names.forEach((name, i) => {
-      if (/[,"\\]/.test(name)) names[i] = JSON.stringify(name);
+      names[i] = categoryCaption(
+        name,
+        !!multiple,
+        clearLabel ? undefined : empty,
+      );
     });
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));

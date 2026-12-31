@@ -13,6 +13,16 @@ export const categoryKey = (text: string) =>
 export const categorySearchKey = (text: string) =>
   categoryKey(text).toLocaleLowerCase();
 
+// Keep literal values distinct from placeholders and separators in a
+// compact summary. Quoting a literal quote too keeps this reversible.
+export function categoryCaption(name: string, joined = true, empty?: string) {
+  return /["\\]/.test(name) ||
+    (joined && /[,、]| \+\d+$/.test(name)) ||
+    (empty && categoryKey(name) === categoryKey(empty))
+    ? JSON.stringify(name)
+    : name;
+}
+
 // Single and repeated spaces collapse in a label. Composed and decomposed
 // characters can render identically too. Compare code points at the first
 // difference. Never use a display hint as the value to resolve.

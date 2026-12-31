@@ -18,6 +18,14 @@ test("取消和失败保留快速草稿，切换后旧草稿只供复制", async
   const { entry } = await prepare(app);
   for (const mode of ["cancel", "fail", "accept"]) {
     await jump(page, "data");
+    if (mode === "accept") {
+      // A transport failure cannot establish that the write never arrived.
+      // Leaving Data must preserve both the draft and the pending check.
+      await expect(button(page, "选择备份…")).toBeDisabled();
+      await expect(page.getByRole("alert")).toContainText("工作区尚未使用");
+      expect(app.requests("restore_backup")).toHaveLength(1);
+      await button(page, "已核对当前工作区").click();
+    }
     await button(page, "选择备份…").click();
     const restore = button(page, "恢复到本机");
     await expect(page.getByText(/快速新增中有未保存的草稿/)).toBeVisible();
@@ -32,6 +40,7 @@ test("取消和失败保留快速草稿，切换后旧草稿只供复制", async
     await expect(entry).toHaveValue("另一个工作区的草稿");
     if (mode !== "accept") await expect(entry).toBeEditable();
   }
+  expect(app.requests("restore_backup")).toHaveLength(2);
   await expect(entry).not.toBeEditable();
   await entry.press("Enter");
   expect(app.requests("save_task")).toHaveLength(0);

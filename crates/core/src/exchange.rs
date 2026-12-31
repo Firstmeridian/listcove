@@ -34,6 +34,8 @@ const MEMBER_FIELDS: &[&str] = &[
     "version",
     "planned_date",
     "due",
+    "due_day",
+    "due_minute",
     "deleted",
     "state",
     "attachments",
@@ -158,10 +160,16 @@ impl Workspace {
     /// Statistics and exports require an exact full scope. Browsing can
     /// still show a partially available filter for the user to repair.
     pub fn scoped_tasks(&self, query: &Value) -> Result<Vec<Value>> {
-        self.filtered_tasks(query, &self.rows("list")?, &self.rows("tag")?)
+        self.filtered_tasks(query, &self.rows("list")?, &self.rows("tag")?, false)
     }
 
-    fn filtered_tasks(&self, query: &Value, lists: &[Value], tags: &[Value]) -> Result<Vec<Value>> {
+    fn filtered_tasks(
+        &self,
+        query: &Value,
+        lists: &[Value],
+        tags: &[Value],
+        display: bool,
+    ) -> Result<Vec<Value>> {
         // A missing item in an OR filter cannot silently narrow the export.
         for (key, rows, error) in [
             ("list_ids", lists, "list_not_found"),
@@ -177,7 +185,14 @@ impl Workspace {
                 ensure!(missing.is_empty(), error);
             }
         }
-        query::search(&self.tasks_with(lists, tags)?, query)
+        let tasks = self.tasks_with(lists, tags)?;
+        if display {
+            // Reuse the civil deadline already computed to decide membership.
+            // It belongs to this preview only, never to the exchange file.
+            Ok(query::matching(&tasks, query)?.for_display())
+        } else {
+            query::search(&tasks, query)
+        }
     }
 
     pub(crate) fn export_json(&self, v: &Value, preview: bool) -> Result<Value> {
@@ -244,7 +259,7 @@ impl Workspace {
         let include_series = option(v, "include_series", false)?;
         let rows = match scope {
             "selected" => Self::project_tasks(self.selected_tasks(&v["ids"])?, &lists, &tags),
-            "filter" => self.filtered_tasks(&v["query"], &lists, &tags)?,
+            "filter" => self.filtered_tasks(&v["query"], &lists, &tags, preview)?,
             "all" => self.tasks_with(&lists, &tags)?,
             "group" => self
                 .tasks_with(&lists, &tags)?

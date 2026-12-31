@@ -153,9 +153,14 @@ fn filtered_members_use_the_query_day_and_remain_distinct_from_export_options() 
     assert_eq!(current["unassigned"], true);
     assert_eq!(current["list_id"], list["id"]);
     assert_eq!(current["due"], rows[0]["due"]);
+    assert_eq!(current["due_day"], "2026-12-31");
+    assert_eq!(current["due_minute"], "19:30");
     assert_eq!(report["members"].as_array().unwrap().len(), 1);
     let doc = ws.command("export_json", options)?;
     assert_eq!(doc["tasks"][0]["id"], *id);
+    assert_eq!(doc["tasks"][0]["due"], rows[0]["due"]);
+    assert!(doc["tasks"][0].get("due_day").is_none());
+    assert!(doc["tasks"][0].get("due_minute").is_none());
     assert!(doc["tasks"][0].get("excluded").is_none());
     assert!(doc["tasks"][0].get("unassigned").is_none());
     ws.command("delete_task", json!({"id":id}))?;

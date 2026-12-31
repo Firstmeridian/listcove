@@ -76,3 +76,91 @@
 - 生产短测 310/313。导入状态已分区，两项改用区域定位。另一项为真实回归，修订了同库普通编辑的迟到成功提示，保留跨库隔离。相关 109/109。重载专项先观察到 1/2 和 2/5，修复后相关 31/31。导入失联断言先误等已撤下的按钮，随后自动化将有 disabled 属性的 fieldset 报为 enabled。直接核对原生 disabled 属性、核对提示、旧按钮、请求数、退回后成功与重启实物，相关 69/69。
 - 再换为日历删除、另一窗口删除待核对步骤。重载后核对、单次读失败重试和退出再核对，不必恢复任务，不影响历史和修订。4 个模板共 7 条待查，同一任务的历史恢复和生成进度按两种顺序返回均可见，逐任务确认数为 2、2、2、1。已确认和未送达的确认分开验证。独立首轮两项误等已销毁页面的观察回调，改为新文档启动和实际任务结果后 4/4，相关仓内 89/89。
 - [桌面接线与核对](https://github.com/Firstmeridian/listcove/commit/a7aacad)、[专项回归与测量](https://github.com/Firstmeridian/listcove/commit/6de4304)。进一步交替两窗时，曾在准备请求到达之前查询，关闭新作业后旧请求又能创建另一作业，继续操作会留下两个 ID。另一顺序下旧确认可发两次。按 [BUG-0165](../bugs.md#bug-0165) 修正，第三轮 39 项独立对照在第四轮快照全部通过。随后发现 [BUG-0166](../bugs.md#bug-0166)。仓内首次 52/56，有 4 项重复使用同一测试目录，恢复资格已被前一份样本占用。改为在初始源库同时创建导出与备份，各用真实空目标，4/4。独立不改脚本重验 7/7。
+
+## 第三阶段　范围与操作连续性
+
+以真实写入为准。任务数据、文件及备份在临时目录中创建。日历时钟、选择器和窗口事件顺序可控。以下分母属于各自的短测，存在交集，没有累计为一次候选全套。[台账](../bugs.md#bug-0167)记录根因、先前漏检和预防。
+
+| 组及基线 | 拒绝的结果或必须保留的输入 | 合法操作、后续动作与独立复核 | 实现与回归 |
+| --- | --- | --- | --- |
+| 5、5.1。第 5 组外置 2 符合、2 偏离。原版 32 项正式对照通过 8 项 | 普通保存不能生成实例、创建未确认的分类或丢掉手选日期、半填日期和名称。关闭、删除、恢复提供与真实输入相符的确认。原键重放不消费后来输入 | 主动清空、仅搜索、默认值与已经生成不误拦。第二次保存后仍可补全到 1 月 2 日，生成两项，重启再生成不重复。另用回执前后输入、跨闰日、切库、键盘组合输入和有无步骤作对照 | [编辑器](../../src/editor.tsx)、[详情](../../src/extras.tsx) · [输入](../../tests/ui/independent-inputs.spec.mjs)、[键盘](../../tests/ui/editor-boundaries.spec.mjs)、[原键](../../tests/ui/detail-retry.spec.mjs) |
+| 6。第一阶段已随行手势修正 | 查询期间不接受提交，不从 dragend 补发 | 把到达落点移到刷新期间，查询后原地松开，重启核对全序。另从反方向拖到星标处，见第一阶段实测 | [真实指针与读取时序](../../tests/ui/drag-source.spec.mjs) |
+| 7。外置 2 符合、2 偏离。旧版混淆系统页且误发新增和排序 | 失效清单不能改投同名项、发旧 ID 或显示全部。新建、排序在途才失效由宿主拒绝。暂未读到目录不能断言清单失效 | 仅删另一项正常。换用英文、普通名、同名重建及重启，保留筛选和输入，明确重选后只保存一次。系统页仍能编辑原未归属任务 | [页面](../../src/main.tsx)、[排序](../../src/task-list.tsx) · [失效路由](../../tests/ui/unavailable-list.spec.mjs) |
+| 9。外置步骤、筛选、范围共 3 符合、3 偏离。冲突说明自 `846b893` 起可与原文相同 | 完成或移除暂胜、同尾号、步骤原文占用完整 ID 及另一个生成说明时，行、按钮、冲突和历史都应可区分。相同空白或 NFC 显示不能替用户决定 | 步骤正式用例 2/10 到 10/10。对 A 作决定，再仅勾选 B，二次合并和重启。另让同一步骤的两个原文视觉等价，选择并核对真实存储值。无碰撞不改原文 | [区别说明](../../src/category-labels.ts)、[历史](../../src/task-history.tsx) · [步骤](../../tests/ui/step-identity.spec.mjs)、[分类](../../tests/ui/catalog-evidence.spec.mjs) |
+| 9 相邻控件。空项与字面提示、单选与多选原来可相同 | 中英文分类选择和范围提示可区分。U+200B 与 U+2060 对照系统入口。只规范化分类搜索，不改正文搜索和写入值 | 原版导出四种提示均碰撞。再固定数量只换分界，初修两例均失败。编辑器五种选择只显示三种摘要，AI 固定选两项也会同文。修复后区分实际查询、保存 ID、重启后可读任务和已生效授权 | [选择器](../../src/controls.tsx) · [筛选](../../tests/ui/filter-summary.spec.mjs)、[输入](../../tests/ui/editor-drafts.spec.mjs)、[授权](../../tests/ui/grant-effective.spec.mjs) |
+| 9.1。长限定名是 `75fd33b` 引入的预览越界，普通长名是已有问题。同题行见第一阶段 | 前置 U+FEFF 时交换 ID 要能看到标识变化。窄窗不能把完整限定名撑出页面，侧栏不能截掉唯一标识 | 旧版同位中英 0/2，修正后 2/2。恢复原 ID 又呈现原标识，只给 A 加星。340 像素窗口原限定名多出 474 像素。中英、连续数字和可断行全称、缩略标识、七个宽度、抽屉、减少动画及键盘焦点逐项检查，保存仅含目标 | [样式](../../src/style.css) · [任务](../../tests/ui/row-identity.spec.mjs)、[侧栏](../../tests/ui/sidebar-identity.spec.mjs)、[界面边界](../../tests/ui/data-frame.spec.mjs) |
+| 9.2。基线在正式对照中通过 7/17 | 取消、移出、失焦、Esc、换库或维度往返都不能自动打开表单。自动跟随的今天仍可跨日 | 鼠标与空格、计划与截止、手选、已开表单和跨日后才按下。有效激活沿用按下日，重启读回。17/17。另换跨年边界及动作次序，1/6 到 6/6 | [激活](../../src/activation.tsx)、[日历](../../src/calendar.tsx) · [添加](../../tests/ui/calendar-intent.spec.mjs) |
+| 11.2 累计勾选与实际成员。旧版 12 组文件对照均无法从预览辨认 | 未核清或成员不完整不写。完成或回收站状态互换、改题移单、组变化、同名等长附件换内容、只改无关任务，均不可用旧修订保存。选择路径中或请求已发时变化分别核对未创建或原字节仍在 | 选择跨清单和退出模式仍可核对，逐项移出、清空。再次预览后按新成员写一次。比对可访问文本、两份文件的 ID、正文、附件字节与范围外缺席。再用 13 项同题分页和暂停读取查旧回执。请求集合保留在 `scope.ids` | [核心](../../crates/core/src/exchange.rs)、[选择](../../src/selection.tsx)、[明细](../../src/export-members.tsx) · [投影](../../crates/core/tests/export_members.rs)、[实物](../../tests/ui/export-review.spec.mjs) |
+| 11.2 日期与范围。原版同数异日和计划、截止维度不易核对 | 区分未知、空交集、真实筛选和主动全部。自动今天跨月，界面先知则取消，宿主先知则在替换前拒绝。旧文件保持原样 | 手选日、固定区间和无日期仍可保存。半填使用上一次有效条件。改为宿主先读到次日，界面刷新后再预览写出。核对实际当地 19:30、成员和文件中无展示字段 | [共用范围](../../src/filter-scope.ts)、[范围显示](../../src/scope-summary.tsx)、[宿主](../../crates/host/src/files.rs) · [跨日](../../tests/ui/scope-readout.spec.mjs)、[替换前](../../crates/host/tests/export_scope.rs) |
+| 11.2 各自反馈。旧版在页尾，当前窗口内不可见 | 旧成功、旧错误与迟到选择器不得替换较新结果。换工作区或写入者后不使用旧选择和比较 | 340 × 360 和 1040 × 760 分别核对导出、导入、备份、恢复的状态或警报位置与重试。另一窗口保持同库同修订只换写入者，旧请求未返回时先完成新决定，再放回旧结果。实际读取新文件、恢复新备份 | [文件反馈](../../src/file-feedback.tsx)、[面板](../../src/data-settings.tsx) · [可见位置](../../tests/ui/file-feedback.spec.mjs)、[换写入者](../../tests/ui/workspace-rows.spec.mjs) |
+
+### 独立复核与失败保全
+
+- `0a9cc4b` 前后，32 个输入对照由 8 到 32。独立设计的 89 条业务序列为旧 47、首修 87、修正 89。按住退格清空最后一个日期分段，松键前点击保存，在失焦时按钮会移动 31 像素。直接补 input 监听未解决。提示移到按钮下，按下、失焦和松开仍指向同一控件，后续两项纳入正式回归。早期短测 115/116 的另一个原因是失联回执尚未解除保护就开始输入，改为核实控件状态及真实请求。
+- 独立布局复核曾误认相邻按钮和刷新入口。改用真实 Tab 切入和夹具通知。原始步骤、日历和侧栏组合检查 155 项通过。新预览的一个临界焦点下缘越过可视区 0.047 像素，保留完整边界断言，增加滚动边距。相关布局与反馈 23/23。只看 DOM 标题不能证明区别实际可见。
+- `82fa428` 后的初测先因跨版本桥接错误、统计文本空白和多处 status 定位混淆分别修正夹具。改按旧桥验证旧版，在相应面板核对存储与可见结果。另查到两个真实缺口，筛选结果漏显示当地日及时分，宿主先跨日后重试仍用旧日。前者由 `06b70f4` 修正，后者在 `5083137` 主动校时。范围、统计和时钟短测 84/84。
+- 旧导出等待阻塞同备份的新写入者，首轮 4/7，三个入口分别补测。按归属隔离后相关验证 138/138。再改从创建备份进入，延迟成功和拒绝均重现。用 `10a4743` 隔离备份选择和等待，91/91。恢复结果核对仍独立于页面。等量分类划分和授权由 `a92bb40`、`12a48bd` 修正，77/77 包含两组实际读回。
+- [第二阶段 PR 检查](https://github.com/Firstmeridian/listcove/actions/runs/52993032162) 904/980。实际 Chromium 159 的滚动调用返回 Promise，React 误将其用作清理函数。首次本机旧版内核的原生行为不同，显式模拟返回 Promise 才复现。切换匹配当前测试库的内核，验证原生、Promise 和无返回值。修正滚动清理与启动时序、恢复前核对后，原失败的 76 项逐名核实，213/213。
+- [中间候选 PR 检查](https://github.com/Firstmeridian/listcove/actions/runs/53016887536) 1062/1064，两个旧断言在 macOS 同样失败。带手选生成日的清单改名现在须重新确认，组合输入的未确认标签名也不能随普通保存消失。分别验证保留日期、确认后再生成一次及重启结果，保留标签名、清空后关闭及无重复写入。用相同日期的默认值做反例，不存在独立草稿时直接重新激活。六项短测及扩大到四个文件的 126 项全部通过。没有调整超时或改为预期失败。
+
+### 排列与范围的工作量
+
+[行手势计量](../../scripts/verification/row_gestures.mjs)在构建生产前端和驱动后执行 `node scripts/verification/row_gestures.mjs OLD_DIST OLD_FORM_DRIVER`。两项参数分别指向隔离基线产物。实际浏览器测量与插桩计数分开，旧版与候选使用相同输入和动作，另测失败后恢复。样本覆盖 12、100、500 项，3、10、100 个清单及同名变化。500 项、100 清单下，空闲刷新没有建立完整排列。按住按钮或拖动中刷新，在开始和刷新后的两个版本各取一次全序，1000 个成员，拖动另记 500 个目标。取消后新激活只构建 1 次。普通组旧/新闲置刷新 283/282 ms，按钮 798/816 ms，拖动 747/799 ms。包含等待和真实输入，单轮值不作速度承诺。目录和标识每有效快照建立一次。侧栏量取实际宽度与清单行数有关，不在每个任务中重建目录。
+
+用 `python3 scripts/verification/export_cost.py --candidate-ref 5083137` 在含基线的检出重跑[真实导出和计量](../../scripts/verification/export_cost.py)。release，旧新新旧交替，冷态含新进程开库，暖态取中位数。每版另起进程计数，保留附件验证和文件替换。11 组导出、2 组统计、另做修订改变、等长文件损坏与恢复。早期 `82fa428` 的 176 次成功目标替换有逐次对照。加入当地截止投影后再测，首次外层 macOS time 的额外系统查询受限，保留原日志，直接运行脚本验证退出 0。79 个测量进程、390 个步骤和五个临时目录清理检查均通过。
+
+| 500 任务、100 清单 | 暖预览中位 ms 旧 → 新 | 预览加写出中位 ms 旧 → 新 | 进程峰值 RSS MiB 旧 → 新 |
+| --- | --- | --- | --- |
+| 选 1 项 | 1.091 → 0.125 | 10.828 → 8.929 | 18.14 → 16.19 |
+| 选 50 项 | 1.186 → 0.385 | 10.641 → 8.890 | 18.16 → 16.75 |
+| 选 500 项 | 1.260 → 2.273 | 12.004 → 12.394 | 19.80 → 20.23 |
+| 50 项含两处共享 8 MiB 文件 | 1.181 → 0.428 | 59.734 → 58.244 | 61.42 → 51.91 |
+
+每个请求解析一次范围。小选集从解码 500 行降为按完整主键读取请求行数。筛选仍按完整集合匹配。全选回复由 109 增至 165551 字节，是返回完整成员的代价。界面每页展示 12 项，仍需一次接收完整元数据。32 KiB 和 8 MiB 两组预览正文读取均为零，写出只读一份。修订改变在读取正文前拒绝。文件等长损坏拒绝后目标原字节仍在，修复后同修订重新写出成功。计量时 8 MiB 重试的写锁占用 58.713 ms。只代表当前本机和样本，未测网络盘和极大日常库。
+
+### 外部复现范围与仓内对应
+
+基线代表例共 49，按第 1 至 9 组分别为 5、10、7、7、4、3、4、3、6。第 2 组中最后删除 4、编辑 2、冲突 4，第 3 组中首次选择 5、主动移除和旁项 2，第 4 组中行操作 4、重排 3，第 7 组中排序与页面各 2，第 9 组中步骤、筛选、导出各 2。第一和第三阶段表格逐组指向仓内断言，另列的 11.1、9.1、9.2 及下列补审不计入 49。需要看见错误派发的旧探针没有移作新门禁。
+
+| 基线补审数 | 业务映射与现行对照 |
+| --- | --- |
+| 39 | 同路径换备份 5 → 11.3，宽度 2 和长限定名 7 → 9.1，累计选择 5 和文件反馈 6 → 11.2，新来源时序 14 → 11.1 |
+| 22 | 名称与保存 12 → 5.1，通知到达但读取未就绪等 10 → 11.4 的删除和历史 |
+| 20 | 日历新增 10 → 9.2，范围说明 8 → 11.2，同位标题 2 → 4、9.1 |
+| 19 | 选择 5 和成员互换 4 → 11.2，导入作业 7 → 11.4。步骤次序 3 为产品边界，原生恢复保留原 ID，JSON 副本分配新 ID，顺序可能不同，本次不迁移 |
+
+另一历史提交的 98 次和限定名中间版本的 7 次按同一业务映射解释，未充作本轮新执行。34 项交接、仓内 49 项变体及后补 36 项仍由[清单目标验收](list-targets.md)、[复审记录](target-audit.md)和严格集合检查约束。
+
+## 干净检出复跑
+
+在独立的完整检出根目录，按[环境与锁定版本](../workflow.md#开发命令与环境)准备工具、匹配 Playwright 的 Chromium、IPv4 组播和 macOS 图形会话。使用系统临时目录，避免复用其他验证批次的驱动或回执。可通过 `LISTCOVE_CHROMIUM` 指向该次安装的浏览器可执行文件。以下命令以 shell 退出状态为准，失败保留目录并另建一轮。运行原生测试时不要在测试窗口键入私人内容。
+
+```sh
+set -eu
+unset LISTCOVE_WORKSPACE LISTCOVE_TOKEN
+export PR_HEAD="$(git rev-parse HEAD)"
+export CHECK_DIR="$(mktemp -d -t listcove-review)"
+export CARGO_TARGET_DIR="$CHECK_DIR/target"
+export LISTCOVE_FORM_DRIVER="$CHECK_DIR/form_driver"
+export LISTCOVE_TEST_PRODUCTION=1 PLAYWRIGHT_NO_COPY_PROMPT=1
+npm ci
+npm run format:check
+cargo fmt --all -- --check
+npm run build
+cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings
+python3 scripts/verification/pr_check.py python python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime scripts.verification.test_pr_check -v
+npm run test:mutations
+python3 scripts/verification/pr_check.py detail npm run test:detail
+python3 scripts/verification/pr_check.py rust cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture
+cargo build --locked -p listcove-host --example form_driver
+cp "$CARGO_TARGET_DIR/debug/examples/form_driver" "$LISTCOVE_FORM_DRIVER"
+shasum -a 256 "$LISTCOVE_FORM_DRIVER" dist/index.html dist/assets/* > "$CHECK_DIR/assets.sha256"
+PLAYWRIGHT_JSON_OUTPUT_FILE="$CHECK_DIR/list.json" npm run test:ui -- --list --forbid-only --reporter=json
+python3 scripts/verification/pr_check.py ui npm run test:ui -- --forbid-only --fail-on-flaky-tests --reporter=list,json
+python3 tests/native/macos/enter.py --receipt "$CHECK_DIR/wk.json"
+shasum -a 256 -c "$CHECK_DIR/assets.sha256"
+```
+
+SQLite 由扩展命令中的 `actual_sqlite_version_reopen_and_atomic_receipts` 在实际工作区连接上核对。详情变异使用独立临时模块，恢复后再跑正式检查。UI 结果对比 `list.json`、`playwright.json` 和 `ui.json`。仓内每组测试可在相同环境下将最后的全套命令换成 `npm run test:ui -- export-review scope-readout` 等文件筛选进行诊断，不能将子集交给严格全套门禁。PR 使用常规 Rust 运行，另在本机执行含忽略项的完整检查。
+
+复验旧错时在新的临时目录分别装配基线和候选，分别构建驱动和生产资源。差异测试复用当前业务脚本，保留基线相应的传输层。可直接用[实物对照](../../tests/ui/export-review.spec.mjs)中“相同数量也能核对实际导出内容”和“旧导出失效后按最新明细保存一次”两组比较，先观察正确文件，再对比面板。依赖新命令的脚本不能以旧版不认识命令作为反向证据。

@@ -75,7 +75,7 @@ npm run tauri -- dev
 
 ### 按功能复验
 
-按改动范围选择专项检查。先完成 Rust 测试，再构建 `form_driver` 并运行界面测试。其他 Cargo 命令可能替换同名驱动，并行复验时用 `LISTCOVE_FORM_DRIVER` 指定独立副本。[PR 验证](../.github/workflows/pr.yml)执行常规检查与生产界面全套，安装升级由[桌面工作流](../.github/workflows/desktop.yml)单独验证。
+按改动范围选择专项检查。先完成 Rust 测试，再构建 `form_driver` 并运行界面测试。其他 Cargo 命令可能替换同名驱动，并行复验时用 `LISTCOVE_FORM_DRIVER` 指定独立副本。[PR 验证](../.github/workflows/pr.yml)执行常规检查与生产界面全套，按[严格验收入口](verification/decision-continuity.md#干净检出复跑)核对独立收集和实际尝试。安装升级由[桌面工作流](../.github/workflows/desktop.yml)单独验证。
 
 | 领域 | 专项命令与操作 |
 | --- | --- |

@@ -11,6 +11,7 @@ pub(crate) struct Evidence {
     lists: Option<Value>,
     category: Option<Value>,
     tags: Option<Value>,
+    row: Option<Value>,
     desktop: bool,
 }
 
@@ -20,6 +21,11 @@ impl Evidence {
             lists: fields.remove("expected_lists"),
             category: fields.remove("expected_category"),
             tags: fields.remove("expected_tags"),
+            row: if desktop {
+                fields.remove("expected_row")
+            } else {
+                None
+            },
             desktop,
         }
     }
@@ -70,11 +76,15 @@ impl Evidence {
         } else {
             ensure!(self.tags.is_none(), "invalid_field: expected_tags");
         }
-        if let Some(expected) = &self.lists {
-            db.check_list_labels(op, input, expected)
+        let version = if let Some(expected) = &self.lists {
+            db.check_list_labels(op, input, expected)?
         } else {
-            Ok(None)
+            None
+        };
+        if let Some(row) = &self.row {
+            db.check_row_identity(input, row)?;
         }
+        Ok(version)
     }
 
     // Explicit null is meaningful for an unassigned task, no shared order yet,
@@ -84,6 +94,14 @@ impl Evidence {
             ensure!(input.get(key).is_some(), "invalid_field: {key}");
             Ok::<_, anyhow::Error>(())
         };
+        let row_action = matches!(
+            op,
+            "update_task" | "restore_task" | "set_task_completed" | "check_task_selection"
+        );
+        ensure!(
+            row_action == self.row.is_some(),
+            "invalid_field: expected_row"
+        );
         let needs_group = match op {
             "create_list" | "rename_list" => !input["group_id"].is_null(),
             "save_task" => !input["new_list"]["group_id"].is_null(),

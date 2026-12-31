@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { taskTarget, useActivation } from "./activation";
 import { useCategoryLabels } from "./category-labels";
-import { describeRows, endpoint } from "./row-decisions";
+import { describeRows, endpoint, type RowIdentity } from "./row-decisions";
 import {
   Picker,
   ActionCheckbox,
@@ -285,7 +285,7 @@ type Props = {
   setSort: (s: string, version: string | null) => void;
   canMove: boolean;
   selected: ReadonlyMap<string, "checking" | "selected">;
-  select: (task: Task, checked: boolean) => void;
+  select: (task: Task, checked: boolean, identity: RowIdentity) => void;
   open: (t: Task) => void;
   write: (op: ListWrite, input: Record<string, unknown>) => Promise<void>;
   ready: boolean;
@@ -494,7 +494,8 @@ export function TaskList({
         start.changedTargets.add(i);
     });
   });
-  const rowContext = (task: Task) => ({
+  const rowContext = (task: Task, identity: RowIdentity) => ({
+    expected_row: identity,
     id: task.id,
     expected_version: task.version,
     ...review(task.list_id),
@@ -669,7 +670,7 @@ export function TaskList({
                   disabled={selected.get(task.id) === "checking"}
                   {...checkbox(
                     () => [...target(), task.version, selected.has(task.id)],
-                    () => select(task, !selected.has(task.id)),
+                    () => select(task, !selected.has(task.id), identity),
                     () => !ready,
                   )}
                 />
@@ -683,7 +684,8 @@ export function TaskList({
                   aria-describedby={"task-entry-" + task.id}
                   {...guard(
                     () => [...target(), task.version],
-                    () => void write("restore_task", rowContext(task)),
+                    () =>
+                      void write("restore_task", rowContext(task, identity)),
                     () => !ready,
                   )}
                 >
@@ -708,7 +710,7 @@ export function TaskList({
                     ],
                     () =>
                       void write("set_task_completed", {
-                        ...rowContext(task),
+                        ...rowContext(task, identity),
                         completed: !done,
                       }),
                     () => !ready,
@@ -785,7 +787,7 @@ export function TaskList({
                     ],
                     () =>
                       void write("update_task", {
-                        ...rowContext(task),
+                        ...rowContext(task, identity),
                         priority:
                           task.priority === "important"
                             ? "normal"

@@ -7,6 +7,7 @@ mod list_labels;
 mod model;
 pub mod query;
 mod recurrence;
+mod row_identity;
 mod transfer;
 mod zone;
 
@@ -67,6 +68,7 @@ pub struct Workspace {
     author: String,
     directory_labels: std::cell::OnceCell<list_labels::Directory>,
     tag_labels: std::cell::OnceCell<list_labels::TagDirectory>,
+    row_index: std::cell::RefCell<Option<row_identity::Index>>,
     _lock: File,
 }
 
@@ -305,6 +307,7 @@ impl Workspace {
             author,
             directory_labels: std::cell::OnceCell::new(),
             tag_labels: std::cell::OnceCell::new(),
+            row_index: std::cell::RefCell::new(None),
             _lock: lock,
         })
     }
@@ -575,7 +578,15 @@ impl Workspace {
                     .and_then(|q| q.remove("expected_revision"));
                 let lists = self.rows("list")?;
                 let tags = self.rows("tag")?;
-                let mut rows = query::search_for_display(&self.tasks_with(&lists, &tags)?, &v)?;
+                let current = revision.as_ref().map(|_| self.sync_heads()).transpose()?;
+                let mut rows = {
+                    let tasks = self.tasks_with(&lists, &tags)?;
+                    let matches = query::matching(&tasks, &v)?;
+                    if let Some(heads) = &current {
+                        self.remember_rows(&v, &matches.rows, heads)?;
+                    }
+                    matches.for_display()
+                };
                 let manual = (v["sort"] == "manual"
                     && v["list_ids"].as_array().is_some_and(|a| a.len() == 1))
                 .then(|| v["list_ids"][0].as_str().context("list_id"))
@@ -599,8 +610,8 @@ impl Workspace {
                 let offset = v["offset"].as_u64().unwrap_or(0) as usize;
                 let limit = v["limit"].as_u64().unwrap_or(total as u64) as usize;
                 let mut result = json!({"tasks":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),"total":total});
-                if let Some(revision) = revision
-                    && revision != self.sync_heads()?
+                if let (Some(revision), Some(current)) = (revision, current)
+                    && revision != current
                 {
                     fn versions(rows: &[Value]) -> Vec<(&Value, &Value)> {
                         rows.iter()

@@ -46,31 +46,57 @@ pub(super) fn display_minute(time: NaiveTime) -> String {
 }
 
 pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
-    search_with(tasks, input, |task, _, _| task.clone())
+    Ok(matching(tasks, input)?
+        .ordered()
+        .map(|(task, _, _)| task.clone())
+        .collect())
 }
 
 pub(crate) fn matches_task(task: &Value, input: &Value) -> Result<bool> {
-    Ok(!search_with(std::slice::from_ref(task), input, |_, _, _| Value::Null)?.is_empty())
+    Ok(!matching(std::slice::from_ref(task), input)?.rows.is_empty())
 }
 
-// Only search results need this projection. Never put a query's local day
-// into the shared task, export document, or MCP task schema.
-pub(crate) fn search_for_display(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
-    search_with(tasks, input, |task, day, time| {
-        let mut row = task.clone();
-        if let Some(time) = time {
-            row["due_minute"] = serde_json::json!(display_minute(time));
-            row["due_day"] = serde_json::json!(day);
-        }
-        row
-    })
+// Row checks and display use the exact same set and local deadlines.
+// Checking a stale view needs neither ordering nor a copy of each task.
+pub(super) type Matched<'a> = (&'a Value, Option<NaiveDate>, Option<NaiveTime>);
+
+pub(super) struct Matches<'a> {
+    pub rows: Vec<Matched<'a>>,
+    by_due: bool,
 }
 
-fn search_with(
-    tasks: &[Value],
-    input: &Value,
-    project: impl Fn(&Value, Option<NaiveDate>, Option<NaiveTime>) -> Value,
-) -> Result<Vec<Value>> {
+impl<'a> Matches<'a> {
+    fn ordered(mut self) -> impl Iterator<Item = Matched<'a>> {
+        // Compute civil dates once per task. The caller overlays the shared manual order.
+        self.rows.sort_by(|(a, ad, _), (b, bd, _)| {
+            let order = if self.by_due {
+                (ad.is_none(), ad).cmp(&(bd.is_none(), bd))
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            order
+                .then_with(|| a["created_at"].as_str().cmp(&b["created_at"].as_str()))
+                .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
+        });
+        self.rows.into_iter()
+    }
+
+    // Never put the local day in a shared task, export or MCP result.
+    pub(super) fn for_display(self) -> Vec<Value> {
+        self.ordered()
+            .map(|(task, day, time)| {
+                let mut row = task.clone();
+                if let Some(time) = time {
+                    row["due_minute"] = serde_json::json!(display_minute(time));
+                    row["due_day"] = serde_json::json!(day);
+                }
+                row
+            })
+            .collect()
+    }
+}
+
+pub(super) fn matching<'a>(tasks: &'a [Value], input: &Value) -> Result<Matches<'a>> {
     let q: Query = serde_json::from_value(input.clone()).context("invalid query")?;
     let zone = zone::load(q.timezone.as_deref().unwrap_or("UTC"))?;
     let today = match q.today {
@@ -165,19 +191,8 @@ fn search_with(
         }
         matches.push((task, due, time));
     }
-    // Compute civil dates once per task. The caller overlays the shared manual order.
-    matches.sort_by(|(a, ad, _), (b, bd, _)| {
-        let order = if sort == "due" {
-            (ad.is_none(), ad).cmp(&(bd.is_none(), bd))
-        } else {
-            std::cmp::Ordering::Equal
-        };
-        order
-            .then_with(|| a["created_at"].as_str().cmp(&b["created_at"].as_str()))
-            .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
-    });
-    Ok(matches
-        .into_iter()
-        .map(|(t, day, time)| project(t, day, time))
-        .collect())
+    Ok(Matches {
+        rows: matches,
+        by_due: sort == "due",
+    })
 }

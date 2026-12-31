@@ -66,6 +66,7 @@ import {
   type EditorSnapshot,
   type Refresh,
 } from "./detail-session";
+import type { RowIdentity } from "./row-decisions";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
 import { Calendar } from "./calendar";
@@ -632,7 +633,11 @@ function Workspace({
   ]);
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
-  const selectTask = async (task: Task, checked: boolean) => {
+  const selectTask = async (
+    task: Task,
+    checked: boolean,
+    identity: RowIdentity,
+  ) => {
     if (!data || !sameWorkspace(latestMeta.current, data)) return;
     const mark = (state?: "checking" | "selected") =>
       setSelection((previous) => {
@@ -647,6 +652,7 @@ function Workspace({
     mark("checking");
     try {
       await call("check_task_selection", {
+        expected_row: identity,
         ...scopeOwner(data),
         ...labels.review(task.list_id),
         id: task.id,

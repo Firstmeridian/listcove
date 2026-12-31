@@ -13,6 +13,8 @@ type Row = {
   identity: Schedule | { code: string } | null;
 };
 
+export type RowIdentity = Row["identity"];
+
 // Display, activation and reviewed reorder consume the same projection. Only
 // compare visible fields: punctuation joining two fields is never user input.
 export function describeRows(tasks: readonly Task[]) {

@@ -1,12 +1,17 @@
 //! Check only what identified each endpoint. Date and time aren't part of
 //! an otherwise recognizable title. For a tie, use the displayed short ID.
-use crate::{list_labels::key, model::*, query, zone};
+use crate::{
+    list_labels::key,
+    model::*,
+    query,
+    row_identity::{Group, identify, schedule},
+    zone,
+};
 use anyhow::{Context, Result, ensure};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 type Object = Map<String, Value>;
-type Group<'a> = Vec<(&'a str, Value)>;
 
 pub(super) struct Schedules<'a> {
     expected: &'a Object,
@@ -47,52 +52,21 @@ impl<'a> Schedules<'a> {
     pub(super) fn observe(&mut self, id: &'a str, task: &Value) -> Result<()> {
         if let Some(group) = self.groups.get_mut(&key(string(task, "title")?)) {
             let (day, time) = query::deadline(task, &self.timezone)?;
-            group.push((
-                id,
-                json!({
-                    "planned_date": task["planned_date"],
-                    "due_day":day,
-                    "due_minute":time.map(query::display_minute),
-                }),
-            ));
+            group.push((id, schedule(task, day, time)));
         }
         Ok(())
     }
 
-    pub(super) fn check(&self) -> Result<()> {
+    pub(super) fn check(self) -> Result<()> {
         // Both endpoint IDs have already been found in the submitted order.
-        // Scan only their own topic, at most twice even if every title ties.
-        for group in self.groups.values() {
-            for (id, schedule) in group {
-                if let Some(expected) = self.expected.get(*id) {
-                    ensure!(matches_row(group, id, schedule, expected), "stale_version");
+        for group in self.groups.into_values() {
+            identify(group, |id, actual| {
+                if let Some(expected) = self.expected.get(id) {
+                    ensure!(&actual == expected, "stale_version");
                 }
-            }
+                Ok(())
+            })?;
         }
         Ok(())
     }
-}
-
-fn suffix(id: &str) -> &str {
-    // Valid task IDs are ASCII.
-    &id[id.len().saturating_sub(8)..]
-}
-
-fn matches_row(group: &Group<'_>, id: &str, schedule: &Value, expected: &Value) -> bool {
-    if group.len() == 1 {
-        return expected.is_null();
-    }
-    let mut tied = false;
-    for (other, when) in group {
-        if *other != id && when == schedule {
-            if suffix(other) == suffix(id) {
-                return expected == &json!({"code":format!("#{id}")});
-            }
-            tied = true;
-        }
-    }
-    if tied {
-        return expected == &json!({"code":format!("#{}",suffix(id))});
-    }
-    expected == schedule
 }

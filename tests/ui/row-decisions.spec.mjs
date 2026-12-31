@@ -358,3 +358,99 @@ for (const [left, right] of [
     },
   );
 }
+
+// The changed task is the neighbour, not the target. Even the target's
+// version and visible dates stay the same while its distinguishing mark changes.
+for (const [action, op, conflict] of [
+  ["完成", "set_task_completed", true],
+  ["标星", "update_task", true],
+  ["选择", "check_task_selection", true],
+  ["恢复", "restore_task", true],
+  ["标星", "update_task", false],
+  ["选择", "check_task_selection", false],
+])
+  test(
+    "同题旁项在途 · " + action + (conflict ? " · 同日" : " · 仍可区分"),
+    async ({ app }) => {
+      const { page, call } = app;
+      const {
+        ids: [a, b],
+        get,
+      } = await setup(app, [
+        { title: "Café", ...date("计划", 1) },
+        { title: "\uFEFFCafe\u0301", ...date("计划", 2) },
+      ]);
+      const restore = action === "恢复";
+      const selection = action === "选择";
+      if (restore) {
+        await call("delete_task", { id: a });
+        await jump(page, "trash");
+        await expect(rows(page)).toHaveCount(1);
+      }
+      if (selection)
+        await page.getByRole("button", { name: "选择", exact: true }).click();
+      const target = row(page, a);
+      const control = restore
+        ? target.getByRole("button", { name: "恢复任务" })
+        : selection
+          ? target.getByRole("checkbox")
+          : target.locator(action === "完成" ? ".toggle-complete" : ".star");
+      const before = await get(a);
+      const held = app.holdNextRequest(op);
+      await control.click();
+      const request = await held.received;
+      let snapshot;
+      try {
+        await call("update_task", { id: b, ...date("计划", conflict ? 1 : 3) });
+        if (restore) await call("delete_task", { id: b });
+        snapshot = await call("workspace_meta");
+        expect(await get(a)).toEqual(before);
+      } finally {
+        held.release();
+      }
+      if (conflict) {
+        await expect(held.delivered).rejects.toThrow("stale_version");
+        await expect(page.getByRole("alert")).toContainText("已更新");
+        expect(await call("workspace_meta")).toEqual(snapshot);
+        expect(await get(a)).toEqual(before);
+        expect(app.requests(op)).toHaveLength(1);
+        expect(request.expected_row).toEqual(
+          restore
+            ? null
+            : { planned_date: "2027-01-11", due_day: null, due_minute: null },
+        );
+        await expect(target.locator(".task-meta")).toContainText(
+          "#" + a.slice(-8),
+        );
+        const next = app.observeReply(op);
+        await control.click();
+        await next;
+        expect(app.requests(op)[1].expected_row).toEqual({
+          code: "#" + a.slice(-8),
+        });
+      } else await held.delivered;
+      expect(app.requests(op).map((x) => x.id)).toEqual(
+        conflict ? [a, a] : [a],
+      );
+      if (selection) {
+        await expect(control).toBeChecked();
+        expect(await call("workspace_meta")).toEqual(snapshot);
+      }
+      await app.restart();
+      expect(await get(a)).toMatchObject(
+        selection
+          ? before
+          : action === "完成"
+            ? { state: "completed" }
+            : restore
+              ? { deleted: false }
+              : { priority: "important" },
+      );
+      expect(await get(b)).toMatchObject({
+        ...date("计划", conflict ? 1 : 3),
+        deleted: restore,
+        state: "open",
+        priority: "normal",
+      });
+    },
+  );

@@ -244,8 +244,8 @@ def compare(work, binaries, lists, files):
 
 
 @contextmanager
-def scratch(parent=None):
-    directory = tempfile.TemporaryDirectory(prefix="listcove-backup-", dir=parent)
+def scratch(parent=None, prefix="listcove-backup-"):
+    directory = tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
     root = Path(directory.name).resolve()
     before = shutil.disk_usage(root).free
     try:

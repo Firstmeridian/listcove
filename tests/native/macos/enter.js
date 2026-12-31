@@ -1,5 +1,8 @@
 // Injected at document start. The harness supplies the case name.
-const trace = { keys: [], submits: 0, errors: [] };
+// A failed assertion must remain diagnosable without recording unexpected
+// characters, text contents, invitation values, paths or key codes.
+const events = { counts: {}, first: [] };
+const trace = { keys: [], submits: 0, errors: [], events };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(read) {
   const deadline = performance.now() + 8000;
@@ -16,12 +19,69 @@ window.addEventListener("error", (e) => trace.errors.push(e.message));
 window.addEventListener("unhandledrejection", (e) =>
   trace.errors.push(String(e.reason)),
 );
-window.addEventListener(
+function control(node) {
+  if (!node) return "unset";
+  if (node.matches?.("[draggable=true]")) return "handle";
+  if (node.closest?.("[draggable=true]")) return "handle-child";
+  if (node.matches?.("button,input,textarea,select")) return node.type;
+  if (node.matches?.("label,body")) return node.localName;
+  return "other";
+}
+for (const type of [
   "keydown",
-  (e) =>
-    trace.keys.push([e.key, e.target === target, e.target.type, e.isTrusted]),
-  true,
-);
+  "keyup",
+  "pointerdown",
+  "pointerup",
+  "mousedown",
+  "mouseup",
+  "click",
+]) {
+  window.addEventListener(
+    type,
+    (event) => {
+      if (event.isTrusted) {
+        const same = event.target === target;
+        const count = (events.counts[type] ??= { total: 0, same: 0 });
+        count.total++;
+        if (same) count.same++;
+        if (events.first.length < 24) {
+          events.first.push([
+            type,
+            control(target),
+            control(event.target),
+            same,
+          ]);
+          // Keep the last bounded snapshot in case WebKit stops servicing
+          // the script before its final postMessage.
+          window.webkit.messageHandlers.progress.postMessage(events);
+        }
+      }
+      if (type !== "keydown") return;
+      // Keep only the scripted test alphabet for the existing assertions.
+      // No key value is copied to the public receipt or console.
+      const same = event.target === target;
+      const key =
+        same &&
+        event.isTrusted &&
+        [
+          "Enter",
+          "Escape",
+          "Backspace",
+          " ",
+          "x",
+          "1",
+          "e",
+          "0",
+          "2",
+          "3",
+        ].includes(event.key)
+          ? event.key
+          : "unexpected";
+      trace.keys.push([key, same, control(event.target), event.isTrusted]);
+    },
+    true,
+  );
+}
 window.addEventListener("submit", () => trace.submits++, true);
 
 localStorage.setItem(
@@ -41,9 +101,10 @@ let notify,
   replaceAtRead = false,
   serial = 0,
   dropSave = mode === "retry-name";
+let saveCalls = 0;
 const callbacks = new Map();
 window.__TAURI_INTERNALS__ = {
-  invoke: async (cmd, args) => {
+  invoke: async (cmd, args, control = false) => {
     if (cmd === "plugin:event|listen" && args.event === "workspace-changed") {
       notify = () =>
         callbacks.get(args.handler)({
@@ -71,6 +132,7 @@ window.__TAURI_INTERNALS__ = {
       };
     if (cmd.startsWith("plugin:event")) return 1;
     if (cmd !== "dispatch") throw Error(cmd);
+    if (args.op === "save_task") saveCalls++;
     if (replaceAtRead && args.op === "sync_status") {
       args = { ...args, replace: true };
       replaceAtRead = false;
@@ -78,7 +140,7 @@ window.__TAURI_INTERNALS__ = {
     const response = await fetch("/form", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(args),
+      body: JSON.stringify({ ...args, desktop: control !== true }),
     });
     const result = await response.json();
     if (result.error) throw Error(result.error);
@@ -114,6 +176,11 @@ window.__TAURI_INTERNALS__ = {
   },
   unregisterCallback: (id) => callbacks.delete(id),
 };
+
+// Only explicit test setup and independent concurrent writes bypass the
+// desktop bridge's first-execution prerequisites.
+const intervene = (args) =>
+  window.__TAURI_INTERNALS__.invoke("dispatch", args, true);
 
 async function exerciseInput(title) {
   const send = (key) => window.webkit.messageHandlers.press.postMessage(key);
@@ -224,7 +291,7 @@ async function exerciseSpace() {
   window.webkit.messageHandlers.space.postMessage("down");
   await waitFor(() => trace.keys.length);
   if (merge) {
-    await window.__TAURI_INTERNALS__.invoke("dispatch", {
+    await intervene({
       op: "test_merge_peer",
       input: {},
     });
@@ -274,7 +341,8 @@ async function exerciseDrag() {
     true,
   );
   async function press() {
-    const rect = handle().getBoundingClientRect();
+    target = handle();
+    const rect = target.getBoundingClientRect();
     const position = [rect.x + rect.width / 2, rect.y + rect.height / 2];
     const count = trace.down.length;
     native.mouseDown.postMessage(position);
@@ -285,7 +353,7 @@ async function exerciseDrag() {
     };
   }
   let release = await press();
-  await window.__TAURI_INTERNALS__.invoke("dispatch", {
+  await intervene({
     op: "test_merge_peer",
     input: {},
   });
@@ -349,8 +417,7 @@ async function exerciseDetail() {
     target.focus();
     window.webkit.messageHandlers.space.postMessage("down");
     await waitFor(() => trace.keys.length);
-    await window.__TAURI_INTERNALS__.invoke(
-      "dispatch",
+    await intervene(
       context.parent
         ? { op: "rename_group", input: { id: context.parent, name: "Home" } }
         : apply
@@ -411,6 +478,7 @@ async function exerciseDetail() {
       const point = [box.x + box.width / 2, box.y + box.height / 2];
       return document.elementFromPoint(...point) === label && point;
     });
+    target = label;
     trace.hit = document.elementFromPoint(x, y)?.tagName;
     label.addEventListener("mousedown", (e) => (trace.down = e.isTrusted));
     label.querySelector("input").addEventListener("click", (e) => {
@@ -478,8 +546,7 @@ async function exerciseDetail() {
     await waitFor(() => trace.keys.length || trace.gesture.length);
   }
 
-  await window.__TAURI_INTERNALS__.invoke(
-    "dispatch",
+  await intervene(
     keep
       ? { op: "update_task", input: { id: context.task, notes: "later" } }
       : { op: "rename_list", input: { id: context.list, name: "After" } },
@@ -505,6 +572,116 @@ async function exerciseDetail() {
       draft || keep ? "本机已保存" : "本次操作未执行",
     ),
   );
+}
+
+// A simultaneously renamed sentinel list proves that the new directory
+// reached the rendered UI, even when the changed tag is no longer selected.
+async function exerciseChoice() {
+  const { kind, change, first, second, witness } = context;
+  const native = window.webkit.messageHandlers;
+  (await find(".task-content")).click();
+  const dialog = await find("dialog");
+  const action = (name) =>
+    waitFor(() =>
+      Array.from(dialog.querySelectorAll("button")).find(
+        (item) =>
+          (item.getAttribute("aria-label") || item.textContent.trim()) === name,
+      ),
+    );
+  const trigger = await action(kind === "tag" ? "标签" : "所属清单");
+  const choose = async (checked) => {
+    trigger.click();
+    const option = await waitFor(() =>
+      Array.from(dialog.querySelectorAll(".pick-option"))
+        .find((item) => item.textContent.trim() === "工作")
+        ?.querySelector("input"),
+    );
+    if (option.checked !== checked) option.click();
+    if (option.isConnected) trigger.click();
+  };
+  const removal = change === "remove";
+  const retain = change === "retain";
+  if (!retain) await choose(!removal);
+  const observe = async (name) => {
+    await waitFor(() => trigger.innerText.trim() === name);
+    trace.labels.push(name);
+  };
+  trace.labels = [];
+  await observe(removal ? "私人" : "工作");
+  const note = dialog.querySelector("textarea");
+  Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  ).set.call(note, "WK-note");
+  note.dispatchEvent(new Event("input", { bubbles: true }));
+  target = await action("保存");
+  target.scrollIntoView({ block: "center", behavior: "instant" });
+  const hit = () =>
+    waitFor(() => {
+      const rect = target.getBoundingClientRect();
+      const point = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+      return document.elementFromPoint(...point) === target && point;
+    });
+  trace.gesture = [];
+  for (const type of ["mousedown", "mouseup", "click"])
+    target.addEventListener(type, (event) => {
+      if (event.isTrusted && event.target === target) trace.gesture.push(type);
+    });
+  native.mouseDown.postMessage(await hit());
+  await waitFor(() => trace.gesture.length === 1);
+
+  async function rename(id, name, entity = kind) {
+    await intervene({ op: "rename_" + entity, input: { id, name } });
+  }
+  async function refresh(mark, label) {
+    await rename(witness, mark, "list");
+    notify();
+    await waitFor(() =>
+      document
+        .querySelector('[data-nav="list/' + witness + '"]')
+        ?.textContent.includes(mark),
+    );
+    await observe(label);
+  }
+  if (change === "other") {
+    await rename(second, "移交");
+    await refresh("WK-one", "工作");
+  } else {
+    await rename(first, "私人");
+    await rename(second, "工作");
+    await refresh("WK-one", removal ? "工作" : "私人");
+    if (change === "back") {
+      await rename(second, "私人");
+      await rename(first, "工作");
+      await refresh("WK-two", "工作");
+    }
+  }
+  // An inline warning can move the original button. Exercise the same
+  // control after layout, not an accidental pointer release elsewhere.
+  native.mouseUp.postMessage(await hit());
+  await waitFor(() => trace.gesture.includes("mouseup"));
+  await waitFor(
+    () => !dialog.isConnected || dialog.innerText.includes("本次操作未执行"),
+  );
+  trace.cancelled =
+    dialog.isConnected && dialog.innerText.includes("本次操作未执行");
+  trace.firstSubmits = trace.submits;
+  trace.firstCalls = saveCalls;
+  if (!trace.cancelled) return;
+  const current = await intervene({
+    op: "get_task",
+    input: { id: context.id },
+  });
+  trace.unchanged = current.version === context.version && current.notes === "";
+  trace.noteKept = note.value === "WK-note";
+  if (kind === "tag") {
+    trace.changed = dialog.innerText.includes("标签已变化");
+    (await action("撤回失效的标签更改")).click();
+  }
+  await choose(!removal);
+  await observe(removal ? "私人" : "工作");
+  native.mouse.postMessage(await hit());
+  await waitFor(() => !dialog.isConnected);
 }
 
 async function exerciseRevoke() {
@@ -580,6 +757,10 @@ async function exerciseAbout(title) {
     }
     if (mode.startsWith("invite-")) {
       await exerciseInvitation();
+      return;
+    }
+    if (mode.startsWith("choice-")) {
+      await exerciseChoice();
       return;
     }
     if (context.task) {

@@ -1,9 +1,11 @@
+import type { CategoryEvidence } from "./category-labels";
 import type { scopeOwner } from "./filter-scope";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Category,
   CivilTime,
   EditorTimes,
+  Lang,
   Query,
   StoredCategory,
   Task,
@@ -45,7 +47,15 @@ export type SaveBody = {
   | { id: string; expected_version: string; task: Fields }
   | { id?: never; expected_version?: never; task: Fields & { title: string } }
 );
-export type SaveInput = SaveBody & Owner & { idempotency_key: string };
+export type SaveInput = SaveBody &
+  Owner & {
+    idempotency_key: string;
+    expected_lists?: {
+      lang: Lang;
+      items: Record<string, { name: string } | null>;
+    };
+    expected_tags?: Record<string, CategoryEvidence>;
+  };
 export type SaveReceipt = { kind: "saved"; input: SaveInput; task: RawTask };
 export type Basis = {
   id: string;
@@ -227,11 +237,30 @@ export async function getTask(input: ReadInput & Owner) {
     }),
   );
 }
+function saveTargets(input: SaveInput) {
+  const { expected_lists: lists, expected_tags: tags, task } = input;
+  if (input.id || !input.new_list) {
+    if (
+      !lists ||
+      !object(lists.items) ||
+      !Object.keys(lists.items).length ||
+      (!input.id && !text(task.list_id)) ||
+      (task.list_id !== undefined && !text(lists.items[task.list_id]?.name))
+    )
+      return false;
+  }
+  const delta = [...(task.add_tags ?? []), ...(task.remove_tags ?? [])];
+  return (
+    delta.length === Object.keys(tags ?? {}).length &&
+    delta.every((id) => text(tags?.[id]?.name) && text(tags?.[id]?.label))
+  );
+}
 export async function saveTask(input: SaveInput) {
   if (
     !bound(input) ||
     !text(input.idempotency_key) ||
     !object(input.task) ||
+    !saveTargets(input) ||
     (input.id === undefined
       ? !text(input.task.title) || input.expected_version !== undefined
       : !text(input.id) || !text(input.expected_version))

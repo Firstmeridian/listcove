@@ -257,12 +257,15 @@ type Proposal = {
   from?: Target;
   to: Target;
   creating: boolean;
+  // Locally disambiguated draft labels are not evidence of the live name.
+  simpleName?: boolean;
 };
 export type Review = {
   accepted?: Target;
   pending: boolean;
   confirmed: boolean;
   proposal?: Proposal;
+  created?: { workspace: string; writer: string; lang: Lang };
 };
 export const initialReview: Review = { pending: false, confirmed: false };
 
@@ -274,6 +277,7 @@ export function propose(
   input: SaveInput,
   lists: StoredCategory[],
   lang: Lang = "zh-CN",
+  simpleName = true,
 ): Review {
   // A second save can start before the newly created list is read back.
   // Its confirmed ID and submitted name are usable as an editing intent,
@@ -311,6 +315,7 @@ export function propose(
             : before.qualifier,
       },
       creating: !!input.new_list,
+      simpleName,
     },
   };
 }
@@ -374,9 +379,42 @@ export function finishSave(
   )
     return ended;
   const seen = target(current, lang);
-  return !seen || matches(seen, to)
-    ? { ...initialReview, accepted: to }
-    : ended;
+  if (seen && !matches(seen, to)) return ended;
+  const created =
+    !seen && proposal.creating && proposal.simpleName
+      ? {
+          workspace: receipt.input.expected_workspace_id,
+          writer: receipt.input.expected_writer_id,
+          lang,
+        }
+      : undefined;
+  return { ...initialReview, accepted: to, created };
+}
+
+// A receipt can attest the submitted name of this one newly-created list,
+// never a live list version or any disambiguation invented by a later read.
+export function receiptSource(
+  review: Review,
+  task: Detail,
+  owner: Pick<WorkspaceMeta, "workspace_id" | "writer_id">,
+  lang: Lang,
+) {
+  const { created, accepted } = review;
+  if (
+    task.active_list !== undefined ||
+    !created ||
+    review.pending ||
+    created.workspace !== owner.workspace_id ||
+    created.writer !== owner.writer_id ||
+    created.lang !== lang ||
+    accepted?.id !== task.id ||
+    accepted.title !== task.title ||
+    accepted.list !== task.list_id ||
+    !accepted.name ||
+    accepted.qualifier !== undefined
+  )
+    return;
+  return { name: accepted.name };
 }
 export function confirm(
   review: Review,

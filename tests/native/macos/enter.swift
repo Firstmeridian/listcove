@@ -3,13 +3,29 @@ import WebKit
 
 // Deliver keyboard and mouse events to this WKWebView only. No global input.
 final class Bridge: NSObject, WKScriptMessageHandler {
+    private var latest: [String: Any] = [:]
+
+    func timeout() {
+        finish(["events": latest, "timeout": true], status: 3)
+    }
+
+    private func finish(_ result: [String: Any], status: Int32) -> Never {
+        var trace = result
+        trace["webkit"] = Bundle(for: WKWebView.self).object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"
+        guard let data = try? JSONSerialization.data(withJSONObject: trace) else { exit(6) }
+        print(String(decoding: data, as: UTF8.self))
+        exit(status)
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "progress" {
+            guard let events = message.body as? [String: Any] else { exit(5) }
+            latest = events
+            return
+        }
         if message.name == "done" {
-            guard var trace = message.body as? [String: Any] else { exit(5) }
-            trace["webkit"] = Bundle(for: WKWebView.self).object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"
-            guard let data = try? JSONSerialization.data(withJSONObject: trace) else { exit(6) }
-            print(String(decoding: data, as: UTF8.self))
-            exit(0)
+            guard let trace = message.body as? [String: Any] else { exit(5) }
+            finish(trace, status: 0)
         }
         guard let web = message.webView, let window = web.window else { exit(4) }
         if message.name.hasPrefix("mouse") {
@@ -59,7 +75,7 @@ let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 let bridge = Bridge()
-for name in ["press", "space", "escape", "mouse", "mouseDown", "mouseUp", "mark", "done"] {
+for name in ["press", "space", "escape", "mouse", "mouseDown", "mouseUp", "mark", "progress", "done"] {
     config.userContentController.add(bridge, name: name)
 }
 let script = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
@@ -81,5 +97,5 @@ if CommandLine.arguments.contains("--focus") {
 }
 window.makeFirstResponder(web)
 web.load(URLRequest(url: URL(string: CommandLine.arguments[2])!))
-DispatchQueue.main.asyncAfter(deadline: .now() + 30) { exit(3) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 30) { bridge.timeout() }
 app.run()

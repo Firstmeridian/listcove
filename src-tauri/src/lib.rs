@@ -118,10 +118,10 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
     // Pure projection reads already sample heads under this lock. They
     // cannot cause a workspace notification.
     if matches!(op, "workspace_meta" | "search_tasks" | "stats") {
-        return listcove_host::local_command(&mut db, &state.local.root, op, input);
+        return listcove_host::desktop_command(&mut db, &state.local.root, op, input);
     }
     let before = db.sync_heads()?;
-    let result = listcove_host::local_command(&mut db, &state.local.root, op, input)?;
+    let result = listcove_host::desktop_command(&mut db, &state.local.root, op, input)?;
     let changed = db.sync_heads()? != before;
     drop(db);
     drop(restore);

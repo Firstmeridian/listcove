@@ -1,6 +1,6 @@
 // Use the mouse for the whole gesture. In Chromium the drag source can
 // change *after* pointerdown even with the button still held.
-import { test, expect, jump } from "./fixture.mjs";
+import { test, expect, jump, hold } from "./fixture.mjs";
 
 const ready = (page) => page.locator(".tasks[aria-busy=false] .task-row");
 const cancellation = (page) =>
@@ -597,3 +597,302 @@ for (const change of ["离线移回", "回收站恢复", "另一清单新增", "
     );
   });
 }
+
+// The view revision and both adjacent buttons can remain unchanged when
+// *another* member moves. Check the hidden reference after it comes back.
+for (const [change, key, up] of [
+  ["首项移出", true, false],
+  ["首项移出后鼠标停在原位", false, false],
+  ["首项删除", true, true],
+  ["首项移回", true, false],
+  ["尾项移出", false, true],
+  ["尾项移回", false, false],
+  ["尾项替换", false, true],
+  ["新增成员", true, false],
+  ["按下前移出", true, false],
+  ["另一清单新增", false, false],
+  ["仅改备注", true, true],
+  ["查询失败后恢复", true, false],
+]) {
+  test("排列按钮沿用整列 · " + change, async ({ app }) => {
+    const { page, call } = app;
+    const { list, ids, stored } = await prepare(app, true);
+    const [a, b, c] = ids;
+    const tail = change.startsWith("尾");
+    const peer = tail ? c : a;
+    const [x, y] = tail ? [a, b] : [b, c];
+    const prior = change === "按下前移出";
+    const allow = prior || ["另一清单新增", "仅改备注"].includes(change);
+    const deleted = change === "首项删除";
+    const moveOut = () =>
+      deleted
+        ? call("delete_task", { id: peer })
+        : call("update_task", { id: peer, list_id: "inbox" });
+    const restore = () =>
+      deleted
+        ? call("restore_task", { id: peer })
+        : call("update_task", { id: peer, list_id: list.id });
+    const button = page
+      .locator("#task-entry-" + (up ? y : x))
+      .locator("..")
+      .getByRole("button", { name: up ? /^上移 / : /^下移 / });
+    if (prior) {
+      await moveOut();
+      await refreshRows(app, 2);
+    }
+    const release = await hold(page, button, key);
+    let extra,
+      removed = prior;
+    if (!prior) {
+      if (change === "仅改备注")
+        await call("update_task", { id: b, notes: "保留" });
+      else if (change === "另一清单新增")
+        await call("save_task", { task: { title: "无关" } });
+      else if (change === "查询失败后恢复") {
+        await call("update_task", { id: c, notes: "首次" });
+        app.failNextRead("search_tasks");
+        await app.notify();
+        await expect(page.getByRole("alert")).toContainText("模拟读取失败");
+        await call("update_task", { id: c, notes: "第二次" });
+      } else {
+        if (change !== "新增成员") {
+          await moveOut();
+          removed = true;
+        }
+        if (change === "新增成员" || change === "尾项替换")
+          extra = await call("save_task", {
+            task: { title: "新项", list_id: list.id },
+          });
+      }
+      await refreshRows(app, 3 - Number(removed) + Number(!!extra));
+      if (change.endsWith("移回")) {
+        await restore();
+        removed = false;
+        await refreshRows(app, 3);
+      }
+    }
+    const before = await call("workspace_meta");
+    const saved = allow && app.observeReply("reorder");
+    await release();
+    if (saved) await saved;
+    await paint(page);
+    const writes = app.requests("reorder").map(({ order }) => order);
+    const notices = await cancellation(page).count();
+    const after = await call("workspace_meta");
+    if (removed) await restore();
+    if (extra) await call("delete_task", { id: extra.id });
+    await app.restart();
+    const expected = tail ? [b, a, c] : [a, c, b];
+    expect({ writes, notices, order: await stored() }).toEqual({
+      writes: allow ? [prior ? [c, b] : expected] : [],
+      notices: allow ? 0 : 1,
+      order: prior ? [c, b, a] : allow ? expected : ids,
+    });
+    if (allow) {
+      if (change === "仅改备注")
+        expect((await call("get_task", { id: b })).notes).toBe("保留");
+      return;
+    }
+    expect(after).toEqual(before);
+    await jump(page, "list/" + list.id);
+    await expect(ready(page)).toHaveCount(3);
+    const retry = app.observeReply("reorder");
+    await button.click();
+    await retry;
+    expect(app.requests("reorder")).toHaveLength(1);
+    await app.restart();
+    expect(await stored()).toEqual(expected);
+  });
+}
+
+for (const [timing, action] of [
+  ["查询前起拖", "原地松开"],
+  ["查询中起拖", "原地松开"],
+  ["提前到达", "原地松开"],
+  ["查询中起拖", "移动一像素"],
+  ["查询前起拖", "移出再返回"],
+  ["查询中起拖", "提前松开"],
+  ["查询前起拖", "失焦"],
+  ["查询中起拖", "Escape"],
+  ["查询中起拖", "落点改名"],
+  ["查询前起拖", "成员移出再回来"],
+  ["提前到达", "查询失败后恢复"],
+]) {
+  test("真实落点 · " + timing + " · " + action, async ({ app }) => {
+    const { call, page } = app;
+    const view = await prepare(app, true);
+    const { ids, list, stored } = view;
+    const [a, b, c] = ids;
+    const allow = ["原地松开", "移动一像素", "移出再返回"].includes(action);
+    const renaming = action === "落点改名";
+    const fail = action === "查询失败后恢复";
+    const dest = await ready(page).nth(1).boundingBox();
+    const x = dest.x + dest.width / 2,
+      y = dest.y + dest.height / 2;
+    const reach = async () => {
+      await page.mouse.move(x, y, { steps: 12 });
+      await page.mouse.move(x + 1, y);
+    };
+    await page.evaluate(() => {
+      window.lastOver = null;
+      window.addEventListener("dragover", (e) => {
+        if (e.isTrusted)
+          window.lastOver = [
+            e.clientX,
+            e.clientY,
+            e.target.closest(".tasks")?.getAttribute("aria-busy"),
+          ];
+      });
+    });
+    const start = await press(page);
+    if (timing !== "查询中起拖") await start();
+    if (timing === "提前到达") await reach();
+    await call("update_task", {
+      id: b,
+      ...(renaming ? { title: "新落点" } : { notes: "目标备注" }),
+    });
+    if (action === "成员移出再回来")
+      await call("update_task", { id: c, list_id: "inbox" });
+    if (fail) {
+      app.failNextRead("search_tasks");
+      await app.notify();
+      await expect(page.getByRole("alert")).toContainText("模拟读取失败");
+      await call("update_task", { id: a, notes: "恢复读取" });
+      await refreshRows(app, 3);
+      await reach();
+    } else {
+      const query = app.holdNextReply("search_tasks");
+      await app.notify();
+      await query.received;
+      try {
+        await expect(page.locator(".tasks")).toHaveAttribute(
+          "aria-busy",
+          "true",
+        );
+        if (timing === "查询中起拖") await start();
+        if (timing !== "提前到达") await reach();
+        if (timing !== "提前到达") {
+          const [cursorX, cursorY, busy] = await page.evaluate(
+            () => window.lastOver,
+          );
+          expect(busy).toBe("true");
+          expect(Math.abs(cursorX - (x + 1))).toBeLessThanOrEqual(1);
+          expect(Math.abs(cursorY - y)).toBeLessThanOrEqual(1);
+        }
+        if (action === "提前松开") await page.mouse.up();
+        if (action === "Escape") await page.keyboard.press("Escape");
+        // Trigger the same cancellation listener without leaving the isolated page.
+        if (action === "失焦")
+          await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+        expect(app.requests("reorder")).toHaveLength(0);
+      } finally {
+        query.release();
+      }
+      await query.delivered;
+      if (action === "成员移出再回来") {
+        await expect(ready(page)).toHaveCount(2);
+        await call("update_task", { id: c, list_id: list.id });
+        await refreshRows(app, 3);
+      }
+    }
+    await expect(ready(page)).toHaveCount(3);
+    await paint(page);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+
+    if (action === "移动一像素") await page.mouse.move(x + 2, y);
+    if (action === "移出再返回") {
+      await page.mouse.move(x + 1, dest.y - 15, { steps: 4 });
+      await reach();
+    }
+    const before = await call("workspace_meta");
+    if (action !== "提前松开") await page.mouse.up();
+    await paint(page);
+    const events = await page.evaluate(() => window.dragEvents);
+    expect(events.slice(0, 2)).toEqual([
+      ["pointerdown", "一"],
+      ["dragstart", "一"],
+    ]);
+    const writes = app.requests("reorder").map(({ order }) => order);
+    const after = await call("workspace_meta");
+    await app.restart();
+    const next = [b, a, c];
+    expect({ writes, order: await stored() }).toEqual({
+      writes: allow ? [next] : [],
+      order: allow ? next : ids,
+    });
+    if (!renaming)
+      expect((await call("get_task", { id: b })).notes).toBe("目标备注");
+    if (allow) {
+      expect(events.filter(([type]) => type === "drop")).toEqual([
+        ["drop", "二"],
+      ]);
+    } else {
+      expect(after).toEqual(before);
+      await jump(page, "list/" + list.id);
+      await retry(app, view, ids);
+    }
+  });
+}
+
+test("拖过已改名的中间行仍可移到未变的落点", async ({ app }) => {
+  const { page, call } = app;
+  const { ids, stored } = await prepare(app, true);
+  const start = await press(page);
+  await start();
+  await call("update_task", { id: ids[1], title: "途经" });
+  await refreshRows(app, 3);
+  await expect(ready(page).locator("strong")).toHaveText(["一", "途经", "三"]);
+  await drop(page);
+  const events = await page.evaluate(() => window.dragEvents);
+  expect(events.slice(0, 3)).toEqual([
+    ["pointerdown", "一"],
+    ["dragstart", "一"],
+    ["drop", "三"],
+  ]);
+  const next = [ids[1], ids[2], ids[0]];
+  expect(app.requests("reorder").map((r) => r.order)).toEqual([next]);
+  await app.restart();
+  expect(await stored()).toEqual(next);
+  expect((await call("get_task", { id: ids[1] })).title).toBe("途经");
+});
+
+test("移出按下的按钮取消，未变动时不误报", async ({ app }) => {
+  const { page } = app;
+  const { ids, stored } = await prepare(app, true);
+  const button = page.getByRole("button", { name: "下移 一" });
+  const release = await hold(page, button);
+  await page.mouse.move(8, 8);
+  await release();
+  await paint(page);
+  expect(app.requests("reorder")).toHaveLength(0);
+  await expect(cancellation(page)).toHaveCount(0);
+  const saved = app.observeReply("reorder");
+  await button.click();
+  await saved;
+  expect(app.requests("reorder")).toHaveLength(1);
+  await app.restart();
+  expect(await stored()).toEqual([ids[1], ids[0], ids[2]]);
+});
+
+test("落点在指针到达前改名又还原，旧手势不能继续", async ({ app }) => {
+  const { page, call } = app;
+  const view = await prepare(app, true);
+  const { ids, stored } = view;
+  const start = await press(page);
+  await start();
+  for (const title of ["新目标", "三"]) {
+    await call("update_task", { id: ids[2], title });
+    await refreshRows(app, 3);
+    await expect(ready(page).last().locator("strong")).toHaveText(title);
+  }
+  await drop(page);
+  expect(app.requests("reorder")).toHaveLength(0);
+  await expect(cancellation(page)).toBeVisible();
+  expect(await stored()).toEqual(ids);
+  await retry(app, view, ids);
+});

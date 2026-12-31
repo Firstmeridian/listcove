@@ -12,6 +12,7 @@ import {
   type RefObject,
   type Ref,
 } from "react";
+import { categorySearchKey } from "./category-labels";
 import { useActivation } from "./activation";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import {
@@ -309,12 +310,16 @@ export function Picker({
   const missing = selectedIds.size - names.length;
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
-  const needle = search.trim().toLocaleLowerCase();
+  const needle = labels
+    ? categorySearchKey(search)
+    : search.trim().toLocaleLowerCase();
   const matches = open
     ? items.filter((x) => {
         if (x.exactOnly) return x.id.toLowerCase() === needle;
         if (x.terms) return x.terms.includes(needle);
-        const name = display(x).toLocaleLowerCase();
+        const name = labels
+          ? categorySearchKey(display(x))
+          : display(x).toLocaleLowerCase();
         return (
           name.includes(needle) || name.replaceAll("_", " ").includes(needle)
         );
@@ -329,6 +334,7 @@ export function Picker({
   const optionPress = (item: Category) => {
     const { onClick, ...press } = guard(() => [
       item.id,
+      item.name,
       display(item),
       item.qualifiers?.[lang]?.group_id,
       selectedIds.has(item.id),

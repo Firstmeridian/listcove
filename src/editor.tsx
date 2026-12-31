@@ -11,11 +11,12 @@ import {
 } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
 import {
-  choiceLabels,
+  editorTagLabels,
   listEvidence,
   editorListLabels,
   useCategoryLabels,
 } from "./category-labels";
+import { useTagDecisions } from "./tag-decisions";
 import { useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
@@ -58,6 +59,7 @@ import {
   observe,
   ordinaryVersion,
   propose,
+  receiptSource,
   retryOverlaps,
   sameQualifiers,
   type EditorSnapshot,
@@ -213,8 +215,9 @@ export function Editor({
     [catalog, newTags],
   );
   const tagLabels = useMemo(
-    () => (newTags.length ? choiceLabels(tagChoices, lang) : labels.tags),
-    [newTags, tagChoices, lang, labels.tags],
+    () =>
+      newTags.length ? editorTagLabels(tagChoices, labels.tags) : labels.tags,
+    [newTags, tagChoices, labels.tags],
   );
   const savedTags = useMemo(
     () => effectiveTags(original?.tag_ids ?? [], catalog.deleted),
@@ -225,6 +228,13 @@ export function Editor({
     [chosenTags, catalog],
   );
   const deletedCount = chosenTags.length - tags.length;
+  const tagDecision = useTagDecisions(
+    savedTags,
+    tags,
+    newTags,
+    labels.tagEvidence,
+  );
+  const [checkSource, setCheckSource] = useState(false);
   const [important, setImportant] = useState(
     original?.priority === "important",
   );
@@ -448,6 +458,10 @@ export function Editor({
     )
       return;
     if (retry) return replay(false);
+    if (tagDecision.stale.size || checkSource) {
+      setExpanded(true);
+      return;
+    }
     if (deadline.error || alarm.error) {
       setExpanded(true);
       return;
@@ -472,9 +486,7 @@ export function Editor({
     }
     const newList = newLists.find((x) => x.id === effectiveList);
     const selected = new Set(tags);
-    const existing = new Set(savedTags);
     const freshTags = newTags.filter((x) => selected.has(x.id));
-    const fresh = new Set(freshTags.map((x) => x.id));
     const nextDue: Due | null =
       dueMode === "time"
         ? (deadline.intent ?? null)
@@ -499,8 +511,7 @@ export function Editor({
               JSON.stringify(original[key as keyof Task])),
       ),
     );
-    fields.add_tags = tags.filter((id) => !fresh.has(id) && !existing.has(id));
-    fields.remove_tags = savedTags.filter((id) => !selected.has(id));
+    Object.assign(fields, tagDecision.delta);
     const body: SaveBody = {
       ...(original
         ? {
@@ -516,39 +527,50 @@ export function Editor({
       [];
     if (task && task.active_list !== undefined) {
       targets.push([task.list_id, task.active_list]);
-    } else if (task && (newList || task.list_id !== effectiveList)) {
+    } else if (task) {
       // A successful creation can precede both directory reads. Only the
       // accepted receipt for this exact task and list can supply the name.
       // The host must still reject a rename or newly ambiguous source.
-      const source = seen.accepted;
-      if (
-        source?.id !== task.id ||
-        source.list !== task.list_id ||
-        !source.name ||
-        source.qualifier !== undefined
-      ) {
-        setError(
-          t(
-            "正在核对原清单，请稍后再保存归属修改。",
-            "Checking the original list. Try saving the move again shortly.",
-          ),
-        );
-        refresh();
+      const source = receiptSource(seen, task, snapshot, lang);
+      if (!source) {
+        setCheckSource(true);
+        refresh("verify");
         return;
       }
-      targets.push([task.list_id, { name: source.name }]);
+      targets.push([task.list_id, source]);
     }
     if (!newList && task?.list_id !== effectiveList) {
       const selectedList = lists.find((l) => l.id === effectiveList);
-      if (selectedList) targets.push([effectiveList, selectedList]);
+      if (!selectedList) {
+        setExpanded(true);
+        setError(
+          t(
+            "此清单已不可用，请重新选择清单。",
+            "This list is unavailable. Choose another list.",
+          ),
+        );
+        return;
+      }
+      targets.push([effectiveList, selectedList]);
     }
     const input = {
       ...body,
       ...listEvidence(lang, targets),
+      ...tagDecision.evidence,
       idempotency_key: crypto.randomUUID(),
       ...scopeOwner(snapshot),
     };
-    if (task) setReview(propose(seen, task, input, lists, lang));
+    if (task)
+      setReview(
+        propose(
+          seen,
+          task,
+          input,
+          lists,
+          lang,
+          !newList || listLabels.get(newList.id) === newList.name,
+        ),
+      );
     void send({
       input,
       intent: intent(),
@@ -625,6 +647,7 @@ export function Editor({
         setNewLists([]);
       }
       if (!keep.has("tag_ids")) {
+        tagDecision.reset();
         setTags(next.tag_ids);
         setNewTags([]);
       }
@@ -896,7 +919,10 @@ export function Editor({
                 items={tagChoices}
                 labels={tagLabels}
                 selected={tags}
-                change={(ids) => editField(setTags, ids)}
+                change={(ids) => {
+                  tagDecision.choose(ids);
+                  editField(setTags, ids);
+                }}
                 multiple
                 createLabel={t("新增标签", "New tag")}
                 createDraft={tagName}
@@ -1088,6 +1114,9 @@ export function Editor({
                   effectiveList,
                   listLabels.get(effectiveList),
                   labels.targets.get(effectiveList),
+                  ...(retry
+                    ? [retry.input.idempotency_key]
+                    : tagDecision.intent),
                 ])}
                 disabled={
                   retryConflict ||
@@ -1098,6 +1127,57 @@ export function Editor({
                 }
               >
                 {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
+              </button>
+            </div>
+          )}
+          {checkSource && (
+            <div role="status" className="conflict">
+              {task?.active_list === undefined ? (
+                t(
+                  "正在核对原清单，尚未保存。",
+                  "Checking the original list. Changes have not been saved.",
+                )
+              ) : (
+                <>
+                  {t("请核对原清单", "Review the original list")} ·{" "}
+                  {listLabels.get(task.list_id) ??
+                    t("未归属清单", "Unassigned")}
+                  <button
+                    type="button"
+                    disabled={readFailed}
+                    {...guard(
+                      () => [
+                        task.id,
+                        task.list_id,
+                        task.active_list && labels.identity(task.active_list),
+                      ],
+                      () => setCheckSource(false),
+                    )}
+                  >
+                    {t("确认原清单", "Confirm original list")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {!detached && !retry && tagDecision.stale.size > 0 && (
+            <div role="status" className="conflict">
+              {t(
+                "标签已变化，请核对后重新选择。",
+                "Tags changed. Review them and select again.",
+              )}
+              <button
+                type="button"
+                disabled={inputLocked}
+                {...guard(
+                  () => tagDecision.intent,
+                  () => {
+                    setTags(tagDecision.revert());
+                    setError("");
+                  },
+                )}
+              >
+                {t("撤回失效的标签更改", "Undo outdated tag changes")}
               </button>
             </div>
           )}

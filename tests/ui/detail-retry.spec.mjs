@@ -724,14 +724,24 @@ for (const renamed of [false, true]) {
           });
         await notes.fill("连续保存");
         const read = app.observeReply("get_task", same);
+        const before = await facts(app, task.id);
+        const observation = app.observeReply("save_task", same).then(
+          () => "saved",
+          (e) => e.message,
+        );
         await save.click();
+        expect(await observation).toBe(renamed ? "stale_version" : "saved");
         next = await read;
         expect(next).toMatchObject({
           id: task.id,
-          notes: "连续保存",
+          notes: renamed ? "B" : "连续保存",
           list_id: prior.list_id,
           active_list: { name: renamed ? "外部改名" : name },
         });
+        if (renamed) {
+          expect(await facts(app, task.id)).toEqual(before);
+          await expect(notes).toHaveValue("连续保存");
+        }
         list = next.active_list;
         expect(app.requests("save_task")[1].expected_version).toBe(
           prior.version,
@@ -746,6 +756,10 @@ for (const renamed of [false, true]) {
       if (renamed) {
         await expect(add).toBeDisabled();
         await check.click();
+        const current = app.observeReply("save_task", same);
+        await save.click();
+        next = await current;
+        expect(next.notes).toBe("连续保存");
       }
       const write = app.observeReply("add_step", same);
       await add.click();

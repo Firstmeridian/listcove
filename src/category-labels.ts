@@ -4,8 +4,15 @@ import { labelOf, type Category, type Lang, type WorkspaceMeta } from "./model";
 // Compute ambiguity across the whole live directory, before filtering, searching
 // or limiting the menu. No display string is ever used as an ID or saved name.
 // The browser can render distinct whitespace or Unicode encodings alike.
-const visibleKey = (label: string) =>
+export const visibleKey = (label: string) =>
   label.normalize("NFC").replace(/\s+/gu, " ").trim();
+// Only category comparisons ignore these two verified zero-width lookalikes.
+// Search, local drafts and conflict hints must agree with the host's keys.
+export const categoryKey = (text: string) =>
+  visibleKey(text.replace(/[\u200b\u2060]/gu, ""));
+export const categorySearchKey = (text: string) =>
+  categoryKey(text).toLocaleLowerCase();
+
 function collisions(values: Iterable<string>) {
   const seen = new Set<string>(),
     repeated = new Set<string>();
@@ -70,30 +77,51 @@ export function rowHints<T extends { id: string }>(
   return hints;
 }
 
-function withId(id: string, label: string, used: Set<string>) {
+function withId(
+  id: string,
+  label: string,
+  used: Set<string>,
+  key = visibleKey,
+) {
   const short = id.replace(/^draft-/, "").slice(0, 8);
   let name = label + " · " + short;
-  if (used.has(visibleKey(name))) name = label + " · " + id;
-  while (used.has(visibleKey(name))) name += "·";
-  used.add(visibleKey(name));
+  if (used.has(key(name))) name = label + " · " + id;
+  while (used.has(key(name))) name += "·";
+  used.add(key(name));
   return name;
 }
 
-// Groups and tags only. Live list paths always come from the host.
-export function choiceLabels(items: Category[], lang: Lang, reserved?: string) {
+export type CategoryEvidence = { name: string; label: string };
+
+// Keep the same displayed and original names available to the UI and the
+// command builder. The host computes live overrides on the full directory.
+function liveChoices(items: Category[], overrides?: Record<string, string>) {
   const labels = new Map<string, string>();
-  for (const item of items) {
-    if (!item.deleted) labels.set(item.id, labelOf(item, lang));
+  const names = new Map<string, string>();
+  for (const { id, name, deleted } of items) {
+    if (deleted) continue;
+    labels.set(id, overrides?.[id] ?? name);
+    names.set(id, name);
   }
-  const duplicates = collisions(labels.values());
-  if (reserved) duplicates.add(reserved);
-  if (!duplicates.size) return labels;
-  const used = new Set(Array.from(labels.values(), visibleKey));
-  for (const [id, label] of labels) {
-    if (duplicates.has(visibleKey(label)))
-      labels.set(id, withId(id, label, used));
-  }
-  return labels;
+  const evidence = (id: string): CategoryEvidence | undefined => {
+    const name = names.get(id),
+      label = labels.get(id);
+    return name !== undefined && label !== undefined
+      ? { name, label }
+      : undefined;
+  };
+  return { labels, evidence };
+}
+
+// Only an editor knows about local drafts. Keep their temporary labels out
+// of live tag evidence, including when a draft equals an existing short code.
+export function editorTagLabels(
+  choices: Category[],
+  live: ReadonlyMap<string, string>,
+) {
+  return editorLabels(
+    new Map(choices.map((item) => [item.id, live.get(item.id) ?? item.name])),
+  );
 }
 
 // Only listChoices includes drafts. Field recovery must use the same
@@ -116,14 +144,26 @@ export function editorListLabels(
   const labels = new Map(
     choices.map((item) => [item.id, listLabel(item, lang)]),
   );
-  const used = new Set(Array.from(labels.values(), visibleKey));
-  const seen = new Set([lang === "en" ? "Unassigned" : "未归属清单"]);
+  return editorLabels(
+    labels,
+    current,
+    lang === "en" ? "Unassigned" : "未归属清单",
+  );
+}
+
+function editorLabels(
+  labels: Map<string, string>,
+  current?: string,
+  reserved?: string,
+) {
+  const used = new Set(Array.from(labels.values(), categoryKey));
+  const seen = new Set(reserved ? [reserved] : []);
   if (current && labels.has(current))
-    seen.add(visibleKey(labels.get(current)!));
+    seen.add(categoryKey(labels.get(current)!));
   for (const [id, label] of labels) {
     if (id === current) continue;
-    const key = visibleKey(label);
-    if (seen.has(key)) labels.set(id, withId(id, label, used));
+    const key = categoryKey(label);
+    if (seen.has(key)) labels.set(id, withId(id, label, used, categoryKey));
     else seen.add(key);
   }
   return labels;
@@ -134,7 +174,7 @@ export function listEvidence(
   lang: Lang,
   entries: [string, ListRef | null | undefined][],
   observedAt?: string,
-  group?: { id: string; label?: string },
+  group?: { id: string; name?: string; label?: string },
 ) {
   if (!entries.length && !group) return {};
   const items = Object.fromEntries(
@@ -161,7 +201,11 @@ export function listEvidence(
 }
 export function listIdentity(list: ListRef, lang: Lang) {
   const qualifier = list.qualifiers?.[lang];
-  return JSON.stringify([list.name, qualifier?.label, qualifier?.group_id]);
+  return JSON.stringify([
+    list.name,
+    qualifier?.label,
+    ...(qualifier?.group_id === undefined ? [] : [qualifier.group_id]),
+  ]);
 }
 
 export function listLabel(
@@ -171,10 +215,16 @@ export function listLabel(
   return list.qualifiers?.[lang]?.label ?? labelOf(list, lang);
 }
 export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
-  const groups = choiceLabels(
+  const { labels: groups, evidence: groupEvidence } = liveChoices(
     data?.groups ?? [],
-    lang,
-    lang === "en" ? "Ungrouped" : "无分组",
+    data?.category_labels?.groups[lang],
+  );
+  const { labels: tags, evidence: tagEvidence } = liveChoices(
+    data?.tags ?? [],
+    data?.category_labels?.tags,
+  );
+  const groupTargets = new Map(
+    Array.from(groups.keys(), (id) => [id, JSON.stringify(groupEvidence(id))]),
   );
   const active = new Map<string, Category>();
   const lists = new Map<string, string>();
@@ -191,10 +241,13 @@ export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
       lang,
       ids.map((id) => [id, active.get(id)]),
       undefined,
-      groupId ? { id: groupId, label: groups.get(groupId) } : undefined,
+      groupId ? { id: groupId, ...groupEvidence(groupId) } : undefined,
     );
   return {
     groups,
+    groupTargets,
+    groupEvidence,
+    lang,
     lists,
     targets,
     forLists,
@@ -203,7 +256,8 @@ export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
       expected_list_name: active.get(id)?.name ?? null,
       ...forLists([id]),
     }),
-    tags: choiceLabels(data?.tags ?? [], lang),
+    tags,
+    tagEvidence,
   };
 }
 

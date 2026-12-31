@@ -379,7 +379,7 @@ export function TaskExtras({
     ...listEvidence(
       lang,
       [[task.list_id, currentList]],
-      currentList && !currentList.qualifiers?.[lang]
+      currentList && currentList.qualifiers?.[lang]?.group_id === undefined
         ? (currentList.observed_at ?? snapshot.revision)
         : undefined,
     ),

@@ -146,8 +146,12 @@ export function useActivation(
             element.focus({ preventScroll: true });
             if (document.activeElement === element) element.click();
             else held.current.delete(element);
-          } else if (!up.composedPath().includes(node))
+          } else if (!up.composedPath().includes(node)) {
             held.current.delete(element);
+            // An inserted row can move a held button away from a stationary
+            // pointer. Report the invalidated decision even without a click.
+            if (press.changed) interrupt();
+          }
         },
         { capture: true, signal: monitor.signal },
       );

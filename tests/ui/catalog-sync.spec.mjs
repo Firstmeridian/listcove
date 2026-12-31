@@ -79,7 +79,9 @@ for (const edited of [false, true])
               expected_version: list.version,
               expected_lists: {
                 ...reviewedList(list).expected_lists,
-                ...(moveHere && { group: { id: to.id, label: to.name } }),
+                ...(moveHere && {
+                  group: { id: to.id, name: to.name, label: to.name },
+                }),
               },
               ...(moveHere ? { group_id: to.id } : { name: "新名称" }),
             },
@@ -188,9 +190,13 @@ test("逐字段核对分类冲突，改名保留分组候选，旧确认不能�
   await expect(rows.getByRole("combobox")).toBeDisabled();
   await rows.getByLabel("新名称").fill("本地核对");
   await button(rows, "保存").click();
+  // A conflict can reappear while the directory still has the previous
+  // name. Make this decision on the post-rename row before changing it again.
+  await expect(rows).toContainText("本地核对");
   await expect(group).toBeVisible();
   expect((await byId(app, list)).conflicts).toEqual(afterName.conflicts);
   await rows.getByRole("radio", { name: "工作" }).check();
+  await expect(group).toBeEnabled();
   const newer = await call("rename_list", {
     id: list.id,
     name: "更新后的清单",

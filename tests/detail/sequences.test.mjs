@@ -5,6 +5,7 @@ import {
   confirm,
   finishSave,
   initialReview,
+  receiptSource,
   observe,
   ordinaryVersion,
   propose,
@@ -281,5 +282,49 @@ test("a follow-up note save cannot lose the chosen list while metadata is in fli
         : undefined,
       order,
     );
+  }
+});
+
+test("receipt-only source evidence is scoped to one owner, task, language and sufficient name", () => {
+  const a = category("A"),
+    b = category("B");
+  const create = saved(task, {}, "v2", { name: b.name });
+  create.input.expected_workspace_id = "w";
+  create.input.expected_writer_id = "alpha";
+  create.task.list_id = b.id;
+  const before = detail(task, a),
+    owner = { workspace_id: "w", writer_id: "alpha" };
+  const current = applyCommit(before, create, { lists: [a], catalog });
+  for (const simple of [true, false]) {
+    let review = propose(
+      observe(initialReview, before, true),
+      before,
+      create.input,
+      [a],
+      "zh-CN",
+      simple,
+    );
+    review = finishSave(review, create, current);
+    assert.deepEqual(
+      receiptSource(review, current, owner, "zh-CN"),
+      simple ? { name: "B" } : undefined,
+    );
+    for (const identity of [{ writer_id: "beta" }, { workspace_id: "other" }])
+      assert.equal(
+        receiptSource(review, current, { ...owner, ...identity }, "zh-CN"),
+        undefined,
+      );
+    for (const change of [
+      { id: "other" },
+      { list_id: "other" },
+      { active_list: null },
+      { title: "Changed" },
+    ])
+      assert.equal(
+        receiptSource(review, { ...current, ...change }, owner, "zh-CN"),
+        undefined,
+      );
+    assert.equal(receiptSource(review, current, owner, "en"), undefined);
+    assert.equal(writeBasis(review, current), undefined);
   }
 });

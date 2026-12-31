@@ -24,6 +24,8 @@ ABOUT = ("about-click", "about-escape")
 DRAG = ("drag-reorder", "drag-note", "drag-pending")
 DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-rename", "retry-name",
           "row-rename", "row-unrelated", "row-qualified", "row-unique", "label-list", "label-tag")
+CHOICES = ("choice-list-other", "choice-list-swap", "choice-list-back",
+           "choice-tag-other", "choice-tag-swap", "choice-tag-back", "choice-tag-remove", "choice-tag-retain")
 COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
@@ -76,6 +78,16 @@ def run_case(tmp, driver, mode):
         peer = (dict(op="reorder", input=dict(list_id=list_id, order=[ids[1], ids[0], ids[2]]))
                 if mode == "drag-reorder" else dict(op="update_task", input=dict(id=ids[0], notes="later")))
         commands.update({"test_merge_peer", "reorder"})
+    elif mode in CHOICES:
+        _, kind, change = mode.split("-")
+        first = seed("create_" + kind, name="工作")["id"]
+        second = seed("create_" + kind, name="私人")["id"]
+        witness = seed("create_list", name="WK-zero")["id"]
+        initial = {"remove": [first, second], "retain": [first]}.get(change, [])
+        task = seed("save_task", task={"title": "WK-选择", "add_tags": initial})
+        context = dict(kind=kind, change=change, first=first, second=second, witness=witness,
+                       id=task["id"], version=task["version"])
+        commands.update({"rename_tag", "rename_list"})
     elif mode in DETAIL:
         if mode in ("row-qualified", "row-unique"):
             group = seed("create_group", name="Work")
@@ -110,7 +122,8 @@ def run_case(tmp, driver, mode):
                       + ((HERE / "invitations.js").read_text(encoding="utf-8") if invitation else "")
                       + (HERE / "enter.js").read_text(encoding="utf-8"),
                       encoding="utf-8")
-    writes = []
+    writes, selections = [], []
+    progress = {}
 
     # Serialize requests to the same Rust host. Only the isolated test page
     # may call the small subset of commands needed to exercise this form.
@@ -135,12 +148,16 @@ def run_case(tmp, driver, mode):
             if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
                                  "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder"):
                 writes.append(request["op"])
+            progress.update(command=request["op"], response="pending")
+            if mode in CHOICES and request["op"] == "save_task":
+                selections.append(request["input"])
             if invitation:
                 body = pairing.dispatch(request)
             else:
                 host.stdin.write(json.dumps(request).encode() + b"\n")
                 host.stdin.flush()
                 body = host.stdout.readline()
+            progress["response"] = "error" if "error" in json.loads(body) else "ok"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -172,16 +189,23 @@ def run_case(tmp, driver, mode):
             worker.start()
             try:
                 focus = ["--focus"] if mode.startswith("row-") else []
-                trace = json.loads(subprocess.check_output([tmp / "enter", script, origin, *focus], timeout=35))
+                process = subprocess.run([tmp / "enter", script, origin, *focus], stdout=subprocess.PIPE, timeout=35)
+                if process.returncode == 3 and process.stdout:
+                    trace = dict(json.loads(process.stdout), timeout=True, progress=progress, writes=writes)
+                else:
+                    process.check_returncode()
+                    trace = json.loads(process.stdout)
             finally:
                 server.shutdown()
                 worker.join()
     if host.returncode:
         raise RuntimeError(f"Rust host exited with code {host.returncode}")
+    if trace.get("timeout"):
+        return trace
     if invitation:
         # Only structural evidence leaves the isolated WebView.
         return {**pairing.facts, **{k: v for k, v in trace.items() if isinstance(v, (int, bool))},
-                "errors": len(trace["errors"]), "webkit": trace["webkit"]}
+                "errors": len(trace["errors"]), "webkit": trace["webkit"], "events": trace["events"]}
     if mode in REVOKE:
         clients = driver_input(driver, workspace, {"op": "ai_state", "input": {}})["clients"]
         trace.update(remaining=len(clients), writes=writes)
@@ -192,6 +216,22 @@ def run_case(tmp, driver, mode):
         view, = seed("workspace_meta")["views"]
         trace.update(writes=writes, order="".join("ABC"[ids.index(i)] for i in view["order"]),
                      notes=next(t["notes"] for t in tasks if t["id"] == ids[0]))
+    elif mode in CHOICES:
+        root, = tasks
+        current = second if change in ("swap", "remove") else first
+        tag = kind == "tag"
+        added = [current] if tag and change not in ("remove", "retain") else []
+        removed = [second] if change == "remove" else []
+        final_tags = added or ([first] if initial else [])
+        final_list = "inbox" if tag else current
+        events = seed("history", id=root["id"])["events"]
+        trace.update(writes=writes, updates=sum(event["op"] == "update_task" for event in events),
+                     original_target=(first in root["tag_ids"] if tag else root["list_id"] == first),
+                     recipient=all(item["id"] == task["id"] and item["task"]["add_tags"] == added
+                                   and item["task"]["remove_tags"] == removed
+                                   and item["task"].get("list_id", "inbox") == final_list for item in selections),
+                     persisted=(root["id"] == task["id"] and root["notes"] == "WK-note"
+                                and root["tag_ids"] == final_tags and root["list_id"] == final_list))
     elif mode in DETAIL:
         root, = tasks
         if mode.startswith("label-"):
@@ -280,91 +320,121 @@ def verify_drag(mode, trace):
         raise RuntimeError(f"Unexpected pointer origin or persisted order at {mode}")
 
 
+def verify_choice(mode, trace):
+    _, kind, change = mode.split("-")
+    cancel = change not in ("other", "retain")
+    expected = ["私人" if change == "remove" else "工作",
+                "工作" if change in ("other", "remove") else "私人"]
+    if change == "back":
+        expected.append("工作")
+    if cancel:
+        expected.append(expected[0])
+    if (trace["errors"] or trace["keys"] or trace["cancelled"] != cancel
+            or trace["labels"] != expected or trace["firstSubmits"] != int(not cancel)
+            or trace["firstCalls"] != int(not cancel) or (cancel and not trace["unchanged"])
+            or trace["submits"] != 1 or trace["writes"] != ["save_task"]
+            or trace["gesture"] != ["mousedown", "mouseup", "click"] * (1 + int(cancel))
+            or not trace["persisted"] or not trace["recipient"] or trace["updates"] != 1
+            or (cancel and (not trace.get("noteKept") or (kind == "tag" and not trace.get("changed"))))):
+        raise RuntimeError(f"Unexpected selection or save after a directory change at {mode}")
+
+
+def verify(mode, trace):
+    if trace.get("timeout"):
+        raise TimeoutError(f"WKWebView timed out at {mode}")
+    if mode in CASES:
+        kind = CASES[mode]
+        expected = int(mode == "title")
+        if (trace["errors"] or trace["keys"] != [["Enter", True, kind, True]]
+                or trace["submits"] != expected or trace["save_requests"] != expected
+                or trace["saved_titles"] != (["WK-Enter-title"] if expected else [])):
+            raise RuntimeError(f"Unexpected Enter behavior at {mode}")
+    elif mode in SPACE:
+        verify_space(mode, trace)
+    elif mode in DETAIL:
+        verify_detail(mode, trace)
+    elif mode in DRAG:
+        verify_drag(mode, trace)
+    elif mode in CHOICES:
+        verify_choice(mode, trace)
+    elif mode in invitations.MODES:
+        invitations.verify(mode, trace)
+    elif mode in (*REVOKE, *ABOUT):
+        if trace["errors"] or trace["submits"]:
+            raise RuntimeError(f"Unexpected error or submit at {mode}")
+        if mode in REVOKE:
+            twice = mode == "revoke-twice"
+            repeats = [False] if mode == "revoke-once" else [False, mode == "revoke-held"]
+            if (trace["repeats"] != repeats
+                    or any(key != "Enter" or not same or not trusted for key, same, _, trusted in trace["keys"])
+                    or trace["writes"] != (["ai_revoke"] if twice else [])
+                    or trace["remaining"] != int(not twice)):
+                raise RuntimeError(f"Unexpected revocation at {mode}")
+        elif (trace["draft"] != ["Draft", "Unconfirmed"] or trace["save_requests"] or trace["saved_titles"]
+              or (mode == "about-click" and not trace.get("trustedClick"))
+              or (mode == "about-escape" and trace["keys"] != [["Escape", True, "button", True]])):
+            raise RuntimeError(f"Unexpected draft or focus at {mode}")
+    elif mode in EDIT:
+        if trace["errors"] or any(not same or not trusted for _, same, _, trusted in trace["keys"]):
+            raise RuntimeError(f"Unexpected input events at {mode}")
+        if mode == "ime-collapse":
+            if (not trace.get("marked") or trace["submits"] != 1 or trace["writes"] != ["save_task"]
+                    or trace["saved"] != [("x", "候選", None)]):
+                raise RuntimeError("Interrupted composition changed the submitted task")
+            return
+        valid = mode == "interval-1e02"
+        partial = mode == "until-partial"
+        (_, _, saved), = trace["saved"]
+        keys = ["Backspace"] if partial else list(mode.split("-")[1])
+        if (trace["submits"] or [event[0] for event in trace["keys"]] != keys
+                or trace["partial"] != partial or trace["writes"] != (["set_recurrence"] if valid else [])
+                or saved["interval"] != (100 if valid else 1) or saved["until"] != "2027-01-02"):
+            raise RuntimeError(f"Unexpected recurrence edit at {mode}")
+    else:
+        raise ValueError(f"Unknown native case {mode}")
+
+
 def main():
+    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--receipt", type=Path, help="New JSON evidence file")
+    parser.add_argument("--receipt", type=Path, help="New JSON evidence file, also on failure")
+    parser.add_argument("--case", choices=modes, help="Isolate a single case for diagnosis")
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("Requires a macOS desktop session and Xcode Command Line Tools")
     if args.receipt and args.receipt.exists():
         parser.error("Choose a new receipt path")
+    selected = (args.case,) if args.case else modes
     with tempfile.TemporaryDirectory(prefix="listcove-enter-") as directory:
         tmp = Path(directory).resolve()
         driver = build(tmp)
         result = {"platform": platform.platform(), "driver_sha256": file_sha256(driver),
                   "assets": {p.name: file_sha256(p) for p in sorted((tmp / "dist/assets").iterdir()) if p.is_file()},
-                  "cases": {}}
-        for mode, kind in CASES.items():
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            expected = int(mode == "title")
-            if (trace["errors"] or trace["keys"] != [["Enter", True, kind, True]]
-                    or trace["submits"] != expected or trace["save_requests"] != expected
-                    or trace["saved_titles"] != (["WK-Enter-title"] if expected else [])):
-                raise RuntimeError(f"Unexpected Enter behavior at {mode}")
-        for mode in SPACE:
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            verify_space(mode, trace)
-        for mode in DETAIL:
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            verify_detail(mode, trace)
-        for mode in DRAG:
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            verify_drag(mode, trace)
-        for mode in invitations.MODES:
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            invitations.verify(mode, trace)
-        for mode in (*REVOKE, *ABOUT):
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            if trace["errors"] or trace["submits"]:
-                raise RuntimeError(f"Unexpected error or submit at {mode}")
-            if mode in REVOKE:
-                twice = mode == "revoke-twice"
-                repeats = [False] if mode == "revoke-once" else [False, mode == "revoke-held"]
-                if (trace["repeats"] != repeats
-                        or any(key != "Enter" or not same or not trusted for key, same, _, trusted in trace["keys"])
-                        or trace["writes"] != (["ai_revoke"] if twice else [])
-                        or trace["remaining"] != int(not twice)):
-                    raise RuntimeError(f"Unexpected revocation at {mode}")
-            elif (trace["draft"] != ["Draft", "Unconfirmed"] or trace["save_requests"] or trace["saved_titles"]
-                  or (mode == "about-click" and not trace.get("trustedClick"))
-                  or (mode == "about-escape" and trace["keys"] != [["Escape", True, "button", True]])):
-                raise RuntimeError(f"Unexpected draft or focus at {mode}")
-        for mode in EDIT:
-            trace = run_case(tmp, driver, mode)
-            result["cases"][mode] = trace
-            print(mode, trace, flush=True)
-            if trace["errors"] or any(not same or not trusted for _, same, _, trusted in trace["keys"]):
-                raise RuntimeError(f"Unexpected input events at {mode}")
-            if mode == "ime-collapse":
-                if (not trace.get("marked") or trace["submits"] != 1 or trace["writes"] != ["save_task"]
-                        or trace["saved"] != [("x", "候選", None)]):
-                    raise RuntimeError("Interrupted composition changed the submitted task")
-                continue
-            valid = mode == "interval-1e02"
-            partial = mode == "until-partial"
-            (_, _, saved), = trace["saved"]
-            keys = ["Backspace"] if partial else list(mode.split("-")[1])
-            if (trace["submits"] or [event[0] for event in trace["keys"]] != keys
-                    or trace["partial"] != partial or trace["writes"] != (["set_recurrence"] if valid else [])
-                    or saved["interval"] != (100 if valid else 1) or saved["until"] != "2027-01-02"):
-                raise RuntimeError(f"Unexpected recurrence edit at {mode}")
-        if args.receipt:
-            args.receipt.parent.mkdir(parents=True, exist_ok=True)
-            with args.receipt.open("x", encoding="utf-8") as fp:
-                json.dump(result, fp, indent=2)
-                fp.write("\n")
+                  "selected": selected, "cases": {}}
+        try:
+            for mode in selected:
+                trace = {}
+                trace = run_case(tmp, driver, mode)
+                verify(mode, trace)
+                # The assertion consumes the exact scripted keys. Retain only
+                # structural evidence, even for a successful run.
+                trace.pop("keys", None)
+                result["cases"][mode] = trace
+                print(mode, "passed", flush=True)
+        except BaseException as error:
+            keys = ("events", "webkit", "writes", "submits", "progress")
+            failure = {key: trace[key] for key in keys if key in trace}
+            failure.update(mode=mode, error=type(error).__name__,
+                           stage="verify" if trace and not trace.get("timeout") else "run")
+            result["failure"] = failure
+            print(json.dumps(failure), file=sys.stderr, flush=True)
+            raise
+        finally:
+            if args.receipt:
+                args.receipt.parent.mkdir(parents=True, exist_ok=True)
+                with args.receipt.open("x", encoding="utf-8") as fp:
+                    json.dump(result, fp, indent=2)
+                    fp.write("\n")
 
 
 if __name__ == "__main__":

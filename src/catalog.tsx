@@ -15,7 +15,11 @@ import {
   type WorkspaceMeta,
 } from "./model";
 import { PageHelp } from "./page-help";
-import { useCategoryLabels } from "./category-labels";
+import {
+  categoryKey,
+  categorySearchKey,
+  useCategoryLabels,
+} from "./category-labels";
 import { useActivation } from "./activation";
 
 function CategoryHelp() {
@@ -49,22 +53,97 @@ function CategoryHelp() {
   );
 }
 
+// Single and repeated spaces collapse in a label. Composed and decomposed
+// characters can render identically too. Compare code points at the first
+// difference; never use a display hint as the value to resolve.
+function conflictNames(
+  values: (string | null)[],
+  t: ReturnType<typeof useText>,
+) {
+  const groups = new Map<string, string[]>();
+  for (const value of values) {
+    if (value === null) continue;
+    const key = categoryKey(value);
+    const group = groups.get(key);
+    if (group) group.push(value);
+    else groups.set(key, [value]);
+  }
+  const used = new Set(groups.keys());
+  const labels = new Map<string, string>();
+  for (const values of groups.values()) {
+    if (values.length < 2) continue;
+    const rows = values.sort().map((value) => Array.from(value));
+    let index = 0;
+    while (
+      index < rows[0].length &&
+      rows.every((row) => row[index] === rows[0][index])
+    )
+      index++;
+    values.forEach((value, i) => {
+      const symbol = rows[i][index];
+      const code =
+        symbol === undefined
+          ? t("末尾", "end")
+          : symbol === " "
+            ? t("空格", "space")
+            : "U+" +
+              symbol
+                .codePointAt(0)!
+                .toString(16)
+                .toUpperCase()
+                .padStart(4, "0");
+      const detail = t(
+        `第 ${index + 1} 位 ${code}`,
+        `Position ${index + 1} · ${code}`,
+      );
+      const base = value + " · " + detail;
+      let label = base;
+      for (let n = 2; used.has(categoryKey(label)); n++)
+        label = base + " · " + n;
+      labels.set(value, label);
+      used.add(categoryKey(label));
+    });
+  }
+  return labels;
+}
+
 function ConflictChoice({
+  target,
   field,
   candidates,
   busy,
   settle,
 }: {
+  target: string;
   field: "name" | "group_id";
   candidates: (string | null)[];
   busy: boolean;
-  settle: (value: string | null) => void;
+  settle: (value: string | null, retire: () => void) => void;
 }) {
   const t = useText(),
     id = useId(),
-    { groups } = useCategoryLabels();
-  const [choice, setChoice] = useState<string | null>();
+    { groups, groupTargets } = useCategoryLabels();
+  const { guard, interrupt, interruption, clearInterruption } = useActivation();
   const isGroup = field === "group_id";
+  const [selected, setSelected] = useState<{
+    value: string | null;
+    target: string;
+  }>();
+  const choice = selected?.value;
+  const choiceTarget = (value: string | null) =>
+    JSON.stringify([
+      target,
+      value,
+      isGroup && value && groupTargets.get(value),
+    ]);
+  const stale = !!selected && selected.target !== choiceTarget(selected.value);
+  useLayoutEffect(() => {
+    if (stale) {
+      setSelected(undefined);
+      interrupt();
+    }
+  }, [stale]);
+  const hints = isGroup ? null : conflictNames(candidates, t);
   const missing = (value: string | null) =>
     isGroup && value !== null && !groups.has(value);
   const options = candidates.every(missing)
@@ -83,31 +162,55 @@ function ConflictChoice({
               "Name conflict. Choose a name to keep.",
             )}
       </legend>
-      {options.map((value) => (
-        <label className="check" key={JSON.stringify(value)}>
-          <DraftChoice
-            type="radio"
-            name={id}
-            disabled={missing(value)}
-            checked={choice === value}
-            onChange={() => setChoice(value)}
-          />
-          {value === null
-            ? t("无分组", "Ungrouped")
-            : isGroup
-              ? (groups.get(value) ??
-                t("分组已删除", "Group deleted") + " · " + value)
-              : value}
-        </label>
-      ))}
+      {interruption}
+      {options.map((value) => {
+        const { onClick, ...press } = guard(() => [choiceTarget(value)]);
+        return (
+          <label
+            className="check"
+            key={JSON.stringify(value)}
+            {...press}
+            onClickCapture={onClick}
+          >
+            <DraftChoice
+              type="radio"
+              name={id}
+              disabled={missing(value)}
+              checked={choice === value}
+              onChange={(event) => {
+                if (event.nativeEvent.defaultPrevented) {
+                  event.currentTarget.checked = choice === value;
+                  return;
+                }
+                clearInterruption();
+                setSelected({ value, target: choiceTarget(value) });
+              }}
+            />
+            {value === null
+              ? t("无分组", "Ungrouped")
+              : isGroup
+                ? (groups.get(value) ??
+                  t("分组已删除", "Group deleted") + " · " + value)
+                : (hints?.get(value) ?? value)}
+          </label>
+        );
+      })}
       <button
         type="button"
         disabled={
-          choice === undefined || missing(choice) || !options.includes(choice)
+          stale ||
+          choice === undefined ||
+          missing(choice) ||
+          !options.includes(choice)
         }
-        onClick={() => {
-          if (choice !== undefined) settle(choice);
-        }}
+        {...guard(
+          () => [selected?.target],
+          () => {
+            if (choice !== undefined && !stale) {
+              settle(choice, () => setSelected(undefined));
+            }
+          },
+        )}
       >
         {isGroup
           ? t("确认分组", "Confirm group")
@@ -120,19 +223,22 @@ function ConflictChoice({
 // Only an explicit destination depends on the group label. Keep a separate
 // disabled option until the user selects again, even if the name changes back.
 const reselect = "review-group";
-function useDestination(groups: Map<string, string>, original?: string | null) {
+function useDestination(
+  targets: ReadonlyMap<string, string>,
+  original?: string | null,
+) {
   const [choice, setChoice] = useState<{ id: string; label?: string }>({
     id: "",
   });
   const id = choice.id;
   const stale =
-    id !== original && groups.has(id) && groups.get(id) !== choice.label;
+    id !== original && targets.has(id) && targets.get(id) !== choice.label;
   useLayoutEffect(() => {
     if (stale) setChoice({ id: reselect });
   }, [stale]);
   return [
     stale ? reselect : id,
-    (id: string) => setChoice({ id, label: groups.get(id) }),
+    (id: string) => setChoice({ id, label: targets.get(id) }),
   ] as const;
 }
 
@@ -150,8 +256,8 @@ function GroupSelect({
   change: (id: string) => void;
 }) {
   const t = useText();
-  const { groups } = useCategoryLabels();
-  const input = useCategorySelect(value, groups, reselect, change);
+  const { groups, groupTargets } = useCategoryLabels();
+  const input = useCategorySelect(value, groupTargets, reselect, change);
   const [held, hold] = useState<ReadonlySet<string>>();
   const ids = useMemo(() => {
     const options = new Set(held);
@@ -199,41 +305,77 @@ export function Catalog({
   const [kind, setKind] = useState<"tag" | "list" | "group">("tag"),
     [q, setQ] = useState(""),
     [name, setName] = useState(""),
-    [group, setGroup] = useDestination(labels.groups);
+    [group, setGroup] = useDestination(labels.groupTargets);
   const { guard, interruption } = useActivation();
   // A refresh may replace the row while its form or confirmation is open.
-  const [edited, setEdited] = useState<StoredCategory>(),
+  type Reviewed = StoredCategory & { target: string };
+  const [edited, setEdited] = useState<Reviewed>(),
     [newName, setNewName] = useState(""),
-    [newGroup, setNewGroup] = useDestination(labels.groups, edited?.group_id),
-    [remove, setRemove] = useState<StoredCategory>();
+    [newGroup, setNewGroup] = useDestination(
+      labels.groupTargets,
+      edited?.group_id,
+    ),
+    [remove, setRemove] = useState<Reviewed>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [retry, setRetry] = useState<Record<string, unknown>>();
   const nameInput = useDraftInput(name);
   const searchInput = useDraftInput(q);
   const renameInput = useDraftInput(newName);
-  const items = available(
-      kind === "tag" ? data.tags : kind === "list" ? data.lists : data.groups,
-    ),
-    groups = available(data.groups);
-  // Editing hides the original label. Keep the draft but retire its
-  // authority if any qualifier changed, even if it later changes back.
+  const items = useMemo(() => available(data[`${kind}s`]), [data, kind]);
+  const label = (item: StoredCategory) =>
+    labels[`${kind}s`].get(item.id) ?? item.name;
+  const target = (item: StoredCategory) =>
+    JSON.stringify([
+      data.workspace_id,
+      data.writer_id,
+      kind,
+      item.id,
+      item.version,
+      item.name,
+      label(item),
+      kind === "list" && labels.targets.get(item.id),
+    ]);
+  const review = (item: StoredCategory): Reviewed => ({
+    ...item,
+    target: target(item),
+  });
+  const basis = (item: StoredCategory, destination?: string | null) => ({
+    id: item.id,
+    expected_version: item.version,
+    ...(kind === "list"
+      ? labels.forLists([item.id], destination)
+      : {
+          expected_category: {
+            lang: labels.lang,
+            items: {
+              [item.id]:
+                kind === "tag"
+                  ? labels.tagEvidence(item.id)
+                  : labels.groupEvidence(item.id),
+            },
+          },
+        }),
+  });
+  // The selected ID and version may be unchanged while its name gains or
+  // loses a suffix. Retire only the outstanding decisions; retain user input.
   const [retired, setRetired] = useState(false);
   useLayoutEffect(() => {
-    if (kind !== "list") return;
-    const changed = (row: StoredCategory) =>
-      labels.identity(row) !== labels.targets.get(row.id);
+    const changed = (row: Reviewed) => {
+      const current = items.find((item) => item.id === row.id);
+      return !current || row.target !== target(current);
+    };
     if (edited && changed(edited)) setRetired(true);
     if (remove && changed(remove)) {
       setRemove(undefined);
       setError(
         t(
-          "清单已更改，请核对后再删除。",
-          "List changed. Review before deleting.",
+          "分类已更改，请核对后再删除。",
+          "Category changed. Review before deleting.",
         ),
       );
     }
-  }, [kind, labels, edited, remove]);
+  }, [items, labels, edited, remove]);
   const category = {
     tag: {
       title: t("新标签名称", "New tag name"),
@@ -263,26 +405,26 @@ export function Catalog({
       ),
     },
   }[kind];
-  const search = q.trim().toLowerCase();
-  const label = (c: StoredCategory) => labels[`${kind}s`].get(c.id) ?? c.name;
-  const categoryTarget = (item: StoredCategory) => [
-    item.id,
-    item.version,
-    label(item),
-    labels.targets.get(item.id),
-  ];
-  const visible = items.filter((c) => label(c).toLowerCase().includes(search));
+  const search = categorySearchKey(q);
+  const visible = search
+    ? items.filter((c) => categorySearchKey(label(c)).includes(search))
+    : items;
   const changedNotice = t(
-    "分类已更改，请取消当前操作，核对后再试。",
-    "This category changed. Cancel and review it before trying again.",
+    "分类已更改，请核对后再试。",
+    "This category changed. Review it before trying again.",
   );
-  const run = async (op: CatalogWrite, input: Record<string, unknown>) => {
+  const run = async (
+    op: CatalogWrite,
+    input: Record<string, unknown>,
+    retire?: () => void,
+  ) => {
     if (busy) return;
     const creating = op.startsWith("create_");
     setBusy(true);
     setError("");
     try {
       await call(op, { ...input, ...scopeOwner(data) });
+      retire?.();
       updated();
       if (creating) {
         setRetry(undefined);
@@ -305,6 +447,7 @@ export function Catalog({
         setRetry(undefined);
       }
       if (message === "workspace_changed") {
+        retire?.();
         refresh();
         setError(
           t(
@@ -333,6 +476,11 @@ export function Catalog({
           ),
         );
       } else if (/stale_version|not_found|category_conflict/.test(message)) {
+        // The rejection itself invalidates the confirmation, even while a
+        // newer directory read is still in flight.
+        retire?.();
+        if (op.startsWith("delete_")) setRemove(undefined);
+        if (op === "rename_tag" || op === "rename_group") setRetired(true);
         refresh();
         setError(changedNotice);
       } else setError(message);
@@ -354,7 +502,7 @@ export function Catalog({
     kind === "list" && !!id && !labels.groups.has(id);
   const edit = (item: StoredCategory) => {
     setRetired(false);
-    setEdited(item);
+    setEdited(review(item));
     setRemove(undefined);
     setError("");
     setNewName(item.name);
@@ -435,6 +583,11 @@ export function Catalog({
         <button
           key={retry ? "retry" : "submit"}
           className="primary"
+          {...guard(() =>
+            retry
+              ? [kind, "retry"]
+              : [kind, name, group, labels.groupTargets.get(group)],
+          )}
           disabled={
             busy || (!retry && (missingGroup(group) || !trimName(name)))
           }
@@ -490,22 +643,45 @@ export function Catalog({
                     return;
                   }
                   await run(`rename_${kind}`, {
-                    id: item.id,
-                    expected_version: edited.version,
-                    ...(kind === "list" &&
-                      labels.forLists([item.id], move ? newGroup : null)),
+                    ...basis(edited, move ? newGroup : null),
                     ...(rename ? { name: newName } : {}),
                     ...(move ? { group_id: newGroup || null } : {}),
                   });
                 }}
               >
-                {retired && !error && (
-                  <p role="status" className="meta">
-                    {t(
-                      "清单已更改。请保留需要的输入，取消后重新核对。",
-                      "List changed. Keep any input you need, then cancel and review.",
+                {retired && (
+                  <div className="inline wrap">
+                    <span role="status" className="meta">
+                      {t(
+                        "分类已更改，请核对当前对象",
+                        "Category changed. Review this item",
+                      )}{" "}
+                      · {label(item)}
+                    </span>
+                    {item.version === edited.version ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        {...guard(
+                          () => [target(item)],
+                          () => {
+                            setEdited(review(item));
+                            setRetired(false);
+                            setError("");
+                          },
+                        )}
+                      >
+                        {t("核对并继续", "Keep editing")}
+                      </button>
+                    ) : (
+                      <span className="meta">
+                        {t(
+                          "请保留需要的输入，取消后重新编辑。",
+                          "Copy any input you need, cancel and reopen the editor.",
+                        )}
+                      </span>
                     )}
-                  </p>
+                  </div>
                 )}
                 <input
                   {...renameInput}
@@ -521,7 +697,17 @@ export function Catalog({
                     disabled={busy || !!edited.conflicts?.group_id}
                   />
                 )}
-                <button disabled={busy || !canSave}>{t("保存", "Save")}</button>
+                <button
+                  disabled={busy || !canSave}
+                  {...guard(() => [
+                    target(item),
+                    newName,
+                    newGroup,
+                    move && labels.groupTargets.get(newGroup),
+                  ])}
+                >
+                  {t("保存", "Save")}
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -543,7 +729,7 @@ export function Catalog({
                   ) : (
                     <FolderTree size={16} />
                   )}{" "}
-                  {label(item)}{" "}
+                  <span>{label(item)}</span>{" "}
                   <small>
                     {counts ? (counts.get(item.id) ?? 0) : "—"}{" "}
                     {kind === "group"
@@ -568,14 +754,10 @@ export function Catalog({
                         <button
                           className="danger"
                           disabled={busy}
-                          onClick={() =>
-                            void run(`delete_${kind}`, {
-                              id: item.id,
-                              expected_version: remove.version,
-                              ...(kind === "list" &&
-                                labels.forLists([item.id])),
-                            })
-                          }
+                          {...guard(
+                            () => [target(item)],
+                            () => void run(`delete_${kind}`, basis(remove)),
+                          )}
                         >
                           {t("确认删除", "Confirm deletion")}
                         </button>
@@ -591,7 +773,7 @@ export function Catalog({
                           }
                           aria-label={t("编辑分类", "Edit category")}
                           {...guard(
-                            () => categoryTarget(item),
+                            () => [target(item)],
                             () => edit(item),
                           )}
                         >
@@ -602,9 +784,9 @@ export function Catalog({
                           disabled={busy}
                           aria-label={t("删除分类", "Delete category")}
                           {...guard(
-                            () => categoryTarget(item),
+                            () => [target(item)],
                             () => {
-                              setRemove(item);
+                              setRemove(review(item));
                               setError("");
                             },
                           )}
@@ -618,42 +800,35 @@ export function Catalog({
                 {(["name", "group_id"] as const).map((field) => {
                   const candidates = item.conflicts?.[field];
                   if (!candidates) return null;
-                  // A group's label can change independently of this list's
-                  // version. Discard a pending confirmation if choices change.
-                  const names =
-                    field === "group_id" &&
-                    candidates.map((v) => v && labels.groups.get(v));
                   return (
                     <ConflictChoice
-                      key={JSON.stringify([
-                        item.version,
-                        field,
-                        names,
-                        labels.targets.get(item.id),
-                      ])}
+                      key={field}
+                      target={target(item)}
                       field={field}
                       candidates={candidates}
                       busy={busy}
-                      settle={(candidate) =>
-                        void run("resolve_category", {
-                          id: item.id,
-                          expected_version: item.version,
-                          ...(kind === "list" &&
-                            labels.forLists(
-                              [item.id],
+                      settle={(candidate, retire) =>
+                        void run(
+                          "resolve_category",
+                          {
+                            ...basis(
+                              item,
                               field === "group_id" ? candidate : null,
-                            )),
-                          kind,
-                          field,
-                          candidate,
-                          ...(field === "group_id" && candidate !== null
-                            ? {
-                                expected_group_version:
-                                  groups.find((g) => g.id === candidate)
-                                    ?.version ?? null,
-                              }
-                            : {}),
-                        })
+                            ),
+                            kind,
+                            field,
+                            candidate,
+                            ...(field === "group_id" && candidate !== null
+                              ? {
+                                  expected_group_version:
+                                    data.groups.find(
+                                      (g) => !g.deleted && g.id === candidate,
+                                    )?.version ?? null,
+                                }
+                              : {}),
+                          },
+                          retire,
+                        )
                       }
                     />
                   );

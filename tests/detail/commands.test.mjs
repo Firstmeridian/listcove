@@ -373,3 +373,26 @@ test("extension receipts advance only extension fields and never regress an obse
   const replay = saveResult(input, { ...raw, notes: "B", version: "v2" });
   assert.equal(applyCommit(advanced, { ...replay, times }, meta), advanced);
 });
+
+test("an editor cannot drop evidence for an edited tag or for the original list", async () => {
+  const lists = { lang: "en", items: { L: { name: "List" } } };
+  for (const invalid of [
+    input,
+    { ...input, expected_lists: { lang: "en", items: {} } },
+    { ...input, expected_lists: lists, task: { list_id: "unobserved" } },
+    { ...input, expected_lists: lists, task: { remove_tags: ["active"] } },
+    {
+      ...input,
+      expected_lists: lists,
+      task: { add_tags: ["new"] },
+      expected_tags: { new: { name: "New" } },
+    },
+    {
+      ...input,
+      expected_lists: lists,
+      task: { remove_tags: ["active"] },
+      expected_tags: { unrelated: { name: "X", label: "X" } },
+    },
+  ])
+    await assert.rejects(saveTask(invalid), /invalid_task_request/);
+});

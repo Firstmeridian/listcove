@@ -10,8 +10,8 @@ const quickDiagnostics = new WeakMap();
 const protectPage = new WeakMap();
 
 // The test substitutes only the WebView transport and the OS file picker.
-// Every business operation runs the same Rust local_command as the desktop.
-function startHost(directory) {
+// Every business operation runs the same Rust desktop_command as the desktop.
+function startHost(directory, onSpawn) {
   const binary =
     process.env.LISTCOVE_FORM_DRIVER ||
     path.resolve(
@@ -21,6 +21,7 @@ function startHost(directory) {
   const processHost = spawn(binary, [directory], {
     stdio: ["pipe", "pipe", "inherit"],
   });
+  if (onSpawn) processHost.once("spawn", onSpawn);
   const replies = [];
   const closed = new Promise((resolve) => processHost.once("close", resolve));
   const rejectAll = (e) => {
@@ -35,7 +36,7 @@ function startHost(directory) {
     else next.resolve(reply.ok);
   });
   return {
-    command: (op, input = {}) =>
+    command: (op, input = {}, desktop = false) =>
       new Promise((resolve, reject) => {
         // A refresh timer may fire after stop() ended stdin but before the
         // process exits. Never enqueue that request on a closed transport.
@@ -44,7 +45,7 @@ function startHost(directory) {
           return;
         }
         replies.push({ resolve, reject });
-        processHost.stdin.write(JSON.stringify({ op, input }) + "\n");
+        processHost.stdin.write(JSON.stringify({ op, input, desktop }) + "\n");
       }),
     stop: async () => {
       processHost.stdin.end();
@@ -52,17 +53,53 @@ function startHost(directory) {
     },
   };
 }
+// Keep the first opening per worker and any opening failure. All timestamps
+// are milliseconds since before spawn, measured outside the browser clock.
+// Node's spawn event alone says nothing about workspace availability.
+let reportedStartup = false;
 const test = base.extend({
   app: async ({ page }, use, testInfo) => {
     const directory = await mkdtemp(path.join(tmpdir(), "listcove-form-"));
     let workspace = path.join(directory, "工作区 A");
-    let host = startHost(workspace);
+    const start = performance.now();
+    const elapsed = () => Math.round((performance.now() - start) * 100) / 100;
+    const opening = { first: null, directory: null, ready: null };
+    let host = startHost(workspace, () => {
+      opening.spawn = elapsed();
+    });
     const files = { open: null, save: null };
     let sensitive = false;
     const channel = transport(page, (op, input) => {
       if (op === "ai_create" || op === "sync_join" || op === "sync_invite")
         sensitive = true;
-      return host.command(op, input);
+      const watch =
+        opening.ready === null &&
+        (!opening.first || (op === "workspace_meta" && !opening.directory));
+      const request = watch && elapsed();
+      const reply = host.command(op, input, true);
+      if (watch) {
+        const timing = {
+          op: [
+            "desktop_clock",
+            "workspace_meta",
+            "search_tasks",
+            "list_timezones",
+          ].includes(op)
+            ? op
+            : "other",
+          request,
+          result: "pending",
+        };
+        opening.first ??= timing;
+        if (op === "workspace_meta") opening.directory = timing;
+        const finish = (result) =>
+          Object.assign(timing, { result, reply: elapsed() });
+        reply.then(
+          () => finish("ok"),
+          () => finish("error"),
+        );
+      }
+      return reply;
     });
     async function attachPage(page) {
       await channel.attach(page, files);
@@ -77,11 +114,24 @@ const test = base.extend({
           return diagnoseQuickAdd(page, title, changes(), origin);
         };
       });
+      if (opening.ready === null) opening.navigate = elapsed();
       await page.goto("/");
+      if (opening.ready === null) opening.loaded = elapsed();
       await expect(page.locator("#quick-title")).toBeVisible();
     }
     try {
-      await attachPage(page);
+      try {
+        await attachPage(page);
+        opening.ready = elapsed();
+      } finally {
+        if (!reportedStartup || opening.ready === null) {
+          testInfo.annotations.push({
+            type: "startup-ms",
+            description: JSON.stringify({ ...opening, observed: elapsed() }),
+          });
+          reportedStartup = true;
+        }
+      }
       await use({
         page,
         files,
@@ -135,7 +185,7 @@ export function reviewedList(list, extension = false) {
       lang: "zh-CN",
       ...(extension &&
         name &&
-        !qualifier && {
+        qualifier?.group_id === undefined && {
           observed_at: expect.stringMatching(/^[0-9a-f]{64}(,[0-9a-f]{64})*$/),
         }),
       items: {

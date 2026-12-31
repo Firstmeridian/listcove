@@ -13,7 +13,8 @@ import {
   GripVertical,
 } from "lucide-react";
 import { taskTarget, useActivation } from "./activation";
-import { rowHints, useCategoryLabels } from "./category-labels";
+import { useCategoryLabels } from "./category-labels";
+import { describeRows, endpoint } from "./row-decisions";
 import {
   Picker,
   ActionCheckbox,
@@ -24,7 +25,6 @@ import {
 import {
   available,
   type ListWrite,
-  dueDay,
   useClock,
   useDate,
   useText,
@@ -310,19 +310,7 @@ export function TaskList({
     format = useDate(),
     [selection, setSelection] = useState(false);
   const { lists, tags, targets, review } = useCategoryLabels();
-  const hints = useMemo(
-    () =>
-      rowHints(rows, (task) =>
-        [
-          task.unassigned ? "" : task.list_id,
-          task.planned_date,
-          dueDay(task),
-          task.due_minute,
-          task.title,
-        ].join("\0"),
-      ),
-    [rows],
-  );
+  const display = useMemo(() => describeRows(rows), [rows]);
   const container = useRef<HTMLDivElement>(null);
   const pendingMove = useRef<{ id: string; from: number; to: number } | null>(
     null,
@@ -373,25 +361,37 @@ export function TaskList({
         ? t("截止日期", "Due date")
         : t("创建顺序", "Created order");
   const listName = list ? targets.get(list) : undefined;
-  // Keep only the pressed grip available to the browser while stale rows
-  // are inert. A provisional drag can never commit until the read succeeds.
+  // The same press decision protects both move buttons and native dragging.
+  // The drop target is unknown at pointerdown. Compare it against the
+  // original display as soon as it becomes relevant, and again at drop.
+  const moveFacts = (from: number) => [
+    data.workspace_id,
+    data.writer_id,
+    list,
+    listName,
+    expectedVersion,
+    failed,
+    canMove,
+    display.orderKey(),
+    endpoint(display.rows[from]),
+  ];
+  const [dragging, setDragging] = useState(false);
   const [grip, setGrip] = useState<string>();
   const drag = useRef<{
     from: number;
-    rows: Task[];
+    initial: typeof display;
+    observed: typeof display;
+    changedTargets: Set<number>;
+    facts: ReturnType<typeof moveFacts>;
     over?: number;
-    list: string;
-    name?: string;
     changed: boolean;
     started: boolean;
-    workspace: string;
-    writer: string;
-    version: string | null;
     events: AbortController;
   } | null>(null);
   const releaseDrag = () => {
     if (!drag.current) return;
     setGrip(undefined);
+    setDragging(false);
     drag.current.events.abort();
     drag.current = null;
   };
@@ -403,14 +403,12 @@ export function TaskList({
     const events = new AbortController();
     const start = (drag.current = {
       from,
-      rows,
-      list,
-      name: listName,
+      initial: display,
+      observed: display,
+      changedTargets: new Set<number>(),
+      facts: moveFacts(from),
       changed: false,
       started: false,
-      workspace: data.workspace_id,
-      writer: data.writer_id,
-      version: expectedVersion,
       events,
     });
     // Browsers cancel the pointer stream when native dragging takes over.
@@ -427,12 +425,21 @@ export function TaskList({
     window.addEventListener("pointerdown", releaseDrag, options);
     window.addEventListener("blur", releaseDrag, { signal: events.signal });
     window.addEventListener("dragend", releaseDrag, options);
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape") releaseDrag();
+      },
+      options,
+    );
   };
-  const move = (from: number, to: number, version = expectedVersion) => {
+  const move = (from: number, to: number) => {
     if (
       !ready ||
       !canMove ||
       !list ||
+      !listName ||
+      !query.timezone ||
       to < 0 ||
       to >= rows.length ||
       from === to
@@ -446,8 +453,15 @@ export function TaskList({
     void write("reorder", {
       list_id: list,
       order,
-      expected_version: version,
+      expected_version: expectedVersion,
       ...review(list),
+      expected_schedules: {
+        timezone: query.timezone,
+        items: {
+          [id]: display.rows[from].identity,
+          [rows[to].id]: display.rows[to].identity,
+        },
+      },
       expected_titles: {
         [id]: rows[from].title,
         [rows[to].id]: rows[to].title,
@@ -460,35 +474,26 @@ export function TaskList({
   useLayoutEffect(() => {
     const start = drag.current;
     if (!start || start.changed) return;
-    // A visible change and reversal is still a change to this gesture.
-    if (
-      failed ||
-      !canMove ||
-      start.list !== list ||
-      start.workspace !== data.workspace_id ||
-      start.writer !== data.writer_id ||
-      start.name !== listName ||
-      start.version !== expectedVersion ||
-      (ready &&
-        rows !== start.rows &&
-        (rows.length !== start.rows.length ||
-          rows[start.from]?.title !== start.rows[start.from].title ||
-          (start.over !== undefined &&
-            rows[start.over]?.title !== start.rows[start.over].title) ||
-          rows.some((row, index) => row.id !== start.rows[index].id)))
-    )
+    const current = moveFacts(start.from);
+    if (start.facts.some((fact, i) => fact !== current[i])) {
       start.changed = true;
-  }, [
-    list,
-    data.workspace_id,
-    data.writer_id,
-    listName,
-    ready,
-    rows,
-    canMove,
-    failed,
-    expectedVersion,
-  ]);
+      return;
+    }
+    if (!ready || start.observed === display) return;
+    // A row crossed in transit is not necessarily the final target. Keep
+    // invalidations per position, including changes later reversed. The
+    // ordered IDs have already been verified for this active drag.
+    start.observed = display;
+    display.rows.forEach((row, i) => {
+      const initial = start.initial.rows[i];
+      if (
+        initial.task.title !== row.task.title ||
+        (initial.identity !== row.identity &&
+          JSON.stringify(initial.identity) !== JSON.stringify(row.identity))
+      )
+        start.changedTargets.add(i);
+    });
+  });
   const rowContext = (task: Task) => ({
     id: task.id,
     expected_version: task.version,
@@ -592,38 +597,44 @@ export function TaskList({
         inert={!ready && !grip}
         aria-busy={!ready}
       >
-        {rows.map((task, i) => {
+        {display.rows.map(({ task, schedule, identity }, i) => {
           const description = "task-meta-" + task.id;
           const done = task.state === "completed";
-          const due = dueDay(task);
+          const {
+            planned_date: planned,
+            due_day: due,
+            due_minute: minute,
+          } = schedule;
           const ids = task.tag_ids || [];
           const target = () => [
             data.workspace_id,
             data.writer_id,
             ...taskTarget(task, targets.get(task.list_id)),
+            JSON.stringify(identity),
           ];
           const moveButton = (to: number) =>
             guard(
-              () => [
-                ...target(),
-                list,
-                expectedVersion,
-                rows[to]?.id,
-                rows[to]?.title,
-              ],
+              () => [...moveFacts(i), endpoint(display.rows[to])],
               () => move(i, to),
+              () => !ready,
             );
           return (
             <div
               key={task.id}
-              inert={!ready && grip !== undefined && grip !== task.id}
+              data-drop-target={dragging && grip !== task.id ? true : undefined}
               className={"task-row " + (done ? "done" : "")}
               onDragOver={(e) => {
                 const start = drag.current;
-                if (ready && canMove && start?.started) {
+                if (canMove && start?.started) {
                   start.over = i;
+                  // A provisional hit is allowed while the query is pending.
+                  // Only a real drop on a verified row can commit.
                   e.preventDefault();
                 }
+              }}
+              onDragLeave={() => {
+                const start = drag.current;
+                if (start?.over === i) start.over = undefined;
               }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -632,18 +643,21 @@ export function TaskList({
                 const id = e.dataTransfer.getData(
                   "application/x-listcove-task",
                 );
-                if (!start?.started || start.rows[start.from].id !== id) return;
+                if (
+                  !start?.started ||
+                  start.initial.rows[start.from].task.id !== id
+                )
+                  return;
                 if (
                   start.changed ||
                   !ready ||
                   !canMove ||
-                  start.rows[i]?.id !== task.id ||
-                  start.rows[i].title !== task.title
+                  start.over !== i ||
+                  start.changedTargets.has(i) ||
+                  endpoint(start.initial.rows[i]) !== endpoint(display.rows[i])
                 )
                   return interrupt();
-                // A workspace refresh while dragging must not advance the
-                // precondition to a version the user did not start from.
-                move(start.from, i, start.version);
+                move(start.from, i);
               }}
             >
               {selection && (
@@ -722,16 +736,18 @@ export function TaskList({
                           t("正在核对清单…", "Checking list…"))}
                     </span>
                   )}
-                  {hints.has(task.id) && <span>{hints.get(task.id)}</span>}
-                  {task.planned_date && (
+                  {identity && "code" in identity && (
+                    <span>{identity.code}</span>
+                  )}
+                  {planned && (
                     <span>
-                      {t("计划", "Planned")} {format(task.planned_date)}
+                      {t("计划", "Planned")} {format(planned)}
                     </span>
                   )}
                   {due && (
                     <span>
                       {t("截止", "Due")} {format(due)}
-                      {task.due_minute && " " + task.due_minute}
+                      {minute && " " + minute}
                     </span>
                   )}
                   {ids.map((id) =>
@@ -785,6 +801,7 @@ export function TaskList({
                 <div className="move-buttons">
                   <span
                     draggable
+                    inert={!ready && grip !== task.id}
                     onPointerDown={(e) => {
                       if (e.button === 0 && e.isPrimary) begin(i);
                     }}
@@ -796,13 +813,14 @@ export function TaskList({
                         start.changed ||
                         !canMove ||
                         start.from !== i ||
-                        start.rows[i]?.id !== task.id
+                        start.initial.rows[i]?.task.id !== task.id
                       ) {
                         e.preventDefault();
                         releaseDrag();
                         return interrupt();
                       }
                       start.started = true;
+                      setDragging(true);
                       e.dataTransfer.setData(
                         "application/x-listcove-task",
                         task.id,

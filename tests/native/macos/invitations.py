@@ -6,8 +6,8 @@ MODES = ("invite-text", "invite-item", "invite-selection", "invite-expired", "in
          "invite-denied", "invite-denied-replaced", "invite-item-refresh", "invite-denied-refresh")
 
 
-def command(host, op, **fields):
-    host.stdin.write(json.dumps(dict(op=op, input=fields)).encode() + b"\n")
+def command(host, op, *, desktop=False, **fields):
+    host.stdin.write(json.dumps(dict(op=op, input=fields, desktop=desktop)).encode() + b"\n")
     host.stdin.flush()
     return json.loads(host.stdout.readline())
 
@@ -40,7 +40,7 @@ class Pairing:
             old = self.ticket
             self.invite(command(self.a, "sync_invite"))
             self.facts["oldRejected"] = "request not accepted" in join(self.c, old).get("error", "")
-        result = command(self.a, op, **request.get("input", {}))
+        result = command(self.a, op, desktop=request["desktop"], **request.get("input", {}))
         if op == "sync_invite":
             self.facts["issued"] += 1
             self.invite(result)

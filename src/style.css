@@ -719,6 +719,11 @@ button.active {
 .tasks {
   overflow: hidden;
 }
+/* A refresh toggles inert on controls. Keep the actual drag hit on the
+   same row even when the pointer stays still until the query returns. */
+.task-row[data-drop-target] > * {
+  pointer-events: none;
+}
 .task-row {
   display: flex;
   align-items: center;

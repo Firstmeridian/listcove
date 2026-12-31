@@ -93,6 +93,10 @@ export type StoredCategory = Category & {
   conflicts?: { name?: string[]; group_id?: (string | null)[] };
 };
 export type WorkspaceMeta = {
+  category_labels?: {
+    groups: Record<Lang, Record<string, string>>;
+    tags: Record<string, string>;
+  };
   revision: string;
   groups: StoredCategory[];
   lists: StoredCategory[];

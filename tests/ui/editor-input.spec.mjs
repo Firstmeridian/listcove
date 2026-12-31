@@ -112,7 +112,9 @@ for (const label of ["步骤名称", "间隔", "标记重要"]) {
       .click();
     if (step) await expect(field).toHaveValue("");
     else if (rule)
-      await expect(dialog.getByRole("status")).toContainText("本机已保存");
+      await expect(
+        dialog.getByRole("status").filter({ hasText: "本机已保存" }),
+      ).toBeVisible();
     else await expect(dialog).toHaveCount(0);
     expect(
       app.requests(step ? "add_step" : rule ? "set_recurrence" : "save_task"),

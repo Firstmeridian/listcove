@@ -76,10 +76,9 @@ function Message({
   message: { text: string; kind: "status" | "alert" };
 }) {
   const p = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(
-    () => p.current?.scrollIntoView({ block: "nearest" }),
-    [message],
-  );
+  useLayoutEffect(() => {
+    p.current?.scrollIntoView({ block: "nearest" });
+  }, [message]);
   return (
     <p
       ref={p}

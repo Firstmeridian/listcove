@@ -117,7 +117,11 @@ test("附件已保存但响应丢失，补读并核对后才能继续", async ({
     read.release();
   }
   await read.delivered;
-  await expect(dialog.getByText(goodFile)).toBeVisible();
+  // Both the verification receipt and the live attachment list must agree.
+  await expect(dialog.getByRole("alert").getByText(goodFile)).toBeVisible();
+  await expect(
+    dialog.locator('[id^="file-label-"]').filter({ hasText: goodFile }),
+  ).toBeVisible();
   await expect(add).toBeDisabled();
   await expect(action).toBeDisabled();
   await check.click();

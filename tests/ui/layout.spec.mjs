@@ -23,6 +23,10 @@ test.beforeEach(async ({ page }) => {
           return { day: "2026-12-13", offset: "+08:00" };
         if (cmd === "dispatch" && args.op === "list_timezones")
           return ["UTC", "Asia/Hong_Kong"];
+        if (cmd === "dispatch" && args.op === "window_checkpoint")
+          return { markers: [] };
+        if (cmd === "dispatch" && args.op === "begin_window")
+          return { retired: 0, checks: [] };
         if (cmd === "dispatch" && args.op === "workspace_meta") return empty;
         if (cmd === "dispatch" && args.op === "search_tasks") {
           window.queryReads.push(args.input);

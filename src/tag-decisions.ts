@@ -27,31 +27,33 @@ export function useTagDecisions(
     const stale = new Set<string>();
     const proof: [string, CategoryEvidence][] = [];
     const intent: string[] = [];
-    // Each refresh checks the changed associations only. An unrelated
-    // rename must not prevent a note or a change to a different tag.
-    for (const id of [...delta.add_tags, ...delta.remove_tags]) {
-      const then = observed.get(id),
-        now = lookup(id);
-      if (!then || !now || then.name !== now.name || then.label !== now.label)
-        stale.add(id);
-      else proof.push([id, then]);
-      intent.push(id, now?.name ?? "", now?.label ?? "");
+    // A reversal can temporarily match the pre-save projection. After
+    // replay it may be a delta against the receipt. Retire changed choices
+    // even while dormant, but reject only active changes to associations.
+    const active = new Set([...delta.add_tags, ...delta.remove_tags]);
+    let retired: Map<string, CategoryEvidence | null> | undefined;
+    for (const id of new Set([...active, ...observed.keys()])) {
+      const then = observed.get(id);
+      const writing = active.has(id);
+      if (!writing && !then) continue;
+      const now = lookup(id);
+      if (!then || !now || then.name !== now.name || then.label !== now.label) {
+        if (writing) stale.add(id);
+        if (then) (retired ??= new Map(observed)).set(id, null);
+      } else if (writing) proof.push([id, then]);
+      if (writing) intent.push(id, now?.name ?? "", now?.label ?? "");
     }
     return {
       stale,
+      retired,
       intent,
       evidence: proof.length
         ? { expected_tags: Object.fromEntries(proof) }
         : {},
     };
   }, [delta, observed, lookup]);
-  const { stale } = decision;
-  // Once observed, a change and reversal still requires another choice.
-  if ([...stale].some((id) => observed.get(id) !== null)) {
-    const updated = new Map(observed);
-    for (const id of stale) updated.set(id, null);
-    setObserved(updated);
-  }
+  const { stale, retired } = decision;
+  if (retired) setObserved(retired);
 
   function choose(next: string[]) {
     const was = new Set(selected),

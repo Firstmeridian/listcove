@@ -86,10 +86,14 @@ impl Evidence {
         };
         let needs_group = match op {
             "create_list" | "rename_list" => !input["group_id"].is_null(),
+            "save_task" => !input["new_list"]["group_id"].is_null(),
             "resolve_category" if input["field"] == "group_id" => !input["candidate"].is_null(),
             _ => false,
         };
         if needs_group {
+            if op == "resolve_category" {
+                require("expected_group_version")?;
+            }
             ensure!(
                 self.lists
                     .as_ref()
@@ -98,6 +102,9 @@ impl Evidence {
             );
         }
         let needs_list = match op {
+            // These explicit-ID interfaces are for the core and local host.
+            // A renderer must use the reviewed save or a prepared file job.
+            "create_tasks" | "import_json" => anyhow::bail!("invalid_desktop_operation"),
             "save_task" => {
                 if !input["id"].is_null() {
                     require("expected_version")?;

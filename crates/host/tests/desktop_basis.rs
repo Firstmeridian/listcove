@@ -174,3 +174,136 @@ fn desktop_cannot_switch_to_id_only_commands_by_omitting_a_decision() -> Result<
     local_command(&mut db, root.path(), "reorder", old.take())?;
     Ok(())
 }
+
+#[test]
+fn a_nested_list_uses_the_same_group_proof_as_a_standalone_list() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut db = Workspace::open(root.path())?;
+    let group = db.command("create_group", json!({"name":"Client"}))?;
+    let owner =
+        json!({"expected_workspace_id":db.workspace_id()?,"expected_writer_id":db.writer_id()});
+    let mut args = owner.clone();
+    args["task"] = json!({"title":"Refund"});
+    args["idempotency_key"] = json!("create-with");
+    args["new_list"] = json!({"name":"Fees","group_id":group["id"]});
+    let submit = |db: &mut Workspace, input| desktop_command(db, root.path(), "save_task", input);
+    db.command("rename_group", json!({"id":group["id"],"name":"Personal"}))?;
+    let before = db.sync_heads()?;
+    let legacy = args.clone();
+    assert_eq!(
+        submit(&mut db, args.clone()).unwrap_err().to_string(),
+        "invalid_field: expected_lists.group"
+    );
+    args["expected_lists"] =
+        json!({"lang":"en","items":{},"group":{"id":group["id"],"name":"Client","label":"Client"}});
+    assert_eq!(
+        submit(&mut db, args.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    for (op, field, value) in [
+        ("create_tasks", "tasks", json!([{"title":"New"}])),
+        (
+            "import_json",
+            "document",
+            db.command("export_json", json!({}))?,
+        ),
+    ] {
+        let mut req = owner.clone();
+        req[field] = value;
+        if op == "import_json" {
+            req["job_id"] = json!("separate");
+        }
+        assert_eq!(
+            desktop_command(&mut db, root.path(), op, req)
+                .unwrap_err()
+                .to_string(),
+            "invalid_desktop_operation"
+        );
+    }
+    assert_eq!(db.sync_heads()?, before);
+    args["expected_lists"]["group"] =
+        json!({"id":group["id"],"name":"Personal","label":"Personal"});
+    let result = submit(&mut db, args.clone())?;
+    db.command(
+        "rename_group",
+        json!({"id":group["id"],"name":"Renamed again"}),
+    )?;
+    drop(db);
+    let mut db = Workspace::open(root.path())?;
+    let after = db.sync_heads()?;
+    assert_eq!(submit(&mut db, args)?, result);
+    assert_eq!(submit(&mut db, legacy)?, result);
+    assert_eq!(db.sync_heads()?, after);
+    let rows = db.command("snapshot", json!({}))?;
+    assert_eq!(rows["tasks"].as_array().unwrap().len(), 1);
+    let list = rows["lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == result["list_id"])
+        .unwrap();
+    assert_eq!(list["group_id"], group["id"]);
+    let explicit = local_command(
+        &mut db,
+        root.path(),
+        "save_task",
+        json!({"new_list":{"name":"Next","group_id":group["id"]},"task":{"title":"Other"}}),
+    )?;
+    assert_ne!(explicit["list_id"], list["id"]);
+    Ok(())
+}
+
+#[test]
+fn group_candidates_require_the_reviewed_version_even_when_the_name_returns() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("local");
+    let mut db = Workspace::open(&path)?;
+    let a = db.command("create_group", json!({"name":"Internal"}))?;
+    let b = db.command("create_group", json!({"name":"External"}))?;
+    let list = db.command("create_list", json!({"name":"Books"}))?;
+    let id = list["id"].as_str().unwrap();
+    let mut peer = Workspace::open(&root.path().join("peer"))?;
+    peer.join_workspace(&db.workspace_id()?, &db.sync_snapshot()?)?;
+    peer.command("rename_list", json!({"id":id,"group_id":b["id"]}))?;
+    db.command("rename_list", json!({"id":id,"group_id":a["id"]}))?;
+    db.sync_merge(&peer.sync_snapshot()?)?;
+    db.command("rename_group", json!({"id":b["id"],"name":"Old"}))?;
+    let next = db.command("rename_group", json!({"id":b["id"],"name":"External"}))?;
+    let before = db.command("workspace_meta", json!({}))?;
+    let row = before["lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == id)
+        .unwrap();
+    assert_eq!(row["conflicts"]["group_id"].as_array().unwrap().len(), 2);
+    let mut input = json!({
+        "id":id,"kind":"list","field":"group_id","candidate":b["id"],
+        "expected_workspace_id":db.workspace_id()?,"expected_writer_id":db.writer_id(),
+        "expected_lists":{"lang":"en","items":{id:{"name":"Books"}},"group":{"id":b["id"],"label":"External","name":"External"}},
+        "expected_version":row["version"]
+    });
+    let resolve = |db: &mut Workspace, args| desktop_command(db, &path, "resolve_category", args);
+    assert_eq!(
+        resolve(&mut db, input.clone()).unwrap_err().to_string(),
+        "invalid_field: expected_group_version"
+    );
+    input["expected_group_version"] = b["version"].clone();
+    assert_eq!(
+        resolve(&mut db, input.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    drop(db);
+    let mut db = Workspace::open(&path)?;
+    assert_eq!(db.command("workspace_meta", json!({}))?, before);
+    input["expected_group_version"] = next["version"].clone();
+    let after = resolve(&mut db, input)?;
+    assert_eq!(after["group_id"], b["id"]);
+    assert!(after["conflicts"]["group_id"].is_null());
+    peer.sync_merge(&db.sync_snapshot()?)?;
+    assert_eq!(
+        peer.command("workspace_meta", json!({}))?["lists"],
+        db.command("workspace_meta", json!({}))?["lists"]
+    );
+    Ok(())
+}

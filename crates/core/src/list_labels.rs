@@ -417,6 +417,7 @@ impl Workspace {
         if let Some(group) = selected_group {
             let dest = match op {
                 "create_list" | "rename_list" => id(input, "group_id")?,
+                "save_task" => id(&input["new_list"], "group_id")?,
                 "resolve_category" if input["field"] == "group_id" => id(input, "candidate")?,
                 _ => anyhow::bail!("invalid_field: expected_lists"),
             };

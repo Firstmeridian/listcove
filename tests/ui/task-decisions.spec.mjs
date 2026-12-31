@@ -384,3 +384,69 @@ test("新建保留名清单不能用未限定的回执推定来源，补读失�
     steps: [],
   });
 });
+
+for (const removeFirst of [true, false])
+  for (const changedTarget of [true, false]) {
+    test(
+      "重试前反向选择 · 首次" +
+        (removeFirst ? "移除" : "添加") +
+        " · " +
+        (changedTarget ? "所选标签" : "无关标签") +
+        "改名再改回",
+      async ({ app }) => {
+        const { a, b, task, root, notes, save, tags, toggle } = await withTags(
+          app,
+          "详情",
+          removeFirst,
+        );
+        const ids = async () =>
+          (await readTask(app, task.id)).task.tag_ids.slice().sort();
+        const before = await ids();
+        await toggle(a.name, !removeFirst);
+        const lost = app.dropNextReply("save_task");
+        await save.click();
+        const receipt = await lost;
+        await expect(root.getByRole("alert")).toContainText("保存结果未确认");
+        expect(await ids()).toEqual((removeFirst ? [b.id] : [a.id]).sort());
+        await toggle(a.name, removeFirst);
+        await tags.click();
+        const other = changedTarget ? a : b;
+        for (const name of ["复核名称", other.name]) {
+          await app.call("rename_tag", { id: other.id, name });
+          await notify(app);
+          await expect(
+            root.getByRole("checkbox", { name, exact: true }),
+          ).toBeVisible();
+        }
+        await app.page.keyboard.press("Escape");
+        const prior = await readTask(app, task.id);
+        const revision = (await app.call("workspace_meta")).revision;
+        const replay = app.observeReply("save_task");
+        await button(root, "重试上次保存").click();
+        expect(await replay).toEqual(receipt);
+        expect(saveRequests(app)[1]).toEqual(saveRequests(app)[0]);
+        expect(await readTask(app, task.id)).toEqual(prior);
+        const undo = button(root, "撤回失效的标签更改");
+        if (changedTarget) {
+          await expect(undo).toBeVisible();
+          await notes.press("Control+Enter");
+          await expect(undo).toBeVisible();
+          expect(saveRequests(app)).toHaveLength(2);
+          expect((await app.call("workspace_meta")).revision).toBe(revision);
+          await undo.click();
+          await toggle(a.name, removeFirst);
+        } else await expect(undo).toHaveCount(0);
+        await notes.press("Control+Enter");
+        await expect(root).toHaveCount(0);
+        expect(saveRequests(app)).toHaveLength(3);
+        expect(
+          saveRequests(app)[2].task[removeFirst ? "add_tags" : "remove_tags"],
+        ).toEqual([a.id]);
+        await app.restart();
+        expect(await ids()).toEqual(before);
+        expect((await readTask(app, task.id)).history).toHaveLength(
+          prior.history.length + 1,
+        );
+      },
+    );
+  }

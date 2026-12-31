@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
+use chrono::{DateTime, Utc};
 use listcove_core::Workspace;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -46,6 +47,7 @@ fn snapshot(data: &[u8]) -> Result<Value> {
 fn write(
     path: &Path,
     body: impl FnOnce(&mut std::io::BufWriter<&File>) -> Result<()>,
+    before_replace: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let dir = path.parent().context("output directory")?;
     let temp = tempfile::NamedTempFile::new_in(dir)?;
@@ -59,12 +61,86 @@ fn write(
         "export exceeds the 128 MiB interchange limit"
     );
     temp.as_file().sync_all()?;
+    before_replace()?;
     temp.persist(path)?;
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     Ok(())
 }
-pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> Result<Value> {
+
+// This is a local precondition, never a portable filter field. Fixed ranges
+// can also carry a historical query.today, so they must not depend on now.
+struct ExportDay {
+    timezone: String,
+    day: String,
+}
+
+impl ExportDay {
+    fn take(input: &mut Value) -> Result<Option<Self>> {
+        let Some(mode) = input
+            .as_object_mut()
+            .context("invalid_object")?
+            .remove("automatic_day")
+        else {
+            // Legacy direct callers supply only a resolved query.
+            return Ok(None);
+        };
+        ensure!(input["scope"] == "filter", "invalid export scope");
+        let query = &input["query"];
+        if !mode.as_bool().context("export_scope_changed")? {
+            ensure!(query["view"] != "today", "export_scope_changed");
+            return Ok(None);
+        }
+        let day = query["today"].as_str().context("export_scope_changed")?;
+        ensure!(
+            query["view"] == "today"
+                || (query["from"] == day && query["to"] == day && query["undated"] != true),
+            "export_scope_changed"
+        );
+        Ok(Some(Self {
+            timezone: query["timezone"]
+                .as_str()
+                .context("export_scope_changed")?
+                .to_owned(),
+            day: day.to_owned(),
+        }))
+    }
+
+    fn check(&self, ws: &mut Workspace, now: DateTime<Utc>) -> Result<()> {
+        let clock = ws.command("desktop_clock", json!({"timezone":self.timezone,"at":now}))?;
+        ensure!(clock["day"] == self.day, "export_scope_changed");
+        Ok(())
+    }
+}
+
+pub fn preview_export(
+    ws: &mut Workspace,
+    mut input: Value,
+    mut now: impl FnMut() -> DateTime<Utc>,
+) -> Result<Value> {
+    let day = ExportDay::take(&mut input)?;
+    if let Some(day) = &day {
+        day.check(ws, now())?;
+    }
+    let mut report = ws.command("preview_export", input)?;
+    if let Some(day) = day {
+        day.check(ws, now())?;
+        report["host_day"] = day.day.into();
+    }
+    Ok(report)
+}
+
+pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, input: Value) -> Result<Value> {
+    dispatch_with_clock(ws, root, op, input, Utc::now)
+}
+
+pub fn dispatch_with_clock(
+    ws: &mut Workspace,
+    root: &Path,
+    op: &str,
+    mut input: Value,
+    mut now: impl FnMut() -> DateTime<Utc>,
+) -> Result<Value> {
     let path = input
         .as_object_mut()
         .context("expected an object")?
@@ -83,8 +159,27 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
                 expected == ws.sync_heads()?,
                 "workspace changed since preview"
             );
+            let day = ExportDay::take(&mut input)?;
+            if let Some(day) = &day {
+                ensure!(
+                    input["expected_host_day"] == day.day,
+                    "export_scope_changed"
+                );
+                input.as_object_mut().unwrap().remove("expected_host_day");
+                day.check(ws, now())?;
+            }
             let doc = ws.command("export_json", input)?;
-            write(destination, |w| Ok(serde_json::to_writer_pretty(w, &doc)?))?;
+            write(
+                destination,
+                |w| Ok(serde_json::to_writer_pretty(w, &doc)?),
+                || {
+                    // Materialising attachments and flushing can cross midnight.
+                    if let Some(day) = &day {
+                        day.check(ws, now())?;
+                    }
+                    Ok(())
+                },
+            )?;
             Ok(json!({"tasks":doc["tasks"].as_array().map(Vec::len)}))
         }
         "file_attachment" => {
@@ -94,7 +189,7 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
                 .context("attachment id required")?;
             let bytes =
                 ws.reviewed_attachment_bytes(id, attachment, input.get("expected_target"))?;
-            write(destination, |w| Ok(w.write_all(&bytes)?))?;
+            write(destination, |w| Ok(w.write_all(&bytes)?), || Ok(()))?;
             Ok(json!({"size":bytes.len()}))
         }
         "file_preview" | "file_import" => {
@@ -126,10 +221,7 @@ pub fn stats(ws: &mut Workspace, args: Value) -> Result<Value> {
         args.get("limit").is_none() && args.get("offset").is_none(),
         "statistics require a full range"
     );
-    let data = ws.command("search_tasks", args.clone())?;
-    let tasks = data["tasks"]
-        .as_array()
-        .context("invalid task projection")?;
+    let tasks = ws.scoped_tasks(&args)?;
     let mut by_tag = std::collections::BTreeMap::<&str, usize>::new();
     for tag in tasks
         .iter()

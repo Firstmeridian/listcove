@@ -117,7 +117,14 @@ export function transport(primary, execute) {
         // A host command may outlive its page. Cancelling the observer
         // stops delivery, never reverses or repeats a dispatched write.
         call.dispatched = true;
-        let command = execute(op, input, args.ticket, args.test_now, label);
+        // Read the fixture clock *after* a delayed request has been released.
+        // Production reads the host clock independently under the writer lock.
+        const clock =
+          (op === "preview_export" || op === "file_export") &&
+          input.automatic_day
+            ? await page.evaluate(() => new Date().toISOString())
+            : undefined;
+        let command = execute(op, input, args.ticket, clock, label);
         // As in dispatch, other views learn of committed local settings
         // changes independently of this caller receiving its reply.
         const event =

@@ -24,6 +24,20 @@ const TASK_FIELDS: &[&str] = &[
     "recurrence",
     "source",
 ];
+// Desktop-only projection. A preview may describe excluded tasks, but
+// neither their content nor their file references belong in the snapshot.
+const MEMBER_FIELDS: &[&str] = &[
+    "id",
+    "title",
+    "list_id",
+    "unassigned",
+    "version",
+    "planned_date",
+    "due",
+    "deleted",
+    "state",
+    "attachments",
+];
 const CATEGORY_FIELDS: &[&str] = &["id", "name", "group_id", "deleted"];
 const SOURCE_FIELDS: &[&str] = &[
     "id",
@@ -108,7 +122,64 @@ fn option(v: &Value, k: &str, default: bool) -> Result<bool> {
         .map(|x| x.as_bool().with_context(|| format!("invalid option {k}")))
         .unwrap_or(Ok(default))
 }
+
+// Drive the primary-key lookups from the requested IDs. Preserve the
+// existing task order without changing the caller's scope.ids order.
+const SELECTED_TASKS: &str = "
+    SELECT t.body FROM json_each(?1) AS chosen
+    CROSS JOIN object AS t
+    WHERE t.kind='task' AND t.id=chosen.value";
+
 impl Workspace {
+    fn selected_tasks(&self, ids: &Value) -> Result<Vec<Value>> {
+        let requested = ids.as_array().context("invalid_selection")?;
+        ensure!(!requested.is_empty(), "invalid_selection");
+        let mut unique = BTreeSet::new();
+        for value in requested {
+            let id = value.as_str().context("invalid_selection")?;
+            ensure!(
+                valid_id(id).is_ok() && unique.insert(id),
+                "invalid_selection"
+            );
+        }
+        let mut stmt = self.conn.prepare_cached(SELECTED_TASKS)?;
+        let mut rows: Vec<Value> = stmt
+            .query_map([serde_json::to_string(ids)?], |row| row.get::<_, String>(0))?
+            .map(|row| Ok(serde_json::from_str(&row?)?))
+            .collect::<Result<Vec<_>>>()?;
+        // IDs are unique on both sides of the join. An absent ID is not
+        // equivalent to an existing task excluded by the export options.
+        ensure!(rows.len() == requested.len(), "invalid_selection");
+        // Move the decoded values, not whole bodies through a temporary SQL sort.
+        rows.sort_unstable_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        Ok(rows)
+    }
+
+    /// Statistics and exports require an exact full scope. Browsing can
+    /// still show a partially available filter for the user to repair.
+    pub fn scoped_tasks(&self, query: &Value) -> Result<Vec<Value>> {
+        self.filtered_tasks(query, &self.rows("list")?, &self.rows("tag")?)
+    }
+
+    fn filtered_tasks(&self, query: &Value, lists: &[Value], tags: &[Value]) -> Result<Vec<Value>> {
+        // A missing item in an OR filter cannot silently narrow the export.
+        for (key, rows, error) in [
+            ("list_ids", lists, "list_not_found"),
+            ("tag_ids", tags, "tag_not_found"),
+        ] {
+            if let Some(ids) = query[key].as_array().filter(|a| !a.is_empty()) {
+                let mut missing: BTreeSet<_> = ids.iter().filter_map(Value::as_str).collect();
+                for row in rows {
+                    if row["deleted"] != true {
+                        missing.remove(string(row, "id")?);
+                    }
+                }
+                ensure!(missing.is_empty(), error);
+            }
+        }
+        query::search(&self.tasks_with(lists, tags)?, query)
+    }
+
     pub(crate) fn export_json(&self, v: &Value, preview: bool) -> Result<Value> {
         keys(
             v,
@@ -160,11 +231,6 @@ impl Workspace {
         } else {
             BTreeSet::new()
         };
-        let chosen: BTreeSet<String> = if scope == "selected" {
-            strings(&v["ids"])?.into_iter().collect()
-        } else {
-            BTreeSet::new()
-        };
         if scope == "list" {
             let lid = id(v, "list_id")?;
             ensure!(
@@ -172,25 +238,16 @@ impl Workspace {
                 "list_not_found"
             );
         }
-        if scope == "filter"
-            && let Some(ids) = v["query"]["list_ids"].as_array().filter(|a| !a.is_empty())
-        {
-            let mut missing: BTreeSet<_> = ids.iter().filter_map(Value::as_str).collect();
-            for list in &lists {
-                if list["deleted"] != true {
-                    missing.remove(string(list, "id")?);
-                }
-            }
-            ensure!(missing.is_empty(), "list_not_found");
-        }
         let include_deleted = option(v, "include_deleted", false)?;
         let include_completed = option(v, "include_completed", true)?;
         let include_files = option(v, "include_attachments", false)?;
         let include_series = option(v, "include_series", false)?;
-        let rows = self.tasks_with(&lists, &tags)?;
         let rows = match scope {
-            "all" => rows,
-            "group" => rows
+            "selected" => Self::project_tasks(self.selected_tasks(&v["ids"])?, &lists, &tags),
+            "filter" => self.filtered_tasks(&v["query"], &lists, &tags)?,
+            "all" => self.tasks_with(&lists, &tags)?,
+            "group" => self
+                .tasks_with(&lists, &tags)?
                 .into_iter()
                 // A deleted list can be exported as trash metadata. Its tasks
                 // are unassigned and no longer belong to the former group.
@@ -199,35 +256,78 @@ impl Workspace {
                         && lists_in_group.contains(t["list_id"].as_str().unwrap())
                 })
                 .collect(),
-            "list" => rows
+            "list" => self
+                .tasks_with(&lists, &tags)?
                 .into_iter()
                 .filter(|t| t["list_id"] == v["list_id"])
                 .collect(),
-            "filter" => query::search(&rows, &v["query"])?,
-            "selected" => rows
-                .into_iter()
-                .filter(|t| chosen.contains(t["id"].as_str().unwrap()))
-                .collect(),
             _ => anyhow::bail!("invalid export scope"),
         };
-        let rows: Vec<_> = rows
-            .into_iter()
-            .filter(|r| {
-                (include_deleted || r["deleted"] != true)
-                    && (include_completed || r["state"] != "completed")
-            })
-            .collect();
+
+        // One scope query per command. Decide inclusion and file/rule policy
+        // once, then project either review rows or portable task records.
+        let mut projected = Vec::with_capacity(rows.len());
+        let mut included = 0usize;
+        let mut list_ids = BTreeSet::new();
+        let mut tag_ids = BTreeSet::new();
+        let mut group_ids = BTreeSet::new();
+        for mut row in rows {
+            let deleted = !include_deleted && row["deleted"] == true;
+            let completed = !include_completed && row["state"] == "completed";
+            let keep = !deleted && !completed;
+            if keep {
+                ensure!(
+                    !include_series || row["conflicts"]["recurrence"].is_null(),
+                    "resolve_recurrence_conflict"
+                );
+                included += 1;
+            } else if !preview {
+                continue;
+            }
+            if !include_files || !keep {
+                row["attachments"] = json!([]);
+            }
+            if preview {
+                let series_rule = keep && include_series && !row["recurrence"].is_null();
+                row.as_object_mut()
+                    .context("invalid task")?
+                    .retain(|k, _| MEMBER_FIELDS.contains(&k.as_str()));
+                let mut excluded = Vec::new();
+                if deleted {
+                    excluded.push(Value::from("deleted"));
+                }
+                if completed {
+                    excluded.push(Value::from("completed"));
+                }
+                row["excluded"] = Value::Array(excluded);
+                row["series_rule"] = series_rule.into();
+            } else {
+                row.as_object_mut().context("invalid task")?.retain(|k, _| {
+                    TASK_FIELDS.contains(&k.as_str()) && (include_series || k != "recurrence")
+                });
+                if let Some(source) = row.get_mut("source") {
+                    flatten_source(source);
+                }
+                list_ids.insert(string(&row, "list_id")?.to_owned());
+                tag_ids.extend(strings(&row["tag_ids"])?);
+            }
+            projected.push(row);
+        }
+
         let mut attachments = BTreeMap::new();
+        let mut references = 0usize;
         let mut total_bytes = 0usize;
-        for row in &rows {
-            ensure!(
-                !include_series || row["conflicts"]["recurrence"].is_null(),
-                "resolve_recurrence_conflict"
-            );
-            if include_files {
+        if include_files {
+            for row in &projected {
                 for a in objects(row, "attachments")? {
                     let (hash, size) = crate::transfer::validate_attachment(a)?;
-                    if attachments.insert(hash, a).is_none() {
+                    references += 1;
+                    if let Some(previous) = attachments.insert(hash, a) {
+                        ensure!(
+                            previous["size"] == a["size"],
+                            "inconsistent attachment {hash}"
+                        );
+                    } else {
                         total_bytes += size;
                         ensure!(
                             total_bytes <= 80 * 1024 * 1024,
@@ -238,41 +338,25 @@ impl Workspace {
             }
         }
         if preview {
-            return Ok(
-                json!({"tasks":rows.len(),"files":attachments.len(),"revision":self.sync_heads()?}),
+            let mut report = json!({
+                "tasks":included, "files":attachments.len(), "attachments":references,
+                "revision":self.sync_heads()?
+            });
+            report["members"] = Value::Array(projected);
+            return Ok(report);
+        }
+        let mut files = serde_json::Map::new();
+        for (hash, meta) in attachments {
+            files.insert(
+                hash.to_owned(),
+                Value::String(STANDARD.encode(self.blob(meta)?)),
             );
         }
-        let mut files = BTreeMap::new();
-        for (hash, meta) in attachments {
-            files.insert(hash.to_owned(), STANDARD.encode(self.blob(meta)?));
-        }
-        let mut tasks = Vec::new();
-        let mut list_ids = BTreeSet::new();
-        let mut tag_ids = BTreeSet::new();
-        let mut group_ids = BTreeSet::new();
-
         if scope == "list" {
             list_ids.insert(string(v, "list_id")?.to_owned());
         }
         if scope == "group" {
             group_ids.insert(string(v, "group_id")?.to_owned());
-        }
-        for mut t in rows {
-            t.as_object_mut()
-                .context("invalid task")?
-                .retain(|k, _| TASK_FIELDS.contains(&k.as_str()));
-            if let Some(source) = t.get_mut("source") {
-                flatten_source(source);
-            }
-            if !include_series {
-                t.as_object_mut().unwrap().remove("recurrence");
-            }
-            if !include_files {
-                t["attachments"] = json!([]);
-            }
-            list_ids.insert(string(&t, "list_id")?.to_owned());
-            tag_ids.extend(strings(&t["tag_ids"])?);
-            tasks.push(t);
         }
         let lists: Vec<_> = lists
             .iter()
@@ -299,9 +383,22 @@ impl Workspace {
                 .map(|v| select(v, CATEGORY_FIELDS))
                 .collect::<Vec<_>>()
         };
-        Ok(
-            json!({"format":"listcove-json","schema_version":1,"exported_at":now(),"scope":v,"options":{"include_completed":include_completed,"include_deleted":include_deleted,"include_attachments":include_files,"series_rules":include_series,"views":false,"conflicts":false},"groups":categories(&groups,&group_ids),"lists":lists,"tags":categories(&tags,&tag_ids),"tasks":tasks,"files":files,"warnings":["snapshot_without_history_conflicts_or_views"]}),
-        )
+        let mut doc = json!({
+            "format":"listcove-json", "schema_version":1, "exported_at":now(), "scope":v,
+            "options":{
+                "include_completed":include_completed, "include_deleted":include_deleted,
+                "include_attachments":include_files, "series_rules":include_series,
+                "views":false, "conflicts":false
+            },
+            "warnings":["snapshot_without_history_conflicts_or_views"]
+        });
+        // Move existing values, especially encoded files, into the envelope.
+        doc["groups"] = Value::Array(categories(&groups, &group_ids));
+        doc["lists"] = Value::Array(lists);
+        doc["tags"] = Value::Array(categories(&tags, &tag_ids));
+        doc["tasks"] = Value::Array(projected);
+        doc["files"] = Value::Object(files);
+        Ok(doc)
     }
     pub(crate) fn preview_import(&self, d: &Value) -> Result<Value> {
         Self::validate_import(d, |_, _| {})
@@ -583,4 +680,29 @@ impl Workspace {
         }
         Ok(json!({"ids":result,"tasks":result.len()}))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn selected_export_seeks_tasks_by_the_complete_primary_key() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let ws = Workspace::open(dir.path())?;
+    let mut plan = ws
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {SELECTED_TASKS}"))?;
+    let details = plan
+        .query_map([r#"["one","two"]"#], |row| row.get::<_, String>(3))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    println!("Selected task plan {details:?}");
+    assert!(
+        !details.iter().any(|s| s.contains("TEMP B-TREE")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|s| s.contains("SEARCH t ") && s.contains("kind=? AND id=?")),
+        "{details:?}"
+    );
+    Ok(())
 }

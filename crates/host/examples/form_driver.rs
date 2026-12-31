@@ -159,7 +159,14 @@ fn main() -> Result<()> {
                 op,
                 input,
                 request["ticket"].as_str(),
-                |ws, input| listcove_host::desktop_command(ws, &root, op, input),
+                |ws, input| {
+                    if let Some(instant) = request["test_now"].as_str() {
+                        let now = instant.parse()?;
+                        listcove_host::desktop_command_with_clock(ws, &root, op, input, || now)
+                    } else {
+                        listcove_host::desktop_command(ws, &root, op, input)
+                    }
+                },
             ),
             _ => local_command(&mut ws, &root, op, input),
         };

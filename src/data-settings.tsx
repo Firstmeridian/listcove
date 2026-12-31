@@ -50,6 +50,7 @@ export function DataSettings({
     count: number;
     files: number;
     revision: string;
+    host_day?: string;
     data: WorkspaceMeta;
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +74,8 @@ export function DataSettings({
     setGroup,
   );
   const listInput = useCategorySelect(chosenList, labels.targets, "", setList);
-  const { query, notice, verifyClock } = useScopeQuery(filterScope);
+  const { query, notice, verifyClock, automaticDay } =
+    useScopeQuery(filterScope);
   const filter = scope === "filter" ? query : null;
   const canPreview =
     !feedback.blocked &&
@@ -91,7 +93,7 @@ export function DataSettings({
     ...(scope === "selected"
       ? { ids: selected }
       : scope === "filter"
-        ? { query }
+        ? { query, automatic_day: automaticDay }
         : scope === "group"
           ? { group_id: group }
           : scope === "list"
@@ -176,6 +178,7 @@ export function DataSettings({
   return (
     <div className="page-stack">
       <fieldset
+        aria-label={t("导出 JSON", "Export JSON")}
         disabled={busy || feedback.blocked}
         className="panel section-body"
       >
@@ -302,6 +305,7 @@ export function DataSettings({
                   tasks: number;
                   files: number;
                   revision: string;
+                  host_day?: string;
                 }>("preview_export", {
                   ...options,
                   ...owner,
@@ -319,6 +323,7 @@ export function DataSettings({
                   count: result.tasks,
                   files: result.files,
                   revision: result.revision,
+                  host_day: result.host_day,
                 });
               })
             }
@@ -353,6 +358,9 @@ export function DataSettings({
                           path,
                           ...owner,
                           expected_revision: preview.revision,
+                          ...(preview.host_day
+                            ? { expected_host_day: preview.host_day }
+                            : {}),
                           ...options,
                         });
                       } catch (e) {

@@ -37,7 +37,7 @@ pub fn local_command(
     op: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    dispatch_local(db, root, op, input, false)
+    dispatch_local(db, root, op, input, false, chrono::Utc::now)
 }
 
 /// The actual WebView always enters here. Never infer this boundary from
@@ -48,7 +48,19 @@ pub fn desktop_command(
     op: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    dispatch_local(db, root, op, input, true)
+    desktop_command_with_clock(db, root, op, input, chrono::Utc::now)
+}
+
+/// Injected by the host, never read from the desktop command payload.
+/// A second reading guards against midnight during file serialization.
+pub fn desktop_command_with_clock(
+    db: &mut listcove_core::Workspace,
+    root: &std::path::Path,
+    op: &str,
+    input: serde_json::Value,
+    now: impl FnMut() -> chrono::DateTime<chrono::Utc>,
+) -> Result<serde_json::Value> {
+    dispatch_local(db, root, op, input, true, now)
 }
 
 fn dispatch_local(
@@ -57,6 +69,7 @@ fn dispatch_local(
     op: &str,
     mut input: serde_json::Value,
     desktop: bool,
+    now: impl FnMut() -> chrono::DateTime<chrono::Utc>,
 ) -> Result<serde_json::Value> {
     // A local host may adopt another workspace while a request is in flight.
     // Check the original target before file I/O or looking up a receipt.
@@ -124,6 +137,9 @@ fn dispatch_local(
     }
     if desktop {
         match op {
+            "preview_export" | "file_export" if input["scope"] == "filter" => {
+                ensure!(input["automatic_day"].is_boolean(), "export_scope_changed");
+            }
             "prepare_import" | "check_import" | "finish_import" => {
                 return imports::dispatch(db, op, &input);
             }
@@ -144,7 +160,9 @@ fn dispatch_local(
         )?;
     }
     if op.starts_with("file_") {
-        files::dispatch(db, root, op, input)
+        files::dispatch_with_clock(db, root, op, input, now)
+    } else if op == "preview_export" {
+        files::preview_export(db, input, now)
     } else if op == "stats" {
         files::stats(db, input)
     } else {

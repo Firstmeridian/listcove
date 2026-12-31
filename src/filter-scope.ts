@@ -127,6 +127,7 @@ export function useScopeQuery(scope: FilterScope | undefined) {
     // scope, so a clock tick cannot invalidate an otherwise exact preview.
     query: { ...query, timezone: zone, today: relative ? day : query.today },
     notice: null,
+    automaticDay: relative,
     verifyClock: async () => {
       if (!(await checkClock(relative)))
         throw Error(

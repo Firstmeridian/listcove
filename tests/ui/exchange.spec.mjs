@@ -18,7 +18,11 @@ async function savePreview(app, name) {
   const { page, files, directory } = app;
   files.save = path.join(directory, name);
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(name);
+  await expect(
+    page
+      .getByRole("group", { name: "导出 JSON", exact: true })
+      .getByRole("status"),
+  ).toContainText(name);
   return JSON.parse(await readFile(files.save, "utf8"));
 }
 

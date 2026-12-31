@@ -443,6 +443,9 @@ impl Workspace {
             .collect::<rusqlite::Result<_>>()?)
     }
     fn tasks_with(&self, lists: &[Value], tags: &[Value]) -> Result<Vec<Value>> {
+        Ok(Self::project_tasks(self.rows("task")?, lists, tags))
+    }
+    fn project_tasks(mut rows: Vec<Value>, lists: &[Value], tags: &[Value]) -> Vec<Value> {
         let active = |categories: &[Value]| {
             categories
                 .iter()
@@ -452,14 +455,13 @@ impl Workspace {
         };
         let lists = active(lists);
         let tags = active(tags);
-        let mut rows = self.rows("task")?;
         for row in &mut rows {
             row["unassigned"] = json!(!lists.contains(row["list_id"].as_str().unwrap_or("")));
             if let Some(members) = row["tag_ids"].as_array_mut() {
                 members.retain(|t| t.as_str().is_some_and(|s| tags.contains(s)));
             }
         }
-        Ok(rows)
+        rows
     }
     fn task_in_view(&self, v: &Value, include_list: bool) -> Result<Value> {
         let expected_list = v.get("expected_list_name");

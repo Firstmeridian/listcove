@@ -183,7 +183,13 @@ async function statistics(app, index, row, query) {
     .toBe(String(actions));
 }
 
-async function exportOne(app, row, query) {
+// A separate completed restore can still have its own announcement.
+const exportResult = (page) =>
+  page
+    .getByRole("group", { name: "导出 JSON", exact: true })
+    .getByRole("status");
+
+async function exportOne(app, row, query, automatic = false) {
   const { page, files, directory } = app;
   const { workspace_id, writer_id, revision } =
     await app.call("workspace_meta");
@@ -200,9 +206,7 @@ async function exportOne(app, row, query) {
   const summary = await save.locator("..").innerText();
   files.save = join(directory, "scoped.json");
   await save.click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "scoped.json",
-  );
+  await expect(exportResult(page)).toContainText("scoped.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   const options = {
     include_completed: true,
@@ -215,7 +219,22 @@ async function exportOne(app, row, query) {
     include_series: false,
     query,
   };
-  expect.soft(counts).toEqual({ tasks: 1, files: 1, revision });
+  expect.soft(counts).toEqual({
+    tasks: 1,
+    files: 1,
+    revision,
+    attachments: 1,
+    members: [
+      expect.objectContaining({
+        id: row.id,
+        title,
+        list_id: row.list.id,
+        attachments: [row.file],
+        excluded: [],
+      }),
+    ],
+    ...(automatic ? { host_day: today } : {}),
+  });
   expect.soft(summary).toContain("1 项任务 · 1 个附件文件");
   const owner = {
     expected_workspace_id: workspace_id,
@@ -223,11 +242,13 @@ async function exportOne(app, row, query) {
   };
   expect
     .soft(app.requests("preview_export"))
-    .toEqual([{ ...scopeRequest, ...owner }]);
+    .toEqual([{ ...scopeRequest, ...owner, automatic_day: automatic }]);
   expect.soft(app.requests("file_export")).toEqual([
     {
       ...scopeRequest,
       ...owner,
+      automatic_day: automatic,
+      ...(automatic ? { expected_host_day: today } : {}),
       expected_revision: counts.revision,
       path: files.save,
     },
@@ -292,7 +313,7 @@ for (const [mode, day, index] of [
       await expectDay(page, day, row);
     }
     await statistics(app, index, row, query);
-    await exportOne(app, row, query);
+    await exportOne(app, row, query, mode === "today");
   });
 }
 
@@ -371,9 +392,7 @@ test("已计划列表在切库后复用当前范围，选中任务核对完成�
   await preview.click();
   files.save = join(directory, "selected.json");
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "selected.json",
-  );
+  await expect(exportResult(page)).toContainText("selected.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   expect(doc.scope).toMatchObject({ scope: "selected", ids: [row.id] });
   expect(doc.tasks.map((t) => t.id)).toEqual([row.id]);
@@ -422,9 +441,7 @@ test("预览回执迟到，数据页切库不能把未确定的当前筛选当�
   await preview.click();
   files.save = join(directory, "everything.json");
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "everything.json",
-  );
+  await expect(exportResult(page)).toContainText("everything.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   expect(doc.scope.scope).toBe("all");
   expect(doc.tasks.map((t) => t.id).sort()).toEqual(
@@ -493,9 +510,7 @@ test("选保存路径时自动日期跨午夜，失效预览不得写文件，�
     .rejects.toMatchObject({ code: "ENOENT" });
   await preview.click();
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "midnight.json",
-  );
+  await expect(exportResult(page)).toContainText("midnight.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   expect(doc.scope.query).toMatchObject({
     today: "2026-12-01",
@@ -580,9 +595,7 @@ for (const late of ["success", "failure"]) {
       await preview.click();
       app.files.save = join(app.directory, "new-selection.json");
       await button(page, "保存 JSON…").click();
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "new-selection.json",
-      );
+      await expect(exportResult(page)).toContainText("new-selection.json");
       const doc = JSON.parse(await readFile(app.files.save, "utf8"));
       expect(doc.tasks).toMatchObject([{ id: row.id, notes: "更新后的备注" }]);
     }
@@ -658,9 +671,7 @@ test("切库后的截止时刻随已确认时区归日，换区回执前不预�
   await preview.click();
   app.files.save = join(app.directory, "utc.json");
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "utc.json",
-  );
+  await expect(exportResult(page)).toContainText("utc.json");
   const doc = JSON.parse(await readFile(app.files.save, "utf8"));
   expect(doc.tasks.map((t) => t.id).sort()).toEqual(
     [timed.id, dated.id].sort(),
@@ -757,7 +768,7 @@ test("旧日历的统计请求送达前切库，新目录回执迟到时也不�
   await expectDay(page, today, row, "due");
   const query = calendarQuery(today, "due");
   await statistics(app, 0, row, query);
-  await exportOne(app, row, query);
+  await exportOne(app, row, query, true);
 });
 
 test("另一个目录恢复相同快照，工作区和修订相同也须拒绝原写入者的统计、预览和保存", async ({
@@ -821,9 +832,7 @@ test("另一个目录恢复相同快照，工作区和修订相同也须拒绝�
   await scopePicker(page).selectOption("filter");
   await button(page, "预览范围").click();
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "protected.json",
-  );
+  await expect(exportResult(page)).toContainText("protected.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   expect(doc.tasks.map((t) => t.id)).toEqual([source.rows[0].id]);
   expect(app.requests("file_export")).toHaveLength(1);
@@ -897,9 +906,7 @@ for (const fast of [false, true])
         expect(receipt.tasks).toBe(1);
         await save.click();
       }
-      await expect(page.locator("main").getByRole("status")).toContainText(
-        "month.json",
-      );
+      await expect(exportResult(page)).toContainText("month.json");
       expect(app.requests("file_export")).toHaveLength(1);
       expect(app.requests("file_export")[0].query).toEqual(
         app.requests("preview_export").at(-1).query,
@@ -1071,9 +1078,7 @@ test("月末自动日期与下月边界无交集，重启后换区，统计与�
   expect(counts.tasks).toBe(1);
   files.save = join(directory, "tokyo.json");
   await button(page, "保存 JSON…").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "tokyo.json",
-  );
+  await expect(exportResult(page)).toContainText("tokyo.json");
   const doc = JSON.parse(await readFile(files.save, "utf8"));
   expect(doc.scope.query).toMatchObject({
     dimension: "due",
@@ -1140,9 +1145,7 @@ for (const mode of ["手选截止日期", "无日期", "列表日期区间"]) {
     expect(await save.count()).toBe(1);
     files.save = join(directory, "stable.json");
     await save.click();
-    await expect(page.locator("main").getByRole("status")).toContainText(
-      "stable.json",
-    );
+    await expect(exportResult(page)).toContainText("stable.json");
     expect(app.requests("desktop_clock").length - before).toBe(1);
     expect(app.requests("preview_export")).toHaveLength(1);
     expect(app.requests("file_export")).toHaveLength(1);
@@ -1194,9 +1197,7 @@ test.describe("固定日期仍绑定时区", () => {
     expect(await readFile(files.save, "utf8")).toBe("保留原文");
     await preview.click();
     await save.click();
-    await expect(page.locator("main").getByRole("status")).toContainText(
-      "protected.json",
-    );
+    await expect(exportResult(page)).toContainText("protected.json");
     expect(app.requests("file_export")).toHaveLength(1);
     const doc = JSON.parse(await readFile(files.save, "utf8"));
     expect(doc.scope.query).toMatchObject({

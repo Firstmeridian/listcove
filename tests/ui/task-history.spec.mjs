@@ -286,9 +286,9 @@ test("清单删除后旧窗口及未归属视图都不能生成，重选后仍�
   await d.getByRole("radio", { name: "收集箱", exact: true }).click();
   await expect(generate).toBeDisabled();
   await button(d, "保存").click();
-  await expect(d).toHaveCount(0);
-  await jump(page, "all");
-  await prepare();
+  await expect(d.getByLabel("生成实例至")).toHaveValue("2026-12-02");
+  await expect(d).toContainText("任务已保存。请核对生成截止日");
+  expect((await call("get_task", { id })).list_id).toBe("inbox");
   await generate.click();
   await expect(d).toContainText("本机已保存");
   await app.restart();

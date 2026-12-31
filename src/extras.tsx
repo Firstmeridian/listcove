@@ -194,6 +194,7 @@ export function TaskExtras({
   drafts,
   editorVersion,
   hasDraft,
+  independent,
   busy,
   setPending,
   refresh,
@@ -211,6 +212,7 @@ export function TaskExtras({
   drafts: ReturnType<typeof useExtraDrafts>;
   editorVersion: string;
   hasDraft: boolean;
+  independent: string | null;
   busy: boolean;
   setPending: (action: PendingExtra) => void;
   refresh: Refresh;
@@ -426,12 +428,15 @@ export function TaskExtras({
     )
       picker.current = null;
   }, [task.attachments]);
-  const discardWarning = (hasDraft || draft || trimName(step)) && (
+  const discardWarning = (hasDraft || independent !== null) && (
     <p className="meta" role="status">
       {t(
-        "此操作将关闭详情并放弃草稿。要保留修改，请先分别保存。",
-        "This closes the task and discards drafts. Save each change first to keep it.",
+        "此操作将关闭详情并放弃草稿。",
+        "This closes the task and discards drafts. ",
       )}
+      {hasDraft &&
+        t("要保留任务修改，请先保存。", "Save task edits first to keep them. ")}
+      {independent}
     </p>
   );
   async function verify(result: Unconfirmed, field?: string) {

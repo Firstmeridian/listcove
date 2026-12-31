@@ -181,6 +181,8 @@ test("首笔未送达，普通保存和回车不能替新输入重放，重试�
     await notes.click();
   }
   await button(dialog, "取消").click();
+  await expect(dialog).toContainText("清单名和标签名尚未确认");
+  await button(dialog, "放弃草稿并关闭").click();
   await expect(dialog).toHaveCount(0);
   await app.restart();
   const snapshot = await app.call("snapshot");

@@ -144,11 +144,12 @@ export function Editor({
   const { pending: pendingExtra, setPending: setPendingExtra } = drafts;
   const [savedInPlace, setSavedInPlace] = useState(false),
     [confirmClose, setConfirmClose] = useState(false);
-  const unsaved = drafts.draft
-    ? trimName(drafts.step)
+  const hasStep = !!trimName(drafts.step);
+  const unsavedRuleOrStep = drafts.draft
+    ? hasStep
       ? t("重复规则和步骤尚未保存", "The recurrence rule and step are unsaved")
       : t("重复规则尚未保存", "The recurrence rule is unsaved")
-    : trimName(drafts.step)
+    : hasStep
       ? t("步骤尚未保存", "The step is unsaved")
       : "";
   const [title, setTitle] = useState(original?.title ?? ""),
@@ -164,6 +165,39 @@ export function Editor({
   const listName = useState(""),
     tagName = useState("");
   const pendingNames = !!(listName[0] || tagName[0]);
+  // A normal task save does not consume any of these independent inputs.
+  // Empty string means a partially filled native date. Null is an explicit
+  // clear. Undefined is the untouched default or an already used date.
+  const hasLimit = typeof drafts.through === "string";
+  const pendingNameHint = !pendingNames
+    ? ""
+    : listName[0] && tagName[0]
+      ? t("清单名和标签名尚未确认。", "List and tag names are unconfirmed.")
+      : listName[0]
+        ? t("清单名尚未确认。", "The list name is unconfirmed.")
+        : t("标签名尚未确认。", "The tag name is unconfirmed.");
+  const separate =
+    !!original && (hasStep || !!drafts.draft || hasLimit || pendingNames);
+  const guidance = separate
+    ? [
+        unsavedRuleOrStep &&
+          unsavedRuleOrStep +
+            t("，请在下方单独保存。", ". Save separately below."),
+        hasLimit &&
+          t(
+            "请核对生成截止日，再单独生成实例。",
+            "Check the end date and generate occurrences separately.",
+          ),
+        pendingNameHint &&
+          pendingNameHint +
+            t(
+              "请回到选择器按回车确认或清空名称。",
+              " Return to the picker to confirm with Enter or clear the name.",
+            ),
+      ]
+        .filter(Boolean)
+        .join(t("", " "))
+    : "";
   // A task opened from an old row can already know about a rename or
   // deletion that hasn't reached the sidebar. Show the same evidence we use.
   const labels = useCategoryLabels();
@@ -328,7 +362,7 @@ export function Editor({
     );
   }
   function requestClose() {
-    if (!unsaved) return close();
+    if (!separate) return close();
     if (!busy && !pendingExtra) setConfirmClose(true);
   }
   useModalDismiss(requestClose);
@@ -402,7 +436,7 @@ export function Editor({
   // Keep the review within this keyed editor. Reconcile before children
   // render so a refreshed row never exposes a stale enabled control.
   const seen = task
-    ? observe(review, task, effectiveList !== task.list_id || !!unsaved, lang)
+    ? observe(review, task, effectiveList !== task.list_id || separate, lang)
     : review;
   // A visible rename is the only automatic change of an accepted target.
   // Before accepting it, let the mounted controls check for edits that
@@ -420,7 +454,6 @@ export function Editor({
   const hasUnsavedChanges =
     !!original &&
     (incomplete ||
-      pendingNames ||
       title !== original.title ||
       notes !== original.notes ||
       effectiveList !== original.list_id ||
@@ -619,13 +652,11 @@ export function Editor({
       );
       return;
     }
-    void send(retry, keep, changedThrough || drafts.through === "");
+    // Clearing a name changes retry intent, but leaves nothing to preserve.
+    if (!pendingNames) keep.delete("categoryNames");
+    void send(retry, keep);
   }
-  async function send(
-    attempt: Attempt,
-    keep = new Set<keyof Intent>(),
-    keepThrough = false,
-  ) {
+  async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
     if (detached || lock.current || pendingExtra || drafts.uncertain) return;
     lock.current = true;
     setBusy(true);
@@ -635,7 +666,7 @@ export function Editor({
     try {
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
-      if (!original || (!unsaved && !keep.size && !keepThrough)) {
+      if (!original || (!separate && !keep.size)) {
         saved(receipt.task.version, true);
         return;
       }
@@ -1075,26 +1106,13 @@ export function Editor({
               {error}
             </div>
           )}
-          {savedInPlace &&
-            !hasUnsavedChanges &&
-            !unsaved &&
-            drafts.through !== undefined && (
-              <p className="meta" role="status">
-                {t(
-                  "任务已保存。请核对生成截止日，再单独生成实例。",
-                  "Task saved. Check the end date and generate occurrences separately.",
-                )}
-              </p>
-            )}
-          {unsaved && (
-            <p className="meta" role="status">
-              {savedInPlace &&
-                !hasUnsavedChanges &&
-                t("任务已保存。", "Task saved. ")}
-              {unsaved}
-              {busy || pendingExtra
-                ? t("，正在处理，请稍候。", ". Waiting for changes to save.")
-                : t("，请在下方单独保存。", ". Save separately below.")}
+          {!original && !detached && pendingNameHint && (
+            <p className="meta">
+              {pendingNameHint}
+              {t(
+                "未确认的名称不会随新任务创建。",
+                " Unconfirmed names will not be created with this task.",
+              )}
             </p>
           )}
           {interruption}
@@ -1103,7 +1121,7 @@ export function Editor({
               <button
                 type="button"
                 onClick={requestClose}
-                disabled={!!unsaved && !!pendingExtra}
+                disabled={separate && !!pendingExtra}
               >
                 {t("取消", "Cancel")}
               </button>
@@ -1136,6 +1154,18 @@ export function Editor({
                 {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
               </button>
             </div>
+          )}
+          {/* A native date can report its last segment cleared on blur.
+              Keep this changing message below the pressed submit button. */}
+          {separate && (
+            <p className="meta" role="status">
+              {savedInPlace &&
+                !hasUnsavedChanges &&
+                t("任务已保存。", "Task saved. ")}
+              {guidance}
+              {(busy || pendingExtra) &&
+                t("正在处理，请稍候。", " Waiting for changes to save.")}
+            </p>
           )}
           {checkSource && (
             <div role="status" className="conflict">
@@ -1188,7 +1218,7 @@ export function Editor({
               </button>
             </div>
           )}
-          {confirmClose && unsaved && (
+          {confirmClose && separate && (
             <div className="actions">
               <button
                 type="button"
@@ -1244,6 +1274,7 @@ export function Editor({
           snapshot={snapshot}
           drafts={drafts}
           hasDraft={hasUnsavedChanges}
+          independent={separate ? guidance : null}
           busy={busy || !!pendingExtra}
           setPending={(action) => {
             if (action) setConfirmClose(false);

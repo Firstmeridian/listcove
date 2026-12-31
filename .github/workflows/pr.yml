@@ -67,6 +67,7 @@ jobs:
           # Failure snapshots can include a one-time invitation or client configuration.
           PLAYWRIGHT_NO_COPY_PROMPT: "1"
         run: |
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$CHECK_DIR/list.json" npm run test:ui -- --list --forbid-only --reporter=json
           python3 scripts/verification/pr_check.py ui npm run test:ui -- --forbid-only --fail-on-flaky-tests --reporter=list,json
           sha256sum dist/assets/*.js dist/assets/*.css
       - name: Check Rust targets with the bundled resources

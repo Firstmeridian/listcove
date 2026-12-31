@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS object(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT 
 CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY,task_id TEXT NOT NULL,body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS activity_task ON activity(task_id);
 CREATE TABLE IF NOT EXISTS conflict(kind TEXT NOT NULL,id TEXT NOT NULL,field TEXT NOT NULL,candidates TEXT NOT NULL,PRIMARY KEY(kind,id,field));
+CREATE TABLE IF NOT EXISTS pending_import(singleton INTEGER PRIMARY KEY CHECK(singleton=1), workspace TEXT NOT NULL, writer TEXT NOT NULL, job TEXT NOT NULL, digest TEXT NOT NULL, created INTEGER NOT NULL, fingerprint TEXT);
 CREATE TABLE IF NOT EXISTS command_receipt(client TEXT NOT NULL,op TEXT NOT NULL,key TEXT NOT NULL,input TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(client,op,key));";
 
 // Match the partial projection index installed after the workspace opens.
@@ -76,6 +77,19 @@ struct NewReceipt<'a> {
     client: &'a str,
     key: &'a str,
     fingerprint: String,
+    source_digest: Option<&'a str>,
+}
+
+impl NewReceipt<'_> {
+    fn bind_import(&self, conn: &Connection) -> Result<()> {
+        if let Some(source) = self.source_digest {
+            conn.execute(
+                "UPDATE pending_import SET fingerprint=? WHERE job=? AND digest=? AND fingerprint IS NULL",
+                params![self.fingerprint,self.key,source],
+            )?;
+        }
+        Ok(())
+    }
 }
 fn heads(d: &mut AutoCommit) -> String {
     let mut h: Vec<_> = d.get_heads().iter().map(ToString::to_string).collect();
@@ -349,9 +363,36 @@ impl Workspace {
     pub fn command_idempotent_checked(
         &mut self,
         op: &str,
+        input: Value,
+        client_id: &str,
+        key: &str,
+        check_new_write: impl FnOnce(&Self, &Value) -> Result<()>,
+    ) -> Result<Value> {
+        self.idempotent(op, input, client_id, key, None, check_new_write)
+    }
+
+    /// The file reader verified this digest on the exact bytes it decoded.
+    /// Bind the local recovery slot to the existing canonical receipt without
+    /// including the file path or its raw digest in that request.
+    pub fn import_from_file(&mut self, input: Value, source_digest: &str) -> Result<Value> {
+        let key = string(&input, "job_id")?.to_owned();
+        self.idempotent(
+            "import_json",
+            input,
+            "ui/import",
+            &key,
+            Some(source_digest),
+            |_, _| Ok(()),
+        )
+    }
+
+    fn idempotent(
+        &mut self,
+        op: &str,
         mut input: Value,
         client_id: &str,
         key: &str,
+        source_digest: Option<&str>,
         check_new_write: impl FnOnce(&Self, &Value) -> Result<()>,
     ) -> Result<Value> {
         // Match JSON Schema maxLength, which counts Unicode scalar values, not UTF-8 bytes.
@@ -360,7 +401,12 @@ impl Workspace {
             "invalid_idempotency_key"
         );
         input.sort_all_objects();
-        let fingerprint = digest(&serde_json::to_vec(&input)?);
+        let receipt = NewReceipt {
+            client: client_id,
+            key,
+            fingerprint: digest(&serde_json::to_vec(&input)?),
+            source_digest,
+        };
         if let Some((saved, result)) = self
             .conn
             .query_row(
@@ -370,19 +416,12 @@ impl Workspace {
             )
             .optional()?
         {
-            ensure!(saved == fingerprint, "idempotency_key_reused");
+            ensure!(saved == receipt.fingerprint, "idempotency_key_reused");
+            receipt.bind_import(&self.conn)?;
             return Ok(serde_json::from_str(&result)?);
         }
         check_new_write(self, &input)?;
-        self.change(
-            op,
-            input,
-            Some(NewReceipt {
-                client: client_id,
-                key,
-                fingerprint,
-            }),
-        )
+        self.change(op, input, Some(receipt))
     }
     fn rows(&self, kind: &str) -> Result<Vec<Value>> {
         let mut stmt = self
@@ -555,6 +594,9 @@ impl Workspace {
                 if list_revision && task["active_list"].is_object() {
                     task["active_list"]["observed_at"] = self.sync_heads()?.into();
                 }
+                if list_revision && task["recurrence"].is_object() {
+                    task["generated_through"] = json!(recurrence::progress(&self.doc, &task)?);
+                }
                 if op == "check_task_selection" {
                     ensure!(
                         v.get("expected_query").is_some() && v.get("expected_version").is_some(),
@@ -707,6 +749,7 @@ impl Workspace {
             persist(&tx, &mut d, Some(&delta))?;
         }
         if let Some(receipt) = receipt {
+            receipt.bind_import(&tx)?;
             tx.execute(
                 "INSERT INTO command_receipt VALUES(?,?,?,?,?)",
                 params![

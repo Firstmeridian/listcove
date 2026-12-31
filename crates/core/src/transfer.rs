@@ -38,16 +38,16 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     ensure!(data.len() <= limit, "size_limit");
     Ok(data)
 }
+fn valid_digest(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
 pub(crate) fn validate_attachment(meta: &Value) -> Result<(&str, usize)> {
     clean_name(string(meta, "name")?)?;
     let hash = string(meta, "sha256")?;
-    ensure!(
-        hash.len() == 64
-            && hash
-                .bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')),
-        "invalid attachment digest"
-    );
+    ensure!(valid_digest(hash), "invalid attachment digest");
     let size = meta["size"].as_u64().context("attachment size")?;
     ensure!(size <= MAX_ATTACHMENT as u64, "attachment size_limit");
     Ok((hash, size as usize))
@@ -109,16 +109,24 @@ fn native_manifest_includes_nonwinning_attachment_candidates() -> Result<()> {
 /// Tracks only newly allocated content-addressed files until SQLite commits.
 /// The single writer prevents another command acquiring one during rollback.
 #[derive(Default)]
-pub(crate) struct BlobBatch(Vec<PathBuf>);
+pub(crate) struct BlobBatch {
+    files: Vec<PathBuf>,
+    created_dir: Option<PathBuf>,
+}
 impl BlobBatch {
     pub fn committed(mut self) {
-        self.0.clear();
+        self.files.clear();
+        self.created_dir = None;
     }
 }
 impl Drop for BlobBatch {
     fn drop(&mut self) {
-        for path in &self.0 {
+        for path in &self.files {
             let _ = fs::remove_file(path);
+        }
+        // Remove only a directory we created and only if it is still empty.
+        if let Some(dir) = &self.created_dir {
+            let _ = fs::remove_dir(dir);
         }
     }
 }
@@ -183,7 +191,11 @@ impl Workspace {
         batch: &mut BlobBatch,
     ) -> Result<()> {
         let dir = self.root.join("attachments");
-        fs::create_dir_all(&dir)?;
+        match fs::create_dir(&dir) {
+            Ok(()) => batch.created_dir = Some(dir.clone()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
         let dst = dir.join(hash);
         if dst.try_exists()? {
             let saved = read_bounded(&dst, data.len())?;
@@ -193,7 +205,7 @@ impl Workspace {
             tmp.write_all(data)?;
             tmp.as_file().sync_all()?;
             tmp.persist_noclobber(&dst)?;
-            batch.0.push(dst);
+            batch.files.push(dst);
             #[cfg(unix)]
             File::open(&dir)?.sync_all()?;
         }
@@ -338,7 +350,8 @@ impl Workspace {
         batch.committed();
         Ok(())
     }
-    fn require_fresh(&self) -> Result<()> {
+    /// Preview and final adoption must both check the local initialization slot.
+    pub fn require_fresh(&self) -> Result<()> {
         ensure!(
             self.doc.stats().num_changes == 1
                 && all_ids(&self.doc)? == BTreeSet::from([("list".to_owned(), "inbox".to_owned())])
@@ -362,6 +375,7 @@ impl Workspace {
             )? == 1,
             "restore_requires_fresh_workspace"
         );
+        tx.execute("DELETE FROM pending_import", [])?;
         tx.execute("DELETE FROM command_receipt", [])?;
         persist(&tx, &mut doc, None)?;
         tx.commit()?;
@@ -394,15 +408,18 @@ impl Workspace {
                 Ok(json!({"bytes":bytes,"sha256":sha,"path":dest}))
             }
             "restore_backup" => {
-                keys(v, &["path"])?;
+                keys(v, &["path", "expected_backup_sha256"])?;
                 self.require_fresh()?;
-                let mut source = File::open(string(v, "path")?)?;
-                ensure!(source.metadata()?.is_file(), "expected_regular_file");
-                let mut batch = BlobBatch::default();
-                let doc = self.read_archive(&mut source, None, &mut batch)?;
-                self.adopt(doc)?;
-                batch.committed();
-                Ok(json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer}))
+                let expected = v
+                    .get("expected_backup_sha256")
+                    .map(|_| string(v, "expected_backup_sha256"))
+                    .transpose()?;
+                ensure!(
+                    expected.is_none_or(valid_digest),
+                    "invalid_field: expected_backup_sha256"
+                );
+                let mut source = archive::open_backup(Path::new(string(v, "path")?))?;
+                self.restore_archive(&mut source, expected)
             }
             _ => {
                 keys(v, &["id", "attachment_id"])?;

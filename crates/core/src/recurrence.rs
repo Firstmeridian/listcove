@@ -30,6 +30,13 @@ fn cursor_key(series: &str, rule: &Value) -> Result<String> {
     Ok(format!("r|{series}|{}", digest(&serde_json::to_vec(rule)?)))
 }
 
+// A checkpoint describes coverage of the current rule. It cannot identify
+// which device generated an occurrence or whether it still exists.
+pub(crate) fn progress(doc: &AutoCommit, row: &Value) -> Result<Option<NaiveDate>> {
+    let rule = &row["recurrence"];
+    covered_through(doc, &cursor_key(id(row, "id")?, rule)?, rule)
+}
+
 fn covered_through(doc: &AutoCommit, key: &str, rule: &Value) -> Result<Option<NaiveDate>> {
     let mut through = None;
     for (value, _) in doc.get_all(ROOT, key)? {

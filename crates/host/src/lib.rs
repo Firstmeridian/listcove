@@ -1,7 +1,10 @@
 //! Local desktop host facilities. Only the desktop process opens a workspace.
 pub mod access;
+pub mod backup;
+pub mod decisions;
 mod desktop;
 pub mod files;
+mod imports;
 pub mod ipc;
 pub mod reminders;
 mod schema;
@@ -117,6 +120,21 @@ fn dispatch_local(
         }
         if let Some(version) = evidence.check(db, op, &input)? {
             input["expected_list_version"] = version.into();
+        }
+    }
+    if desktop {
+        match op {
+            "prepare_import" | "check_import" | "finish_import" => {
+                return imports::dispatch(db, op, &input);
+            }
+            "file_import" => {
+                imports::dispatch(db, op, &input)?;
+            }
+            "restore_backup" => ensure!(
+                input.get("expected_backup_sha256").is_some(),
+                "invalid_field: expected_backup_sha256"
+            ),
+            _ => {}
         }
     }
     if matches!(op, "backup" | "restore_backup" | "add_attachment") {

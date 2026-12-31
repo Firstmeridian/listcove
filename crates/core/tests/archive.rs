@@ -55,8 +55,15 @@ fn full_backup_restores_an_existing_workspace_larger_than_one_legacy_frame() -> 
     let mut sha = Sha256::new();
     io::copy(&mut fs::File::open(&path)?, &mut sha)?;
     assert_eq!(saved["sha256"], format!("{:x}", sha.finalize()));
+    let preview = Workspace::preview_backup(&path, || false)?;
+    assert_eq!(preview["bytes"], length);
+    assert_eq!(preview["sha256"], saved["sha256"]);
+    assert_eq!(preview["declared_workspace_id"], identity);
     let (dest, mut restored) = new_workspace()?;
-    restored.command("restore_backup", file)?;
+    restored.command(
+        "restore_backup",
+        json!({"path":path, "expected_backup_sha256":preview["sha256"]}),
+    )?;
     drop(restored);
     let mut restored = Workspace::open(dest.path())?;
     assert_eq!(restored.workspace_id()?, identity);
@@ -132,18 +139,36 @@ fn incomplete_archives_or_commit_failure_preserve_the_workspace_and_its_existing
     let mut oversized_native = bytes.clone();
     let native_len = 10 + 1 + wid.len() + 32;
     oversized_native[native_len..native_len + 8].copy_from_slice(&u64::MAX.to_be_bytes());
-    for invalid in [
-        corrupt.as_slice(),
-        &trailing,
-        &bytes[..bytes.len() - 1],
-        &oversized_native,
+    let selected = tmp.path().join("confirmed.lcb");
+    for (invalid, reason) in [
+        (corrupt.as_slice(), "attachment_digest_mismatch"),
+        (&trailing, "trailing archive data"),
+        (&bytes[..bytes.len() - 1], "truncated_attachment"),
+        (
+            &oversized_native,
+            "native document exceeds SQLite storage limit",
+        ),
     ] {
         assert!(ws.join_sync_archive(&wid, &mut &invalid[..]).is_err());
         check_untouched(&ws)?;
+        // A matching aggregate digest cannot replace native validation.
+        fs::write(&selected, invalid)?;
+        let checked = json!({"path":selected,"expected_backup_sha256":format!("{:x}",Sha256::digest(invalid))});
+        let err = ws.command("restore_backup", checked).unwrap_err();
+        assert!(err.to_string().contains(reason), "{err}");
+        check_untouched(&ws)?;
+        ws.require_fresh()?;
     }
     ws.connection().execute_batch("CREATE TEMP TRIGGER fail_save BEFORE INSERT ON native BEGIN SELECT RAISE(ABORT,'injected disk failure'); END;")?;
     assert!(ws.join_sync_archive(&wid, &mut bytes.as_slice()).is_err());
     check_untouched(&ws)?;
+    fs::write(&selected, &bytes)?;
+    let command =
+        json!({"path":selected,"expected_backup_sha256":format!("{:x}", Sha256::digest(&bytes))});
+    let err = ws.command("restore_backup", command).unwrap_err();
+    assert!(err.to_string().contains("injected disk failure"), "{err}");
+    check_untouched(&ws)?;
+    ws.require_fresh()?;
     ws.connection().execute_batch("DROP TRIGGER fail_save")?;
     ws.join_sync_archive(&wid, &mut bytes.as_slice())?;
     assert_eq!(ws.sync_heads()?, source.sync_heads()?);
@@ -168,5 +193,131 @@ fn small_backups_still_use_v1_json_and_old_v1_backups_restore() -> Result<()> {
     let (_fresh, mut dest) = new_workspace()?;
     dest.command("restore_backup", json!({"path":path}))?;
     assert_eq!(dest.command("get_task", json!({"id":task["id"]}))?, task);
+    Ok(())
+}
+
+#[test]
+fn confirmation_tracks_the_whole_v1_file_and_a_denial_leaves_a_real_restore() -> Result<()> {
+    let tmp = TempDir::new()?;
+    let (_source_root, mut source) = new_workspace()?;
+    let list = source.command("create_list", json!({"name":"Reading"}))?;
+    let tag = source.command("create_tag", json!({"name":"Local"}))?;
+    let task = source.command(
+        "save_task",
+        json!({
+            "task":{"title":"A","list_id":list["id"],"tag_ids":[tag["id"]]}
+        }),
+    )?;
+    let id = &task["id"];
+    add(&mut source, &task, &tmp.path().join("story.txt"), b"story")?;
+    let row = source.command("get_task", json!({"id":id}))?;
+    let history = source.command("history", json!({"id":id}))?;
+    let mut a = source.sync_snapshot()?;
+    source.command("update_task", json!({"id":id,"title":"B"}))?;
+    let mut b = source.sync_snapshot()?;
+    let original_len = a.len();
+    let size = a.len().max(b.len()) + 1;
+    a.resize(size, b' ');
+    b.resize(size, b' ');
+    let path = tmp.path().join("review.lcb");
+    let mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_770_000_000);
+    let place = |bytes: &[u8]| -> Result<()> {
+        fs::write(&path, bytes)?;
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(mtime)?;
+        Ok(())
+    };
+    place(&a)?;
+    let original = fs::metadata(&path)?;
+    let request = json!({"path":path,"expected_backup_sha256":format!("{:x}", Sha256::digest(&a))});
+    let (dest, mut ws) = new_workspace()?;
+    let before = ws.command("workspace_meta", json!({}))?;
+    let mut alternate = a.clone();
+    alternate[size - 1] = b'\n';
+    for replacement in [b, alternate] {
+        place(&replacement)?;
+        let metadata = fs::metadata(&path)?;
+        assert_eq!(original.modified()?, metadata.modified()?);
+        assert_eq!(original.len(), metadata.len());
+        assert_eq!(
+            ws.command("restore_backup", request.clone())
+                .unwrap_err()
+                .to_string(),
+            "backup_changed"
+        );
+        assert_eq!(ws.command("workspace_meta", json!({}))?, before);
+        assert!(!dest.path().join("attachments").exists());
+    }
+    fs::write(&path, &a)?;
+    let result = ws.command("restore_backup", request)?;
+    assert_eq!(result["writer_id"], before["writer_id"]);
+    assert_ne!(ws.writer_id(), source.writer_id());
+    drop(ws);
+    let mut ws = Workspace::open(dest.path())?;
+    assert_eq!(ws.workspace_id()?, source.workspace_id()?);
+    assert_eq!(ws.command("get_task", json!({"id":id}))?, row);
+    assert_eq!(ws.command("history", json!({"id":id}))?, history);
+    assert_eq!(
+        ws.attachment_bytes(
+            id.as_str().unwrap(),
+            row["attachments"][0]["id"].as_str().unwrap()
+        )?,
+        b"story"
+    );
+    assert_eq!(ws.sync_snapshot()?, a[..original_len]);
+    Ok(())
+}
+
+#[test]
+fn a_full_sqlite_database_rolls_back_a_confirmed_restore_before_retry() -> Result<()> {
+    use listcove_core::rusqlite::{Error, ErrorCode};
+
+    let tmp = TempDir::new()?;
+    let (_root, mut source) = new_workspace()?;
+    // Even if compressed native bytes fit, projecting the note needs new pages.
+    let task = source.command(
+        "save_task",
+        json!({"task":{"title":"Projection","notes":"n".repeat(128 * 1024)}}),
+    )?;
+    add(&mut source, &task, &tmp.path().join("file"), b"staged")?;
+    let selected = tmp.path().join("selected.lcb");
+    let saved = source.command("backup", json!({"path":selected}))?;
+    let request = json!({"path":selected, "expected_backup_sha256":saved["sha256"]});
+
+    let (dest, mut ws) = new_workspace()?;
+    let before = ws.command("workspace_meta", json!({}))?;
+    let pages: u32 = ws
+        .connection()
+        .query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    ws.connection()
+        .execute_batch(&format!("PRAGMA max_page_count={pages}"))?;
+    let err = ws.command("restore_backup", request.clone()).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<Error>()
+            .and_then(Error::sqlite_error_code),
+        Some(ErrorCode::DiskFull),
+        "{err:#}"
+    );
+    assert_eq!(ws.command("workspace_meta", json!({}))?, before);
+    assert!(!dest.path().join("attachments").exists());
+    drop(ws);
+
+    // Reopen removes the connection-local limit. The one-time initialization
+    // slot must still exist in the database, and no old receipt may claim it.
+    let mut ws = Workspace::open(dest.path())?;
+    ws.require_fresh()?;
+    assert_eq!(ws.command("workspace_meta", json!({}))?, before);
+    ws.command("restore_backup", request)?;
+    assert_eq!(ws.sync_heads()?, source.sync_heads()?);
+    assert_eq!(
+        fs::read(
+            dest.path()
+                .join("attachments")
+                .join(format!("{:x}", Sha256::digest(b"staged")))
+        )?,
+        b"staged"
+    );
     Ok(())
 }

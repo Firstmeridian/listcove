@@ -104,6 +104,9 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
             source.take(MAX_JSON + 1).read_to_end(&mut data)?;
             ensure!(data.len() <= MAX_JSON as usize, "JSON exceeds 128 MiB");
             let digest = format!("{:x}", Sha256::digest(&data));
+            if op == "file_import" {
+                ensure!(input["digest"] == digest, "file changed since preview");
+            }
             let mut request = json!({});
             request["document"] = snapshot(&data)?;
             if op == "file_preview" {
@@ -111,9 +114,8 @@ pub fn dispatch(ws: &mut Workspace, root: &Path, op: &str, mut input: Value) -> 
                 info["digest"] = json!(digest);
                 Ok(info)
             } else {
-                ensure!(input["digest"] == digest, "file changed since preview");
                 request["job_id"] = input["job_id"].take();
-                ws.command("import_json", request)
+                ws.import_from_file(request, &digest)
             }
         }
         _ => bail!("unknown file operation"),

@@ -67,7 +67,11 @@ export function DataSettings({
         setScope={setScope}
       />
       <ImportPanel key={"import" + key} {...filePanel} />
-      <BackupPanel {...filePanel} quickDraft={quickDraft} />
+      <BackupPanel
+        key={"backup" + key}
+        {...filePanel}
+        quickDraft={quickDraft}
+      />
     </div>
   );
 }

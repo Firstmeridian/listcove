@@ -628,3 +628,68 @@ for (const [route, op, label] of [
     },
   );
 }
+
+for (const late of ["旧成功", "旧拒绝"]) {
+  test("备份等待只绑定原写入者 · " + late, async ({ app, source }) => {
+    const { call, files, directory } = app;
+    await call("restore_backup", source.backup);
+    const previous = await app.owner();
+    const old = await app.openWindow();
+    await jump(old, "data");
+    const create = button(old, "创建备份…");
+    const earlier = join(directory, "original.lcb");
+    const current = join(directory, "current.lcb");
+    files.save = earlier;
+    const held =
+      late === "旧成功"
+        ? app.holdNextReply("backup", () => true, old)
+        : app.holdNextRequest("backup", () => true, old);
+    try {
+      await create.click();
+      await held.received;
+      await expect(create).toBeDisabled();
+      await app.restart(true, { keepOtherWindows: true });
+      await call("restore_backup", source.backup);
+      const now = await app.owner();
+      expect(now.expected_workspace_id).toBe(previous.expected_workspace_id);
+      expect(now.expected_writer_id).not.toBe(previous.expected_writer_id);
+      await call("create_list", { name: "后到目录" });
+      await app.notify(old);
+      await expect(
+        old.getByTitle("后到目录", { exact: true }).first(),
+      ).toBeVisible();
+      expect(await create.isEnabled()).toBe(true);
+      files.save = current;
+      const saved = app.observeReply("backup", () => true, old);
+      await create.click();
+      await saved;
+      await expect(old.getByText(/已保存完整备份/)).toContainText(current);
+    } finally {
+      held.release();
+    }
+    if (late === "旧成功") {
+      await held.delivered;
+      expect(await readFile(earlier)).toEqual(
+        await readFile(source.backup.path),
+      );
+    } else {
+      await expect(held.delivered).rejects.toThrow("workspace_changed");
+      await expect(readFile(earlier)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    await expect(old.getByText(/已保存完整备份/)).toContainText(current);
+    await expect(create).toBeEnabled();
+    expect(app.requests("backup", old).map((x) => x.path)).toEqual([
+      earlier,
+      current,
+    ]);
+    const copy = startHost(join(directory, "recheck"));
+    try {
+      await copy.command("restore_backup", { path: current });
+      expect((await copy.command("workspace_meta")).revision).toBe(
+        (await call("workspace_meta")).revision,
+      );
+    } finally {
+      await copy.stop();
+    }
+  });
+}

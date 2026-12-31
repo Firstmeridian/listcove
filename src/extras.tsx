@@ -5,6 +5,7 @@ import {
   type PendingExtra,
 } from "./operation-state";
 import {
+  conflictNames,
   identityCodes,
   listLabel,
   listEvidence,
@@ -229,15 +230,11 @@ export function TaskExtras({
   }, [uncertain?.phase]);
   // A removed winner has no row in task.steps. Identify every unresolved
   // step from its field, including when two decisions have the same text.
-  const { stepConflicts, stepLabels } = useMemo(() => {
+  const { stepConflicts, stepHints } = useMemo(() => {
     const entries = Object.entries(task.conflicts ?? {}).filter(([key]) =>
       key.startsWith("step."),
     );
-    const codes = identityCodes(
-      entries.map(([key]) => key.slice("step.".length)),
-    );
-    const labels = new Map<string, string>();
-    entries.forEach(([key, choices], i) => {
+    const conflicts = entries.map(([key, choices]) => {
       const titles = new Set<string>();
       for (const value of choices)
         if (
@@ -248,11 +245,31 @@ export function TaskExtras({
         )
           titles.add(value.title);
       // Don't ascribe a particular name to a removal if the names diverged.
-      const name = titles.size === 1 ? [...titles][0] : "";
-      labels.set(key, [name, codes[i]].filter(Boolean).join(" · "));
+      const title = titles.size === 1 ? [...titles][0] : "";
+      return { key, choices, id: key.slice("step.".length), title };
     });
-    return { stepConflicts: entries, stepLabels: labels };
-  }, [task.conflicts]);
+    const codes = identityCodes(conflicts.map(({ id }) => id));
+    const required = new Map(conflicts.map(({ id }, i) => [id, codes[i]]));
+    const rows = task.steps ?? [];
+    const stepHints = rowHints(
+      conflicts.length
+        ? [...rows.filter(({ id }) => !required.has(id)), ...conflicts]
+        : rows,
+      (step) => step.title,
+      undefined,
+      required,
+    );
+    const stepConflicts = new Map(
+      conflicts.map(({ key, choices, id, title }) => {
+        const context = [title, stepHints.get(id)].filter(Boolean).join(" · ");
+        const text = choices.map((value) => displayValue(key, value, t));
+        const distinct = conflictNames(text, t);
+        const labels = text.map((value) => distinct.get(value) ?? value);
+        return [key, { context, choices, labels }] as const;
+      }),
+    );
+    return { stepConflicts, stepHints };
+  }, [task.conflicts, task.steps, lang]);
   const { zone, day, switching } = useClock();
   const [generatedThrough, setGeneratedThrough] = useState<string>();
   const selectedThrough =
@@ -348,10 +365,6 @@ export function TaskExtras({
     if (value !== selectedThrough) drafts.setThrough(value);
   }
   const [historyOpen, setHistoryOpen] = useState(false);
-  const stepHints = useMemo(
-    () => rowHints(task.steps ?? [], (step) => step.title),
-    [task.steps],
-  );
   const fileHints = useMemo(
     () =>
       rowHints(
@@ -799,20 +812,18 @@ export function TaskExtras({
         <summary>
           <ListChecks size={17} />
           {t("任务步骤", "Steps")} <small>{task.steps?.length || 0}</small>
-          {stepConflicts.length > 0 && (
+          {stepConflicts.size > 0 && (
             <small>{t("有冲突待处理", "Review conflicts")}</small>
           )}
         </summary>
         <div className="section-body">
-          {stepConflicts.map(([key, choices]) => (
+          {Array.from(stepConflicts, ([key, { context, choices, labels }]) => (
             <div className="conflict" key={key}>
               {t("步骤冲突", "Step conflict")} ·{" "}
-              <span id={key + "-context"}>{stepLabels.get(key)}</span>
+              <span id={key + "-context"}>{context}</span>
               {choices.map((candidate, i) => (
                 <div key={i} className="line">
-                  <span id={key + "-" + i}>
-                    {displayValue(key, candidate, t)}
-                  </span>
+                  <span id={key + "-" + i}>{labels[i]}</span>
                   <button
                     type="button"
                     disabled={blockChanges}
@@ -821,7 +832,8 @@ export function TaskExtras({
                       () => [
                         confirmationKey,
                         key,
-                        stepLabels.get(key),
+                        context,
+                        labels[i],
                         JSON.stringify(choices),
                         JSON.stringify(candidate),
                       ],
@@ -844,7 +856,13 @@ export function TaskExtras({
           ))}
           {task.steps?.map((s) => {
             if (task.conflicts?.["step." + s.id]) return null;
-            const intent = () => [confirmationKey, s.id, s.title, s.completed];
+            const intent = () => [
+              confirmationKey,
+              s.id,
+              s.title,
+              stepHints.get(s.id),
+              s.completed,
+            ];
             // Press can start on the wrapping label, but only a change of
             // the input itself may commit. Keep native checkbox semantics.
             const { onChange, ...press } = checkbox(
@@ -1214,7 +1232,7 @@ export function TaskExtras({
           (!uncertain || (uncertain.phase === "reading" && !readFailed)) && (
             <TaskHistory
               key={task.id + ":" + task.version + ":" + !!uncertain}
-              stepLabels={stepLabels}
+              stepLabels={stepConflicts}
               guard={guard}
               directory={directory}
               target={confirmationKey}

@@ -340,11 +340,14 @@ for (const kind of ["tag", "group", "list"]) {
   );
 }
 
-for (const [lang, system, suffix] of [
+for (const [lang, system, suffix, variant = ""] of [
   ["zh-CN", "未归属清单", "\u200b"],
   ["en", "Unassigned", "\u2060"],
+  ["zh-CN", "未归属清单", "\u2060", " · WJ"],
+  ["en", "Unassigned", "\u200b", " · ZWSP"],
 ]) {
-  test("真实清单末尾零宽字符与未归属入口可辨 · " + lang, async ({ app }) => {
+  const sample = lang + variant;
+  test("真实清单末尾零宽字符与未归属入口可辨 · " + sample, async ({ app }) => {
     const { page, call } = app;
     const list = await call("create_list", { name: system + suffix });
     const other = await call("create_list", { name: system + " A" });
@@ -361,6 +364,9 @@ for (const [lang, system, suffix] of [
     await expect(row).toBeVisible();
     const prefix = lang === "en" ? "Ungrouped / " : "无分组 / ";
     expect(await row.innerText()).toContain(prefix + system);
+    await expect(
+      page.locator('[data-nav="list/' + list.id + '"]'),
+    ).toHaveAttribute("aria-label", prefix + system + suffix);
     await expect(page.locator('[data-nav="list/' + other.id + '"]')).toHaveText(
       other.name,
     );
@@ -372,7 +378,10 @@ for (const [lang, system, suffix] of [
     expect(
       (await row.screenshot({ animations: "disabled" })).equals(before),
     ).toBe(false);
-    const current = await call("get_task", { id: task.id, include_list: true });
+    const current = await call("get_task", {
+      id: task.id,
+      include_list: true,
+    });
     expect(current.active_list).toBeNull();
     expect((await get(app, "list", list.id)).name).toBe(list.name);
   });

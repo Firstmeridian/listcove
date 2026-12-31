@@ -147,7 +147,10 @@ export function TaskHistory({
   restore,
 }: {
   guard: ReturnType<typeof useActivation>["guard"];
-  stepLabels: ReadonlyMap<string, string>;
+  stepLabels: ReadonlyMap<
+    string,
+    { context: string; labels: readonly string[] }
+  >;
   directory: EditorLists;
   target: string;
   task: Task;
@@ -304,18 +307,23 @@ export function TaskHistory({
           )}
         </p>
       )}
-      {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
-        <div key={k} className="conflict">
-          {t("冲突版本", "Conflicting versions")} ·{" "}
-          {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
-          {stepLabels.has(k) && " · " + stepLabels.get(k)}
-          <ul>
-            {v.map((val, i) => (
-              <li key={i}>{displayValue(k, val, t, categories)}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {Object.entries(task.conflicts ?? {}).map(([k, v]) => {
+        const step = stepLabels.get(k);
+        return (
+          <div key={k} className="conflict">
+            {t("冲突版本", "Conflicting versions")} ·{" "}
+            {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
+            {step && " · " + step.context}
+            <ul>
+              {v.map((val, i) => (
+                <li key={i}>
+                  {step?.labels[i] ?? displayValue(k, val, t, categories)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
       <label>
         {t("变更记录", "Activity")}
         <select

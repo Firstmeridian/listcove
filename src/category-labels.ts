@@ -13,6 +13,60 @@ export const categoryKey = (text: string) =>
 export const categorySearchKey = (text: string) =>
   categoryKey(text).toLocaleLowerCase();
 
+// Single and repeated spaces collapse in a label. Composed and decomposed
+// characters can render identically too. Compare code points at the first
+// difference. Never use a display hint as the value to resolve.
+export function conflictNames(
+  values: readonly (string | null)[],
+  t: (zh: string, en: string) => string,
+  normalize = visibleKey,
+) {
+  const groups = new Map<string, string[]>();
+  for (const value of values) {
+    if (value === null) continue;
+    const key = normalize(value);
+    const group = groups.get(key);
+    if (group) group.push(value);
+    else groups.set(key, [value]);
+  }
+  const used = new Set(groups.keys());
+  const labels = new Map<string, string>();
+  for (const values of groups.values()) {
+    if (values.length < 2) continue;
+    const rows = values.sort().map((value) => Array.from(value));
+    let index = 0;
+    while (
+      index < rows[0].length &&
+      rows.every((row) => row[index] === rows[0][index])
+    )
+      index++;
+    values.forEach((value, i) => {
+      const symbol = rows[i][index];
+      const code =
+        symbol === undefined
+          ? t("末尾", "end")
+          : symbol === " "
+            ? t("空格", "space")
+            : "U+" +
+              symbol
+                .codePointAt(0)!
+                .toString(16)
+                .toUpperCase()
+                .padStart(4, "0");
+      const detail = t(
+        `第 ${index + 1} 位 ${code}`,
+        `Position ${index + 1} · ${code}`,
+      );
+      const base = value + " · " + detail;
+      let label = base;
+      for (let n = 2; used.has(normalize(label)); n++) label = base + " · " + n;
+      labels.set(value, label);
+      used.add(normalize(label));
+    });
+  }
+  return labels;
+}
+
 function collisions(values: Iterable<string>) {
   const seen = new Set<string>(),
     repeated = new Set<string>();
@@ -36,6 +90,7 @@ export function rowHints<T extends { id: string }>(
   rows: readonly T[],
   label: (row: T) => string,
   describe: (row: T) => string = () => "",
+  requiredCodes?: ReadonlyMap<string, string>,
 ) {
   const byLabel = new Map<string, T[]>();
   const hints = new Map<string, string>();
@@ -47,17 +102,25 @@ export function rowHints<T extends { id: string }>(
   }
   const captions = new Map<string, string[]>();
   for (const [title, group] of byLabel) {
-    if (group.length < 2) continue;
+    // A conflict needs a code even without a namesake. Include it in
+    // the same collision pass as generated hints and literal row titles.
+    if (group.length < 2 && !requiredCodes?.has(group[0].id)) continue;
     const labels = group.map(describe);
     const repeated = collisions(labels);
-    const codes = identityCodes(group.map((row) => row.id));
+    const codes =
+      requiredCodes && group.every(({ id }) => requiredCodes.has(id))
+        ? []
+        : identityCodes(group.map((row) => row.id));
     group.forEach(({ id }, i) => {
       const detail = labels[i];
-      const hint = repeated.has(visibleKey(detail))
-        ? [detail, codes[i]].filter(Boolean).join(" · ")
-        : detail;
+      const hint =
+        requiredCodes?.get(id) ??
+        (repeated.has(visibleKey(detail))
+          ? [detail, codes[i]].filter(Boolean).join(" · ")
+          : detail);
       hints.set(id, hint);
-      const caption = title + " · " + visibleKey(hint);
+      // Divergent step names have only a code, no common title.
+      const caption = [title, visibleKey(hint)].filter(Boolean).join(" · ");
       const matches = captions.get(caption);
       if (matches) matches.push(id);
       else captions.set(caption, [id]);
@@ -85,8 +148,13 @@ function withId(
 ) {
   const short = id.replace(/^draft-/, "").slice(0, 8);
   let name = label + " · " + short;
-  if (used.has(key(name))) name = label + " · " + id;
-  while (used.has(key(name))) name += "·";
+  if (used.has(key(name))) {
+    // A literal can even include the full ID. Use a visible, readable
+    // number instead of relying on extra trailing punctuation.
+    const full = label + " · " + id;
+    name = full;
+    for (let n = 2; used.has(key(name)); n++) name = full + " · " + n;
+  }
   used.add(key(name));
   return name;
 }

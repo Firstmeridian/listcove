@@ -21,6 +21,7 @@ import { PageHelp } from "./page-help";
 import {
   categoryKey,
   categorySearchKey,
+  conflictNames,
   useCategoryLabels,
 } from "./category-labels";
 import { useActivation } from "./activation";
@@ -54,60 +55,6 @@ function CategoryHelp() {
       </dl>
     </PageHelp>
   );
-}
-
-// Single and repeated spaces collapse in a label. Composed and decomposed
-// characters can render identically too. Compare code points at the first
-// difference; never use a display hint as the value to resolve.
-function conflictNames(
-  values: (string | null)[],
-  t: ReturnType<typeof useText>,
-) {
-  const groups = new Map<string, string[]>();
-  for (const value of values) {
-    if (value === null) continue;
-    const key = categoryKey(value);
-    const group = groups.get(key);
-    if (group) group.push(value);
-    else groups.set(key, [value]);
-  }
-  const used = new Set(groups.keys());
-  const labels = new Map<string, string>();
-  for (const values of groups.values()) {
-    if (values.length < 2) continue;
-    const rows = values.sort().map((value) => Array.from(value));
-    let index = 0;
-    while (
-      index < rows[0].length &&
-      rows.every((row) => row[index] === rows[0][index])
-    )
-      index++;
-    values.forEach((value, i) => {
-      const symbol = rows[i][index];
-      const code =
-        symbol === undefined
-          ? t("末尾", "end")
-          : symbol === " "
-            ? t("空格", "space")
-            : "U+" +
-              symbol
-                .codePointAt(0)!
-                .toString(16)
-                .toUpperCase()
-                .padStart(4, "0");
-      const detail = t(
-        `第 ${index + 1} 位 ${code}`,
-        `Position ${index + 1} · ${code}`,
-      );
-      const base = value + " · " + detail;
-      let label = base;
-      for (let n = 2; used.has(categoryKey(label)); n++)
-        label = base + " · " + n;
-      labels.set(value, label);
-      used.add(categoryKey(label));
-    });
-  }
-  return labels;
 }
 
 function ConflictChoice({
@@ -146,7 +93,7 @@ function ConflictChoice({
       interrupt();
     }
   }, [stale]);
-  const hints = isGroup ? null : conflictNames(candidates, t);
+  const hints = isGroup ? null : conflictNames(candidates, t, categoryKey);
   const missing = (value: string | null) =>
     isGroup && value !== null && !groups.has(value);
   const options = candidates.every(missing)

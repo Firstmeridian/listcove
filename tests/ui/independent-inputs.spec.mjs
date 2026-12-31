@@ -1,8 +1,9 @@
 import { test, expect, quick, jump } from "./fixture.mjs";
+import { refreshDuringInput } from "./input-refresh.mjs";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const today = "2026-12-01",
   limit = "2027-01-02";
-async function setup(app) {
+async function setup(app, start = "2027-01-01", until = "2027-01-03") {
   const { page, call } = app;
   await page.clock.setFixedTime(new Date(today + "T05:00:00Z"));
   const { id } = await call("save_task", {
@@ -13,8 +14,8 @@ async function setup(app) {
   await call("set_recurrence", {
     id,
     frequency: "daily",
-    start: "2027-01-01",
-    until: "2027-01-03",
+    start,
+    until,
     timezone: "UTC",
   });
   const baseline = await call("history", { id });
@@ -380,3 +381,59 @@ for (const held of [false, true])
       expect(await events()).toBe(2);
     },
   );
+
+for (const kind of ["完整", "半填", "未改动"]) {
+  test(`业务日推进时保留生成截止日的首笔原生输入 · ${kind}`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    const range = [today, "2026-12-02", "2026-12-03"];
+    const { date, d, id } = await setup(app, today, range[2]);
+    const generate = button(d, "生成实例");
+    await expect(generate).toBeEnabled();
+    await page.clock.setFixedTime(new Date("2026-12-02T05:00:00Z"));
+    const untouched = kind === "未改动";
+    await refreshDuringInput(
+      app,
+      date,
+      "desktop_clock",
+      untouched ? "keyup" : "input",
+    );
+    await date.press(
+      untouched ? "End" : kind === "半填" ? "Backspace" : "ArrowDown",
+    );
+    await expect(page.locator(".eyeline")).toHaveText("2026年12月2日");
+    const entered = await date.getAttribute("data-native-input");
+    if (untouched) expect(entered).toBe(today);
+    else if (kind === "半填") expect(entered).toBe("");
+    else {
+      // Field order is native. Either way it must differ from both defaults.
+      expect(entered).toMatch(/^\d{4}-\d\d-\d\d$/);
+      expect([today, range[1]]).not.toContain(entered);
+    }
+    const through = untouched ? range[1] : entered || range[2];
+    if (kind === "半填") {
+      expect(await date.evaluate((node) => node.validity.badInput)).toBe(true);
+      await expect(generate).toBeDisabled();
+      await generate.evaluate((node) => node.click());
+      expect(app.requests("generate_occurrences")).toEqual([]);
+      await date.fill(through);
+    }
+    await expect(date).toHaveValue(through);
+    const expected = range.filter((value) => value <= through);
+    const receipt = app.observeReply("generate_occurrences");
+    await generate.click();
+    expect((await receipt).ids).toHaveLength(expected.length);
+    expect(app.requests("generate_occurrences")).toMatchObject([
+      { id, through },
+    ]);
+    await app.restart();
+    const { tasks } = await app.call("snapshot");
+    expect(
+      tasks
+        .filter((t) => t.series_id === id)
+        .map((t) => t.original_date)
+        .sort(),
+    ).toEqual(expected);
+  });
+}

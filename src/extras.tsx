@@ -272,8 +272,13 @@ export function TaskExtras({
   }, [task.conflicts, task.steps, lang]);
   const { zone, day, switching } = useClock();
   const [generatedThrough, setGeneratedThrough] = useState<string>();
+  // Reconcile the previous native value before advancing an untouched
+  // default. A day change can land between input and React's onChange.
+  const [shownDay, showDay] = useState(day);
   const selectedThrough =
-    drafts.through === undefined ? (generatedThrough ?? day) : drafts.through;
+    drafts.through === undefined
+      ? (generatedThrough ?? shownDay)
+      : drafts.through;
   const through = selectedThrough ?? "";
   const savedRule = task.recurrence ?? {
     frequency: "weekly",
@@ -305,7 +310,13 @@ export function TaskExtras({
       (!task.recurrence &&
         (shown.rule.start !== initial.start ||
           shown.rule.timezone !== initial.timezone));
-    if (!changed && !checkRename) return;
+    if (!changed && !checkRename && shownDay === day) return;
+    const limit = throughInput.ref.current;
+    const entered = limit ? dateInput(limit) : selectedThrough;
+    if (shownDay !== day) {
+      if (entered !== selectedThrough) drafts.setThrough(entered);
+      showDay(day);
+    }
     let edited: RuleDraft | undefined;
     const end = untilInput.ref.current;
     if (!draft && end) {
@@ -323,6 +334,7 @@ export function TaskExtras({
       checkRename(
         !!trimName(stepInput.ref.current?.value ?? "") ||
           !!edited ||
+          (entered !== null && entered !== selectedThrough) ||
           pendingSelection(ruleFields.current),
       );
     }

@@ -21,6 +21,7 @@ import { useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
   outsideControl,
+  pendingCategoryName,
   pendingSelection,
   Picker,
   useModalDismiss,
@@ -445,7 +446,9 @@ export function Editor({
     task && review.accepted && seen.accepted !== review.accepted
       ? (editing: boolean) =>
           setReview(
-            editing || pendingSelection(listField.current)
+            editing ||
+              pendingSelection(listField.current) ||
+              pendingCategoryName(form.current)
               ? observe(review, task, true, lang)
               : seen,
           )

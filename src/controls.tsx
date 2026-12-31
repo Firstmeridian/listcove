@@ -98,6 +98,17 @@ export function pendingSelection(root: HTMLElement | null) {
   return !!selected && !selected.defaultChecked;
 }
 
+// The two create inputs can be mounted independently. A search string in
+// the same picker is never a category draft.
+export function pendingCategoryName(form: HTMLFormElement | null) {
+  return (
+    !!form &&
+    Array.from(
+      form.querySelectorAll<HTMLInputElement>("input[data-category-name]"),
+    ).some((input) => input.value !== "")
+  );
+}
+
 // An immediate command can be interrupted, rejected or still awaiting a
 // receipt. Display the last confirmed state until its owner updates it.
 export function ActionCheckbox({
@@ -494,6 +505,7 @@ export function Picker({
               <div className="inline">
                 <input
                   {...nameInput}
+                  data-category-name=""
                   aria-label={createLabel}
                   placeholder={createLabel}
                   onChange={(e) => setName(e.target.value)}

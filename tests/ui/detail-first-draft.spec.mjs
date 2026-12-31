@@ -248,3 +248,65 @@ test("选择另一清单的原生单选期间收到改名，不能把被遮住�
     steps: [{ title }],
   });
 });
+
+for (const kind of [
+  "新建清单",
+  "新增标签",
+  "完整日期",
+  "半填日期",
+  "搜索选项",
+]) {
+  test(`首笔独立输入与清单改名同时到达 · ${kind}`, async ({ app }) => {
+    await app.page.clock.setFixedTime(new Date("2026-12-01T05:00:00Z"));
+    const view = await open(app, false);
+    const { dialog, button, choice } = view;
+    const date = kind.endsWith("日期");
+    const search = kind === "搜索选项";
+    if (!date) {
+      await button(kind === "新建清单" ? "所属清单" : "标签").click();
+      if (!search) await button(kind).click();
+    }
+    const field = date
+      ? dialog.getByLabel("生成实例至")
+      : dialog.getByRole("textbox", { name: kind, exact: true });
+    const list = await view.rename();
+    await refreshDuringInput(app, field);
+    await field.press(
+      date ? (kind === "完整日期" ? "ArrowDown" : "Backspace") : "k",
+    );
+    const native = await field.getAttribute("data-native-input");
+    if (kind === "完整日期") {
+      expect(native).toMatch(/^\d{4}-\d\d-\d\d$/);
+      expect(native).not.toBe("2026-12-01");
+    } else expect(native).toBe(date ? "" : "k");
+    await expect(choice).toHaveText(list.name);
+    await expect(field).toHaveValue(native);
+    expect(await field.evaluate((n) => n.validity.badInput)).toBe(
+      kind === "半填日期",
+    );
+    if (!date) await field.press("Escape");
+    if (search) {
+      await expect(view.review).toHaveCount(0);
+      const sent = app.observeReply(view.op);
+      await view.save.click();
+      await sent;
+      expect(app.requests(view.op)).toMatchObject([
+        { id: view.task.id, expected_list_version: list.version },
+      ]);
+      await app.restart();
+      expect(
+        (await app.call("get_task", { id: view.task.id })).recurrence.interval,
+      ).toBe(1);
+    } else {
+      await reviewAndSave(app, view, list, {
+        list_id: list.id,
+        recurrence: { interval: 1 },
+      });
+    }
+    const data = await app.call("snapshot");
+    expect(data.lists.map((row) => row.id).sort()).toEqual(
+      ["inbox", list.id].sort(),
+    );
+    expect(data.tags).toEqual([]);
+  });
+}

@@ -6,7 +6,7 @@ export async function refreshDuringInput(
   title = "后台新增",
 ) {
   await field.focus();
-  await app.call("save_task", { task: { title } });
+  if (op !== "desktop_clock") await app.call("save_task", { task: { title } });
   // Hold a real reply in the WebView. Releasing from the test process
   // cannot reliably place it between native input and React's onChange.
   await field.evaluate(
@@ -36,7 +36,8 @@ export async function refreshDuringInput(
         ready.resolve();
         return held.promise;
       };
-      window.listcoveNotify();
+      if (op === "desktop_clock") window.dispatchEvent(new Event("focus"));
+      else window.listcoveNotify();
       await ready.promise;
     },
     { op, eventName },

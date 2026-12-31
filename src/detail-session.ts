@@ -177,6 +177,7 @@ export function sameProjection(a: Detail, b: Detail) {
   return (
     a.id === b.id &&
     a.version === b.version &&
+    a.generated_through === b.generated_through &&
     a.editor_times.timezone === b.editor_times.timezone &&
     (["due", "reminder"] as const).every((key) => {
       const first = a.editor_times[key],
@@ -207,7 +208,12 @@ export function applyCommit(
   const basis = commit.kind === "extension" ? commit.basis : commit.input;
   if (basis.id !== current.id || basis.expected_version !== current.version)
     return current;
-  if (commit.kind === "extension") return { ...current, ...commit.patch };
+  if (commit.kind === "extension") {
+    const next = { ...current, ...commit.patch };
+    if (JSON.stringify(next.recurrence) !== JSON.stringify(current.recurrence))
+      delete next.generated_through;
+    return next;
+  }
   const { task, times } = commit;
   const active =
     task.list_id === current.list_id

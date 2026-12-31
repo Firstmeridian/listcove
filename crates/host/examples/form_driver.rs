@@ -50,6 +50,8 @@ fn main() -> Result<()> {
     access::init(ws.connection())?;
     reminders::init(ws.connection())?;
     let state = Arc::new(Mutex::new(ws));
+    let decisions = listcove_host::decisions::Decisions::default();
+    let checks = listcove_host::backup::Checks::default();
     let mut lan = None;
     let mut mcp_server = None;
     let mut offline_snapshot = None;
@@ -89,6 +91,15 @@ fn main() -> Result<()> {
                     || "unavailable",
                     || anyhow::bail!("no notification service in the form driver"),
                 )
+            }
+            // Age only the synthetic pending job. The real desktop command,
+            // receipt lookup and wall clock continue to enforce the expiry.
+            "test_age_pending_import" if request["desktop"] != true => {
+                let count = ws.connection().execute(
+                    "UPDATE pending_import SET created=created-8*86400 WHERE job=?",
+                    [input["job_id"].as_str().context("missing job ID")?],
+                )?;
+                Ok(json!({"aged":count}))
             }
             "test_prepare_peer" => {
                 let tmp = tempfile::tempdir()?;
@@ -138,9 +149,18 @@ fn main() -> Result<()> {
                 Ok(json!({"issued":count}))
             }
             _ if op.starts_with("ai_") => access::settings(&mut ws, op, input),
-            _ if request["desktop"] == true => {
-                listcove_host::desktop_command(&mut ws, &root, op, input)
+            "preview_backup" | "cancel_backup_preview" => {
+                drop(ws);
+                checks.dispatch(&state, &root, op, &input)
             }
+            _ if request["desktop"] == true => decisions.dispatch(
+                &mut ws,
+                request["window"].as_str().unwrap_or("main"),
+                op,
+                input,
+                request["ticket"].as_str(),
+                |ws, input| listcove_host::desktop_command(ws, &root, op, input),
+            ),
             _ => local_command(&mut ws, &root, op, input),
         };
         let reply = match result {

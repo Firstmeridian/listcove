@@ -63,7 +63,9 @@ export function transport(primary, execute) {
     }
   }
 
+  let windows = 0;
   async function attach(page, files) {
+    const label = "window-" + ++windows;
     const requests = [];
     calls.set(page, requests);
     page.once("close", () => cancel(page));
@@ -115,7 +117,7 @@ export function transport(primary, execute) {
         // A host command may outlive its page. Cancelling the observer
         // stops delivery, never reverses or repeats a dispatched write.
         call.dispatched = true;
-        let command = execute(op, input);
+        let command = execute(op, input, args.ticket, args.test_now, label);
         // As in dispatch, other views learn of committed local settings
         // changes independently of this caller receiving its reply.
         const event =
@@ -166,6 +168,7 @@ export function transport(primary, execute) {
       } catch (error) {
         call.failed = true;
         gate?.finish(error);
+        if (error.refused) return { refused: error.message };
         throw error;
       }
     });
@@ -208,6 +211,7 @@ export function transport(primary, execute) {
             return unregister(args.event, args.eventId);
           const reply = await window.listcoveTestTransport(cmd, args);
           if (cmd !== "dispatch") return reply;
+          if (reply.refused) throw { kind: "refused", message: reply.refused };
           // Observe delivery after the browser has run the response handler.
           // Tests still check the corresponding visible result and identity.
           if (reply.observe)

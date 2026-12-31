@@ -516,10 +516,11 @@ test("步骤和真实附件经界面备份恢复至全新工作区", async ({ ap
   );
   files.open = files.save;
   await page.getByRole("button", { name: "选择备份…" }).click();
-  await page.getByRole("button", { name: "恢复到本机" }).click();
   await expect(page.locator("main").getByRole("alert")).toContainText(
     "请在尚未使用过的空工作区恢复备份",
   );
+  await expect(page.getByRole("button", { name: "恢复到本机" })).toHaveCount(0);
+  expect(app.requests("restore_backup")).toHaveLength(0);
   expect((await call("snapshot")).tasks).toEqual(before.tasks);
   await restart(true);
   expect((await call("snapshot")).tasks).toHaveLength(0);
@@ -1216,7 +1217,9 @@ test("详情的迟到保存回执保留此后打开的草稿，包括同一任�
     } finally {
       pending.release();
     }
+    await pending.delivered;
     await expect(toast).toBeVisible();
+    await expect(toast).toContainText("上一笔编辑");
     await expect(notes).toHaveValue(unsaved);
     expect((await call("get_task", { id: first.id })).notes).toBe(submitted);
     await dialog.getByRole("button", { name: "保存", exact: true }).click();

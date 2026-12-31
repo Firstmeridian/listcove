@@ -101,6 +101,39 @@ export function displayValue(
 
 // Mounted only for the expanded panel, keyed by the task version. Changing
 // that version invalidates both the request and the reviewed field selection.
+export function historyLabels(
+  t: ReturnType<typeof useText>,
+): Record<string, string> {
+  return {
+    create_task: t("创建任务", "Created task"),
+    update_task: t("编辑任务", "Edited task"),
+    import_copy: t("导入副本", "Imported copy"),
+    delete_task: t("删除任务", "Deleted task"),
+    restore_task: t("恢复任务", "Restored task"),
+    set_task_completed: t("更新完成状态", "Changed completion state"),
+    restore_field: t("恢复字段", "Restored field"),
+    add_step: t("新增步骤", "Added step"),
+    set_step: t("更新步骤", "Updated step"),
+    remove_step: t("移除步骤", "Removed step"),
+    resolve_step: t("解决步骤冲突", "Resolved step conflict"),
+    add_attachment: t("新增附件", "Added attachment"),
+    remove_attachment: t("移除附件", "Removed attachment"),
+    set_recurrence: t("设置重复规则", "Set recurrence rule"),
+    generate_occurrence: t("生成重复实例", "Generated occurrence"),
+    title: t("标题", "Title"),
+    notes: t("备注", "Notes"),
+    priority: t("重要程度", "Priority"),
+    list_id: t("所属清单", "List"),
+    planned_date: t("计划日期", "Planned date"),
+    due: t("截止要求", "Due"),
+    reminder: t("提醒", "Reminder"),
+    decision: t("完成状态", "Completion"),
+    recurrence: t("重复规则", "Recurrence"),
+    tag_ids: t("标签", "Tags"),
+    deleted: t("删除状态", "Deletion"),
+  };
+}
+
 export function TaskHistory({
   guard,
   stepLabels,
@@ -230,35 +263,7 @@ export function TaskHistory({
         {t("正在读取历史…", "Loading history…")}
       </p>
     );
-  const labels: Record<string, string> = {
-    create_task: t("创建任务", "Created task"),
-    update_task: t("编辑任务", "Edited task"),
-    import_copy: t("导入副本", "Imported copy"),
-    delete_task: t("删除任务", "Deleted task"),
-    restore_task: t("恢复任务", "Restored task"),
-    set_task_completed: t("更新完成状态", "Changed completion state"),
-    restore_field: t("恢复字段", "Restored field"),
-    add_step: t("新增步骤", "Added step"),
-    set_step: t("更新步骤", "Updated step"),
-    remove_step: t("移除步骤", "Removed step"),
-    resolve_step: t("解决步骤冲突", "Resolved step conflict"),
-    add_attachment: t("新增附件", "Added attachment"),
-    remove_attachment: t("移除附件", "Removed attachment"),
-    set_recurrence: t("设置重复规则", "Set recurrence rule"),
-    generate_occurrence: t("生成重复实例", "Generated occurrence"),
-    title: t("标题", "Title"),
-    notes: t("备注", "Notes"),
-    priority: t("重要程度", "Priority"),
-    list_id: t("所属清单", "List"),
-    planned_date: t("计划日期", "Planned date"),
-    due: t("截止要求", "Due"),
-    reminder: t("提醒", "Reminder"),
-    decision: t("完成状态", "Completion"),
-    recurrence: t("重复规则", "Recurrence"),
-    tag_ids: t("标签", "Tags"),
-    deleted: t("删除状态", "Deletion"),
-  };
-
+  const labels = historyLabels(t);
   const selected = events.find((e) => e.id === eventId);
   const value = selected?.fields[field];
   const preview =

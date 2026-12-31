@@ -1,3 +1,6 @@
+import { BackupPanel } from "./backup-panel";
+import { ImportPanel } from "./import-panel";
+import { ownerKey, type Announce, type FilePanel } from "./file-feedback";
 import { DraftChoice, useCategorySelect, useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
 import {
@@ -7,8 +10,8 @@ import {
   type WorkspaceOwner,
 } from "./filter-scope";
 import { useLayoutEffect, useRef, useState } from "react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { FileDown, FileUp, ArchiveRestore } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
+import { FileDown } from "lucide-react";
 import {
   call,
   available,
@@ -17,38 +20,23 @@ import {
   type WorkspaceMeta,
 } from "./model";
 
-type FileChoice = { path: string; owner: WorkspaceOwner };
-
-type Counts = {
-  tasks: number;
-  groups: number;
-  tags: number;
-  lists: number;
-  completed: number;
-  deleted: number;
-  attachments: number;
-  files: number;
-  series_rules: number;
-  digest: string;
-  warnings?: string[];
-};
 export function DataSettings({
   quickDraft,
   data,
   filterScope,
+  feedback,
   selected,
   refresh,
 }: {
   quickDraft: boolean;
   data: WorkspaceMeta;
   filterScope: FilterScope | undefined;
+  feedback: FilePanel["feedback"];
   selected: string[] | null;
   refresh: () => void;
 }) {
   const t = useText(),
     labels = useCategoryLabels();
-  const count = (n: number, zh: string, en: string) =>
-    `${n} ${t(zh, n === 1 ? en : en + "s")}`;
   const [scope, setScope] = useState("all"),
     [chosenList, setList] = useState("inbox"),
     [chosenGroup, setGroup] = useState<string>();
@@ -64,34 +52,8 @@ export function DataSettings({
     revision: string;
     data: WorkspaceMeta;
   } | null>(null);
-  const [incoming, setIncoming] = useState<
-    | (FileChoice & {
-        report: Counts;
-        job: string;
-      })
-    | null
-  >(null);
-  const [restore, setRestore] = useState<FileChoice | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [message, setMessage] = useState("");
-  // Native pickers and their previews may outlive the original installation.
-  // Preserve the decision across task edits, never across a change of writer.
+  const [busy, setBusy] = useState(false);
   const owner = scopeOwner(data);
-  const belongs = (other: WorkspaceOwner | null) =>
-    other?.expected_workspace_id === owner.expected_workspace_id &&
-    other.expected_writer_id === owner.expected_writer_id;
-  const current = useRef<WorkspaceOwner | null>(null);
-  useLayoutEffect(() => {
-    current.current = owner;
-    return () => {
-      current.current = null;
-    };
-  }, [data.workspace_id, data.writer_id]);
-  const pickerOwner = () => {
-    if (!belongs(current.current)) throw Error("workspace_changed");
-    return owner;
-  };
   // The browser falls back to the first option if the highlighted category
   // disappears before change. Always keep that option empty. Reconcile only
   // a changed choice: deleting the old ID must not erase a new native selection.
@@ -114,6 +76,7 @@ export function DataSettings({
   const { query, notice, verifyClock } = useScopeQuery(filterScope);
   const filter = scope === "filter" ? query : null;
   const canPreview =
+    !feedback.blocked &&
     outdated !== data.revision &&
     (scope !== "filter" || !!filter) &&
     (scope !== "selected" || !!selected?.length) &&
@@ -157,12 +120,12 @@ export function DataSettings({
       activePreview.current = null;
     };
   }, [valid, preview]);
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: (say: Announce) => Promise<void>) => {
     setBusy(true);
-    setError("");
-    setMessage("");
+    const say = feedback.begin("export");
+    const setError = (message: string) => say(message, "alert");
     try {
-      await fn();
+      await fn(say);
     } catch (e) {
       const message = errorMessage(e);
       if (message === "export_scope_changed") {
@@ -174,14 +137,15 @@ export function DataSettings({
           ),
         );
       } else if (message === "workspace_changed") {
-        setIncoming(null);
-        setRestore(null);
         refresh();
-        setError(
+        setPreview(null);
+        say(
           t(
             "工作区已切换，本次操作未执行。请核对后重试。",
             "Workspace changed. Nothing was applied. Review and try again.",
           ),
+          "alert",
+          "changed",
         );
       } else if (message === "workspace changed since preview") {
         setOutdated(data.revision);
@@ -192,28 +156,7 @@ export function DataSettings({
             "Workspace updated. Review the export scope and preview again.",
           ),
         );
-      } else if (message.includes("restore_requires_fresh_workspace"))
-        setError(
-          t(
-            "此工作区已使用过。请在尚未使用过的空工作区恢复备份。",
-            "This workspace has already been used. Restore the backup in a new, unused workspace.",
-          ),
-        );
-      else if (message.includes("invalid warnings"))
-        setError(
-          t(
-            "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
-            "The warnings field must be an array of strings. Correct the file and choose it again.",
-          ),
-        );
-      else if (message.includes("duplicate_tag"))
-        setError(
-          t(
-            "文件中有任务重复引用同一个标签。请修正后重新选择文件。",
-            "A task references the same tag more than once. Correct the file and choose it again.",
-          ),
-        );
-      else if (
+      } else if (
         message.includes("list_not_found") ||
         message.includes("group_not_found")
       ) {
@@ -229,11 +172,13 @@ export function DataSettings({
       setBusy(false);
     }
   };
-  const jsonFilter = [{ name: "ListCove JSON", extensions: ["json"] }],
-    backupFilter = [{ name: "ListCove backup", extensions: ["lcb"] }];
+  const jsonFilter = [{ name: "ListCove JSON", extensions: ["json"] }];
   return (
     <div className="page-stack">
-      <fieldset disabled={busy} className="panel section-body">
+      <fieldset
+        disabled={busy || feedback.blocked}
+        className="panel section-body"
+      >
         <h2>
           <FileDown />
           {t("导出 JSON", "Export JSON")}
@@ -394,7 +339,7 @@ export function DataSettings({
               </span>
               <button
                 onClick={() =>
-                  void run(async () => {
+                  void run(async (say) => {
                     const path = await save({
                       defaultPath: "ListCove.json",
                       filters: jsonFilter,
@@ -414,7 +359,7 @@ export function DataSettings({
                         setPreview(null);
                         throw e;
                       }
-                      setMessage(path);
+                      say(path);
                     }
                   })
                 }
@@ -424,193 +369,20 @@ export function DataSettings({
             </>
           )}
         </div>
+        {feedback.show("export")}
       </fieldset>
-      <fieldset disabled={busy} className="panel section-body">
-        <h2>
-          <FileUp />
-          {t("导入 JSON", "Import JSON")}
-        </h2>
-        <button
-          onClick={() =>
-            void run(async () => {
-              const path = await open({ multiple: false, filters: jsonFilter });
-              if (path) {
-                setIncoming(null);
-                const choice = { path, owner: pickerOwner() };
-                const report = await call<Counts>("file_preview", {
-                  path,
-                  ...choice.owner,
-                });
-                setIncoming({
-                  ...choice,
-                  report,
-                  job: crypto.randomUUID(),
-                });
-              }
-            })
-          }
-        >
-          {t("选择并预览…", "Choose and preview…")}
-        </button>
-        {incoming && belongs(incoming.owner) && (
-          <div className="section-body">
-            <code>{incoming.path}</code>
-            <p>
-              {count(incoming.report.tasks, "项任务", "task")} ·{" "}
-              {count(incoming.report.groups, "个分组", "group")} ·{" "}
-              {count(incoming.report.lists, "个清单", "list")} ·{" "}
-              {count(incoming.report.tags, "个标签", "tag")}
-            </p>
-            <p>
-              {t(
-                `已完成 ${incoming.report.completed} 项`,
-                `Completed ${incoming.report.completed}`,
-              )}{" "}
-              ·{" "}
-              {t(
-                `回收站 ${incoming.report.deleted} 项`,
-                `In trash ${incoming.report.deleted}`,
-              )}{" "}
-              ·{" "}
-              {t(
-                `附件 ${incoming.report.attachments} 个（${incoming.report.files} 个独立文件）`,
-                `Attachments ${incoming.report.attachments} (${count(incoming.report.files, "个独立文件", "distinct file")})`,
-              )}
-            </p>
-            {incoming.report.series_rules > 0 && (
-              <p>
-                {t(
-                  `含 ${incoming.report.series_rules} 条重复规则`,
-                  `Recurrence rules ${incoming.report.series_rules}`,
-                )}
-              </p>
-            )}
-            <p className="meta">
-              {t(
-                "导入会创建副本，不会覆盖已有任务。副本只保留导出时的内容，不包含冲突版本、历史记录和共享视图。",
-                "Importing creates copies without overwriting existing tasks. Copies retain the exported values and omit conflicting versions, history and shared views.",
-              )}
-            </p>
-            {incoming.report.warnings
-              ?.filter(
-                (w) => w !== "snapshot_without_history_conflicts_or_views",
-              )
-              .map((w, index) => (
-                <p key={index}>{w}</p>
-              ))}
-            <button
-              className="primary"
-              onClick={() =>
-                void run(async () => {
-                  await call("file_import", {
-                    ...incoming.owner,
-                    path: incoming.path,
-                    digest: incoming.report.digest,
-                    job_id: incoming.job,
-                  });
-                  setIncoming(null);
-                  refresh();
-                  setMessage(t("导入完成", "Import complete"));
-                })
-              }
-            >
-              {t("导入为副本", "Import as copies")}
-            </button>
-          </div>
-        )}
-      </fieldset>
-      <fieldset disabled={busy} className="panel section-body">
-        <h2>
-          <ArchiveRestore />
-          {t("完整备份与恢复", "Full backup and restore")}
-        </h2>
-        <p>
-          {t(
-            "完整备份包含工作区历史和附件。只能在尚未使用过的空工作区恢复。恢复后，请重新配对设备并重新授权 AI 客户端。",
-            "A full backup includes workspace history and attachments. Restore it only in a new, unused workspace. After restoring, pair your devices again and reauthorize AI clients.",
-          )}
-        </p>
-        <div className="inline wrap">
-          <button
-            onClick={() =>
-              void run(async () => {
-                const path = await save({
-                  defaultPath:
-                    "ListCove-" +
-                    new Date().toISOString().slice(0, 10) +
-                    ".lcb",
-                  filters: backupFilter,
-                });
-                if (path) {
-                  await call("backup", { path, ...pickerOwner() });
-                  setMessage(path);
-                }
-              })
-            }
-          >
-            {t("创建备份…", "Create backup…")}
-          </button>
-          <button
-            onClick={() =>
-              void run(async () => {
-                const path = await open({
-                  multiple: false,
-                  filters: backupFilter,
-                });
-                if (path) setRestore({ path, owner: pickerOwner() });
-              })
-            }
-          >
-            {t("选择备份…", "Choose backup…")}
-          </button>
-        </div>
-        {restore && belongs(restore.owner) && (
-          <>
-            <code>{restore.path}</code>
-            {quickDraft && (
-              <p role="status" className="meta">
-                {t(
-                  "快速新增中有未保存的草稿。恢复后仅供核对和复制，关闭窗口后不保留。",
-                  "Your unsaved quick task will be available to review and copy after restoring, until you close this window.",
-                )}
-              </p>
-            )}
-            <div className="inline">
-              <button onClick={() => setRestore(null)}>
-                {t("取消", "Cancel")}
-              </button>
-              <button
-                className="primary"
-                onClick={() =>
-                  void run(async () => {
-                    await call("restore_backup", {
-                      path: restore.path,
-                      ...restore.owner,
-                    });
-                    setIncoming(null);
-                    setRestore(null);
-                    refresh();
-                    setMessage(
-                      t(
-                        "恢复完成。请重新配对设备并重新授权 AI 客户端。",
-                        "Backup restored. Pair your devices again and reauthorize AI clients.",
-                      ),
-                    );
-                  })
-                }
-              >
-                {t("恢复到本机", "Restore on this device")}
-              </button>
-            </div>
-          </>
-        )}
-      </fieldset>
-      {message && <p role="status">{message}</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <ImportPanel
+        key={ownerKey(owner)}
+        owner={owner}
+        refresh={refresh}
+        feedback={feedback}
+      />
+      <BackupPanel
+        owner={owner}
+        feedback={feedback}
+        refresh={refresh}
+        quickDraft={quickDraft}
+      />
     </div>
   );
 }

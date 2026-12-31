@@ -31,6 +31,7 @@ import {
 import {
   available,
   errorMessage,
+  isRefusal,
   trimName,
   useClock,
   useLanguage,
@@ -42,7 +43,7 @@ import {
   type Task,
 } from "./model";
 import { enterTime, timeField, useEditorTime } from "./editor-clock";
-import { TaskExtras, useExtraDrafts, type PendingExtra } from "./extras";
+import { TaskExtras, useExtraDrafts } from "./extras";
 import {
   saveTask,
   type SaveInput,
@@ -108,6 +109,7 @@ type Props = {
   task?: Detail;
   readFailed?: boolean;
   missingAttachments?: string[];
+  checkOnly?: boolean;
   quick?: boolean;
   detached?: boolean;
   onDraft?: (active: boolean) => void;
@@ -115,7 +117,7 @@ type Props = {
   planned?: string;
   due?: string;
   close: (recheck?: boolean) => void;
-  saved: (version: string) => void;
+  saved: (version: string, ordinary?: boolean) => void;
   refresh: Refresh;
 };
 export function Editor({
@@ -124,6 +126,7 @@ export function Editor({
   readFailed = false,
   missingAttachments,
   quick,
+  checkOnly,
   detached = false,
   onDraft,
   defaultList,
@@ -137,7 +140,8 @@ export function Editor({
     lang = useLanguage(),
     formatDate = useDate();
   const [original, setOriginal] = useState(task);
-  const drafts = useExtraDrafts();
+  const drafts = useExtraDrafts(snapshot.workspace_id, original?.id);
+  const { pending: pendingExtra, setPending: setPendingExtra } = drafts;
   const [savedInPlace, setSavedInPlace] = useState(false),
     [confirmClose, setConfirmClose] = useState(false);
   const unsaved = drafts.draft
@@ -310,13 +314,18 @@ export function Editor({
   }
   const [expanded, setExpanded] = useState(!quick),
     [busy, setBusy] = useState(false),
-    [pendingExtra, setPendingExtra] = useState<PendingExtra>(null),
     [error, setError] = useState("");
   const inputLocked = busy || pendingExtra === "close";
   // A dismissal can race a write that changes list membership. Until the
   // receipt arrives, only a fresh read can vouch for the old entry.
   function close() {
-    dismiss(busy || pendingExtra === "close" || !!retry || savedInPlace);
+    dismiss(
+      busy ||
+        pendingExtra === "close" ||
+        !!retry ||
+        !!drafts.uncertain ||
+        savedInPlace,
+    );
   }
   function requestClose() {
     if (!unsaved) return close();
@@ -454,6 +463,7 @@ export function Editor({
       lock.current ||
       resolving ||
       pendingExtra ||
+      drafts.uncertain ||
       retryConflict
     )
       return;
@@ -616,7 +626,7 @@ export function Editor({
     keep = new Set<keyof Intent>(),
     keepThrough = false,
   ) {
-    if (detached || lock.current || pendingExtra) return;
+    if (detached || lock.current || pendingExtra || drafts.uncertain) return;
     lock.current = true;
     setBusy(true);
     setSavedInPlace(false);
@@ -626,7 +636,7 @@ export function Editor({
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
       if (!original || (!unsaved && !keep.size && !keepThrough)) {
-        saved(receipt.task.version);
+        saved(receipt.task.version, true);
         return;
       }
       const observation = refresh({ ...receipt, times: attempt.times });
@@ -688,7 +698,7 @@ export function Editor({
       setExpanded(true);
       const message = errorMessage(err);
       refresh();
-      if (message.startsWith("workspace_changed")) {
+      if (isRefusal(err) && message.startsWith("workspace_changed")) {
         setRetry(undefined);
         setError(
           t(
@@ -696,11 +706,7 @@ export function Editor({
             "Workspace changed. The previous draft was not saved. Refresh the workspace.",
           ),
         );
-      } else if (
-        /^(stale_version|not_found|invalid_field|invalid_date|invalid_local_time|deleted_task|duplicate_tag|idempotency_key_reused)\b/.test(
-          message,
-        )
-      ) {
+      } else if (isRefusal(err)) {
         setRetry(undefined);
         setReview((r) => ({ ...r, proposal: undefined }));
         setError(
@@ -1120,6 +1126,7 @@ export function Editor({
                 ])}
                 disabled={
                   retryConflict ||
+                  !!drafts.uncertain ||
                   resolving ||
                   !!deadline.retry ||
                   !!alarm.retry ||
@@ -1206,7 +1213,7 @@ export function Editor({
           )}
           <button
             type="button"
-            disabled={busy || !!pendingExtra}
+            disabled={busy || !!pendingExtra || !!drafts.uncertain}
             onClick={() => replay(true)}
           >
             {t("重试上次保存", "Retry previous save")}
@@ -1224,9 +1231,10 @@ export function Editor({
       className="editor"
       onInput={confirmClose ? () => setConfirmClose(false) : undefined}
     >
-      {taskForm}
+      {!checkOnly && taskForm}
       {original && (
         <TaskExtras
+          doneChecking={checkOnly ? () => dismiss(true) : undefined}
           review={seen}
           checkRename={checkRename}
           onConfirm={() => setReview(confirm(seen, task ?? original, lang))}

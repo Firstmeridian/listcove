@@ -38,4 +38,4 @@ saveTask({ ...owner, task: { title: "new" }, new_tags: [] });
 call("add_step", { id: "t", title: "step" });
 const incomplete = { ...owner, id: "t", expected_version: "v" };
 // @ts-expect-error Unknown list version and known absence are different.
-editTask("add_step", incomplete, { title: "step" });
+editTask("add_step", incomplete, { title: "step" }, "ticket");

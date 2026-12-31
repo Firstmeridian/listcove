@@ -5,11 +5,22 @@
 use anyhow::{Context, Result, ensure};
 use listcove_core::Workspace;
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::Mutex, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+    time::Instant,
+};
 use uuid::Uuid;
 
 struct Permit {
     window: String,
+    // Non-authorizing handle for one reload snapshot. A delayed reload
+    // cannot retire operations that were not present when it started.
+    marker: String,
+    // A spent detail permit is never usable again. Until the renderer
+    // acknowledges it, keep only the target and optional field name.
+    spent: bool,
+    field: Option<String>,
     workspace: String,
     op: String,
     id: Option<String>,
@@ -17,25 +28,41 @@ struct Permit {
 }
 
 #[derive(Default)]
-pub struct Decisions(Mutex<HashMap<Uuid, Permit>>);
+pub struct Decisions {
+    permits: Mutex<HashMap<Uuid, Permit>>,
+    // The empty slot before an import is different from an empty slot
+    // after it has been closed. This is not a durable job or replay key.
+    empty_slot: Mutex<Option<String>>,
+}
 
 fn guarded(op: &str) -> bool {
+    detail(op)
+        || matches!(
+            op,
+            "update_task"
+                | "set_task_completed"
+                | "restore_task"
+                | "save_view"
+                | "reorder"
+                | "delete_tag"
+                | "delete_group"
+                | "delete_list"
+                | "rename_tag"
+                | "rename_group"
+                | "rename_list"
+                | "resolve_category"
+                | "prepare_import"
+                | "finish_import"
+                | "restore_backup"
+        )
+}
+
+fn detail(op: &str) -> bool {
     matches!(
         op,
-        "update_task"
-            | "set_task_completed"
-            | "restore_task"
-            | "save_view"
-            | "reorder"
-            | "delete_tag"
-            | "delete_group"
-            | "delete_list"
-            | "rename_tag"
-            | "rename_group"
-            | "rename_list"
-            | "resolve_category"
-            | "delete_task"
+        "delete_task"
             | "restore_field"
+            | "set_recurrence"
             | "generate_occurrences"
             | "add_step"
             | "set_step"
@@ -43,12 +70,42 @@ fn guarded(op: &str) -> bool {
             | "resolve_step"
             | "add_attachment"
             | "remove_attachment"
-            | "set_recurrence"
-            | "restore_backup"
     )
 }
 
 impl Decisions {
+    fn pending(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Uuid, Permit>>> {
+        self.permits
+            .lock()
+            .map_err(|_| anyhow::anyhow!("restart the workspace host"))
+    }
+
+    fn start(&self, db: &Workspace, window: &str, input: Value) -> Result<Value> {
+        let markers: HashSet<String> = serde_json::from_value(input["markers"].clone())?;
+        let workspace = db.workspace_id()?;
+        let mut checks = vec![];
+        let mut retired = 0;
+        self.pending()?.retain(|ticket, item| {
+            if item.window != window || !markers.contains(&item.marker) {
+                return true;
+            }
+            if !item.spent {
+                retired += 1;
+                return false;
+            }
+            if item.workspace != workspace {
+                return false;
+            }
+            checks.push(json!({
+                "action":item.op, "id":item.id, "field":item.field,
+                "expected_workspace_id":workspace,"expected_writer_id":db.writer_id(),
+                "ticket":ticket.to_string()
+            }));
+            true
+        });
+        Ok(json!({"retired":retired,"checks":checks}))
+    }
+
     /// Call with the workspace lock held continuously through execution.
     /// A lost reserve reply can leave a short-lived unused permit only.
     pub fn dispatch(
@@ -60,17 +117,44 @@ impl Decisions {
         ticket: Option<&str>,
         run: impl FnOnce(&mut Workspace, Value) -> Result<Value>,
     ) -> Result<Value> {
-        // A renderer reload does not stop a request already in transit.
-        // A new document opens under the writer lock before reading any
-        // workspace data. Disarm only its own window's unspent permits.
+        if op == "window_checkpoint" {
+            let pending = self.pending()?;
+            let markers: Vec<_> = pending
+                .values()
+                .filter(|item| item.window == window)
+                .map(|item| &item.marker)
+                .collect();
+            return Ok(json!({"markers":markers}));
+        }
         if op == "begin_window" {
-            let mut pending = self
-                .0
+            return self.start(db, window, input);
+        }
+        if op == "acknowledge_action" {
+            let token = ticket
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .context("invalid_field: ticket")?;
+            let mut pending = self.pending()?;
+            if let Some(item) = pending.get(&token) {
+                ensure!(item.spent && item.window == window, "action_changed");
+                pending.remove(&token);
+            }
+            return Ok(Value::Null);
+        }
+        // Supplying an existing job ID reads that job only. It cannot
+        // create one, including after another window closes the old job.
+        if op == "prepare_import" && input.get("job_id").is_some_and(Value::is_string) {
+            return run(db, input);
+        }
+        if op == "check_import" && input["observe_empty"] == true {
+            let job = run(db, input)?;
+            if !job.is_null() {
+                return Ok(job);
+            }
+            let mut slot = self
+                .empty_slot
                 .lock()
                 .map_err(|_| anyhow::anyhow!("restart the workspace host"))?;
-            let before = pending.len();
-            pending.retain(|_, item| item.window != window);
-            return Ok(json!({"retired":before-pending.len()}));
+            return Ok(json!({"empty_slot":slot.get_or_insert_with(||Uuid::new_v4().to_string())}));
         }
         let preparing = op == "reserve_action";
         let retiring = op == "retire_action";
@@ -102,34 +186,34 @@ impl Decisions {
         );
         let id = if restore {
             None
-        } else if !preparing && !retiring && matches!(op, "save_view" | "reorder") {
-            Some(
-                input["list_id"]
-                    .as_str()
-                    .context("invalid_field: list_id")?,
-            )
         } else {
-            Some(input["id"].as_str().context("invalid_field: id")?)
+            let key = match op {
+                "save_view" | "reorder" => "list_id",
+                "prepare_import" => "digest",
+                "finish_import" => "job_id",
+                _ => "id",
+            };
+            Some(input[key].as_str().context("invalid_field: id")?)
         };
-        let mut pending = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("restart the workspace host"))?;
+        let mut pending = self.pending()?;
         if preparing {
-            pending.retain(|_, item| item.issued.elapsed().as_secs() < 300);
+            pending.retain(|_, item| item.spent || item.issued.elapsed().as_secs() < 300);
             ensure!(pending.len() < 256, "pending_action_limit");
             let token = Uuid::new_v4();
             pending.insert(
                 token,
                 Permit {
                     window: window.to_owned(),
+                    marker: Uuid::new_v4().to_string(),
+                    spent: false,
+                    field: None,
                     workspace: wid,
                     op: target.to_owned(),
                     id: id.map(String::from),
                     issued: Instant::now(),
                 },
             );
-            return Ok(json!({"ticket":token.to_string()}));
+            return Ok(json!({"ticket":token.to_string(),"review":detail(target)}));
         }
         let token = ticket
             .and_then(|s| Uuid::parse_str(s).ok())
@@ -142,9 +226,27 @@ impl Decisions {
                     && item.id.as_deref() == id,
                 "action_changed"
             );
-            let live = item.issued.elapsed().as_secs() < 300;
-            pending.remove(&token);
-            ensure!(retiring || live, "action_expired");
+            if !item.spent {
+                let live = item.issued.elapsed().as_secs() < 300;
+                let mut permit = pending.remove(&token).unwrap();
+                ensure!(retiring || live, "action_expired");
+                if !retiring && detail(op) {
+                    drop(pending);
+                    if op == "restore_field" {
+                        permit.field = input["field"].as_str().map(str::to_owned);
+                    }
+                    let result = run(db, input)?;
+                    permit.spent = true;
+                    // The write has committed. A failed bookkeeping step
+                    // must never turn it into a reported refusal.
+                    if let Ok(mut pending) = self.pending() {
+                        pending.insert(token, permit);
+                    }
+                    return Ok(result);
+                }
+            } else {
+                ensure!(retiring, "action_expired");
+            }
         } else {
             ensure!(retiring, "action_expired");
         }
@@ -159,6 +261,24 @@ impl Decisions {
                 return Ok(json!({"workspace_id":wid,"writer_id":db.writer_id(),"fresh":fresh}));
             }
             return Ok(json!({"id":id}));
+        }
+        if matches!(op, "prepare_import" | "finish_import") {
+            let mut slot = self
+                .empty_slot
+                .lock()
+                .map_err(|_| anyhow::anyhow!("restart the workspace host"))?;
+            if op == "prepare_import" {
+                ensure!(
+                    slot.is_some() && input["expected_empty"].as_str() == slot.as_deref(),
+                    "import_job_changed"
+                );
+                let result = run(db, input)?;
+                *slot = None;
+                return Ok(result);
+            }
+            run(db, input)?;
+            *slot = Some(Uuid::new_v4().to_string());
+            return Ok(json!({"empty_slot":*slot}));
         }
         run(db, input)
     }
@@ -216,7 +336,7 @@ mod tests {
         );
         let expired = run("reserve_action", action.clone(), None)?;
         decisions
-            .0
+            .permits
             .lock()
             .unwrap()
             .get_mut(&Uuid::parse_str(expired["ticket"].as_str().unwrap())?)
@@ -236,9 +356,10 @@ mod tests {
             run("retire_action", action, b["ticket"].as_str())?["id"],
             task["id"]
         );
+        run("acknowledge_action", json!({}), b["ticket"].as_str())?;
         let history = db.command("history", json!({"id":task["id"]}))?;
         assert_eq!(history["events"].as_array().unwrap().len(), 2);
-        assert!(decisions.0.lock().unwrap().is_empty());
+        assert!(decisions.permits.lock().unwrap().is_empty());
         Ok(())
     }
 }

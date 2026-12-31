@@ -1,4 +1,10 @@
 import {
+  taskOperation,
+  useOperation,
+  type Verification,
+  type PendingExtra,
+} from "./operation-state";
+import {
   identityCodes,
   listLabel,
   listEvidence,
@@ -21,6 +27,12 @@ import {
 } from "./controls";
 import { taskTarget, useActivation } from "./activation";
 import { editTask, type Edits, type Detail } from "./task-command";
+import {
+  checkedAction,
+  changeTask,
+  generate,
+  Unconfirmed,
+} from "./checked-action";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -35,6 +47,8 @@ import {
 import {
   call,
   errorMessage,
+  isRefusal,
+  actionMessage,
   useClock,
   labelOf,
   trimName,
@@ -45,9 +59,8 @@ import {
   type Task,
 } from "./model";
 
-import { TaskHistory, displayValue } from "./task-history";
+import { TaskHistory, displayValue, historyLabels } from "./task-history";
 
-export type PendingExtra = "edit" | "close" | null;
 type Rule = NonNullable<Task["recurrence"]>;
 // Normalize numbers only for the command. Rewriting "1e0" to "1" while
 // typing "1e02" changes the intended interval from 100 to 12.
@@ -68,8 +81,7 @@ function hasFraction(text: string) {
   return places > 0 && /[1-9]/.test((whole + fraction).slice(-places));
 }
 
-// The host reports domain errors as strings. Only recognize rejections
-// before commit. A lost or malformed reply still needs a fresh task read.
+// Localize domain errors only after the host confirmed a refusal.
 function editRefusal(
   op: keyof Edits | "file_attachment",
   message: string,
@@ -157,7 +169,7 @@ function editRefusal(
           );
 }
 
-export function useExtraDrafts() {
+export function useExtraDrafts(workspace: string, id?: string) {
   const [step, setStep] = useState("");
   const [draft, setDraft] = useState<{ basis: string; rule: RuleDraft } | null>(
     null,
@@ -165,10 +177,12 @@ export function useExtraDrafts() {
   // A hand-edited generation limit is input for a separate action. It is
   // neither part of the recurrence rule nor the automatically advancing day.
   const [through, setThrough] = useState<string | null>();
-  return { step, setStep, draft, setDraft, through, setThrough };
+  const action = useOperation(taskOperation(workspace, id));
+  return { step, setStep, draft, setDraft, through, setThrough, ...action };
 }
 
 export function TaskExtras({
+  doneChecking,
   task,
   review,
   checkRename,
@@ -186,6 +200,7 @@ export function TaskExtras({
   saved,
 }: {
   task: Detail;
+  doneChecking?: () => void;
   review: Review;
   checkRename?: (editing: boolean) => void;
   onConfirm: () => void;
@@ -205,7 +220,11 @@ export function TaskExtras({
     lang = useLanguage();
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
-  const [uncertain, setUncertain] = useState(false);
+  const { uncertain, setUncertain } = drafts;
+  const feedback = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [uncertain?.phase]);
   // A removed winner has no row in task.steps. Identify every unresolved
   // step from its field, including when two decisions have the same text.
   const { stepConflicts, stepLabels } = useMemo(() => {
@@ -384,7 +403,7 @@ export function TaskExtras({
         : undefined,
     ),
   };
-  const blockChanges = readFailed || uncertain || !writeTarget;
+  const blockChanges = readFailed || !!uncertain || !writeTarget;
   // The native dialog outlives the click. An observed change (even one
   // later reversed) or unmount retires this choice before dispatch.
   const picker = useRef<{ file?: Attachment } | null>(null);
@@ -415,9 +434,29 @@ export function TaskExtras({
       )}
     </p>
   );
+  async function verify(result: Unconfirmed, field?: string) {
+    setConfirmation(null);
+    setUncertain({ result, field, phase: "retiring" });
+    try {
+      await result.retire();
+    } catch (error) {
+      if (errorMessage(error) === "workspace_changed") refresh();
+      setUncertain({ result, field, phase: "failed" });
+      return;
+    }
+    // This read must start *after* retirement. A notification, an old
+    // projection or a read from a previous attempt cannot acknowledge it.
+    setUncertain({ result, field, phase: "reading" });
+  }
+  // A reply can arrive after the user closes and reopens this task.
+  // Only the mounted editor can start a read for its active session.
+  useLayoutEffect(() => {
+    if (uncertain?.phase === "reading") refresh("verify");
+  }, [uncertain]);
   const run = async (
     fn: () => Promise<void>,
     action: PendingExtra = "edit",
+    field?: string,
   ) => {
     if (busy) return;
     setPending(action);
@@ -426,7 +465,11 @@ export function TaskExtras({
     try {
       await fn();
     } catch (error) {
-      const message = errorMessage(error);
+      if (error instanceof Unconfirmed) {
+        void verify(error, field);
+        return;
+      }
+      const message = actionMessage(error, t);
       if (message === "workspace_changed") {
         setConfirmation(null);
         refresh();
@@ -444,10 +487,15 @@ export function TaskExtras({
   const changeItem = async <K extends keyof Edits>(op: K, input: Edits[K]) => {
     if (blockChanges || !writeTarget) throw Error("missing_task_basis");
     try {
-      refresh(await editTask(op, writeTarget, input));
+      refresh(
+        await checkedAction(op, writeTarget, (ticket) =>
+          editTask(op, writeTarget, input, ticket),
+        ),
+      );
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
-      if (errorMessage(error) === "workspace_changed") throw error;
+      if (!isRefusal(error) || error.message === "workspace_changed")
+        throw error;
       const refusal = editRefusal(op, errorMessage(error), t);
       if (refusal) {
         refresh(
@@ -457,8 +505,6 @@ export function TaskExtras({
         );
         throw new Error(refusal);
       }
-      setUncertain(true);
-      refresh("verify");
       throw error;
     }
   };
@@ -515,7 +561,7 @@ export function TaskExtras({
     if (blockChanges || !writeTarget || !currentList || staleSource)
       throw Error("missing_task_basis");
     try {
-      await call(op, { ...writeTarget, through });
+      await generate({ ...writeTarget, through });
       // Keep the chosen date visible, but a successful action has consumed
       // this input. An untouched default must still follow the local day.
       if (drafts.through !== undefined) {
@@ -525,6 +571,7 @@ export function TaskExtras({
       refresh();
       setNotice(t("本机已保存", "Saved on this device"));
     } catch (error) {
+      if (!isRefusal(error)) throw error;
       if (errorMessage(error).includes("recurrence_list_unavailable")) {
         refresh();
         throw new Error(
@@ -558,7 +605,7 @@ export function TaskExtras({
         restoration?.field === "list_id" && restoration.expected_names
           ? Object.keys(restoration.expected_names)[0]
           : undefined;
-      const receipt = await call<{ version: string }>(op, {
+      const receipt = await changeTask(op, {
         ...(restored && restored !== task.list_id
           ? listEvidence(lang, [
               [task.list_id, currentList],
@@ -573,6 +620,7 @@ export function TaskExtras({
       });
       saved(receipt.version);
     } catch (error) {
+      if (!isRefusal(error)) throw error;
       const message = errorMessage(error);
       if (
         message.includes("restore_tag_unavailable") ||
@@ -602,6 +650,65 @@ export function TaskExtras({
       );
     }
   };
+  const resultReview = uncertain && (
+    <div role="alert" className="conflict" ref={feedback}>
+      {uncertain.phase === "failed" ? (
+        <>
+          <p>
+            {t(
+              "尚未确认结果。请重新核对后再操作。",
+              "Result unconfirmed. Check again before making another change.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => void verify(uncertain.result, uncertain.field)}
+          >
+            {t("重新核对", "Check again")}
+          </button>
+        </>
+      ) : uncertain.phase !== "reading" || readFailed ? (
+        <p>
+          {t(
+            "尚未确认结果，正在核对。如读取失败，请重新读取。",
+            "Result unconfirmed. Checking now. Retry if the read fails.",
+          )}
+        </p>
+      ) : (
+        <ObservedResult
+          state={uncertain}
+          checkOnly={!!doneChecking}
+          task={task}
+          directory={directory}
+          snapshot={snapshot}
+        />
+      )}
+      <button
+        type="button"
+        disabled={readFailed || pendingList || uncertain.phase !== "reading"}
+        {...guard(
+          () => [confirmationKey, task.version, task.generated_through],
+          () => {
+            uncertain.result.acknowledge();
+            uncertain.also?.forEach(({ result }) => result.acknowledge());
+            doneChecking?.();
+            setUncertain(undefined);
+            setErr("");
+          },
+        )}
+      >
+        {t("已检查保存结果", "I've checked the result")}
+      </button>
+    </div>
+  );
+  if (doneChecking)
+    return (
+      <div className="section-body">
+        <strong>{task.title}</strong>
+        <small className="meta">{task.id}</small>
+        {resultReview}
+      </div>
+    );
   return (
     <fieldset
       className="extras"
@@ -677,29 +784,12 @@ export function TaskExtras({
           </div>
         )
       )}
-      {uncertain && (
-        <div role="alert" className="conflict">
-          <p>
-            {t(
-              "未收到保存结果。请先检查当前步骤、附件和重复规则，以免重复添加。",
-              "The save result is unknown. Check the steps, attachments and rule before making another change.",
-            )}
-          </p>
-          <button
-            type="button"
-            disabled={readFailed || pendingList}
-            {...guard(
-              () => [confirmationKey, task.version],
-              () => {
-                setUncertain(false);
-                setErr("");
-              },
-            )}
-          >
-            {t("已检查保存结果", "I've checked the result")}
-          </button>
-        </div>
+      {drafts.pending && (
+        <p role="status">
+          {t("正在等待本次操作结果…", "Waiting for the current operation…")}
+        </p>
       )}
+      {resultReview}
       <details>
         <summary>
           <ListChecks size={17} />
@@ -1115,31 +1205,39 @@ export function TaskExtras({
           <History size={17} />
           {t("历史与字段恢复", "History and field recovery")}
         </summary>
-        {historyOpen && (
-          <TaskHistory
-            key={task.id + ":" + task.version}
-            stepLabels={stepLabels}
-            guard={guard}
-            directory={directory}
-            target={confirmationKey}
-            task={task}
-            snapshot={snapshot}
-            stale={staleSource || task.deleted || readFailed || pendingList}
-            discardWarning={discardWarning}
-            refresh={refresh}
-            restore={(event_id, field, expected_names) =>
-              void run(
-                () =>
-                  confirmChange("restore_field", task.version, {
-                    event_id,
-                    field,
-                    expected_names,
-                  }),
-                "close",
-              )
-            }
-          />
-        )}
+        {historyOpen &&
+          (!uncertain || (uncertain.phase === "reading" && !readFailed)) && (
+            <TaskHistory
+              key={task.id + ":" + task.version + ":" + !!uncertain}
+              stepLabels={stepLabels}
+              guard={guard}
+              directory={directory}
+              target={confirmationKey}
+              task={task}
+              snapshot={snapshot}
+              stale={
+                staleSource ||
+                task.deleted ||
+                readFailed ||
+                pendingList ||
+                !!uncertain
+              }
+              discardWarning={discardWarning}
+              refresh={refresh}
+              restore={(event_id, field, expected_names) =>
+                void run(
+                  () =>
+                    confirmChange("restore_field", task.version, {
+                      event_id,
+                      field,
+                      expected_names,
+                    }),
+                  "close",
+                  field,
+                )
+              }
+            />
+          )}
       </details>
       {interruption || (notice && <p role="status">{notice}</p>)}
       {err && (
@@ -1156,7 +1254,7 @@ export function TaskExtras({
           <button
             type="button"
             className="danger"
-            disabled={pendingList || readFailed}
+            disabled={pendingList || readFailed || !!uncertain || task.deleted}
             {...guard(
               () => [confirmationKey, confirmation, !!discardWarning],
               () =>
@@ -1175,6 +1273,7 @@ export function TaskExtras({
         <button
           type="button"
           className="danger"
+          disabled={!!uncertain || task.deleted}
           {...guard(
             () => [confirmationKey, editorVersion],
             () => setConfirmation(editorVersion),
@@ -1185,5 +1284,110 @@ export function TaskExtras({
         </button>
       )}
     </fieldset>
+  );
+}
+
+function ObservedResult({
+  checkOnly,
+  state,
+  task,
+  directory,
+  snapshot,
+}: {
+  checkOnly: boolean;
+  state: Verification;
+  task: Detail;
+  directory: EditorLists;
+  snapshot: WorkspaceMeta;
+}) {
+  const t = useText();
+  const labels = historyLabels(t);
+  const checks = [state, ...(state.also ?? [])];
+  const actions = new Set(checks.map((c) => c.result.action));
+  const fields = new Set(checks.flatMap((c) => (c.field ? [c.field] : [])));
+  const hasCategories = fields.has("list_id") || fields.has("tag_ids");
+  const categories = useMemo(
+    () =>
+      hasCategories
+        ? {
+            lists: new Map(directory.lists.map((l) => [l.id, l])),
+            listLabels: directory.listLabels,
+            tags: new Map(snapshot.tags.map((tag) => [tag.id, tag])),
+          }
+        : undefined,
+    [hasCategories, directory.lists, directory.listLabels, snapshot.tags],
+  );
+  const value = (field: string) =>
+    field === "decision"
+      ? { state: task.state, completed_at: task.completed_at }
+      : field
+        ? task[field as keyof Task]
+        : null;
+  return (
+    <>
+      <p>
+        {task.deleted
+          ? t("任务当前在回收站。", "The task is currently in the trash.")
+          : t(
+              "任务当前不在回收站。",
+              "The task is currently outside the trash.",
+            )}
+      </p>
+      {[...fields].map((field) => (
+        <p key={field}>
+          {labels[field]} · {t("当前字段值", "Current field value")} ·{" "}
+          {displayValue(field, value(field) ?? null, t, categories)}
+        </p>
+      ))}
+      {checks.some(({ result }) => result.action.endsWith("_step")) && (
+        <div>
+          {t("当前步骤", "Current steps")} · {task.steps.length}
+          {task.steps.map((item) => (
+            <p key={item.id}>
+              {item.title} ·{" "}
+              {item.completed ? t("已完成", "Completed") : t("未完成", "Open")}{" "}
+              · {item.id}
+            </p>
+          ))}
+        </div>
+      )}
+      {checks.some(({ result }) => result.action.endsWith("_attachment")) && (
+        <div>
+          {t("当前附件", "Current attachments")} · {task.attachments.length}
+          {task.attachments.map((item) => (
+            <p key={item.id}>
+              {item.name} · {item.sha256} · {item.id}
+            </p>
+          ))}
+        </div>
+      )}
+      {actions.has("generate_occurrences") && (
+        <p>
+          {t("当前规则的生成进度", "Current rule coverage")} ·{" "}
+          {task.generated_through ?? t("没有记录", "Not recorded")}
+        </p>
+      )}
+      {(actions.has("set_recurrence") ||
+        actions.has("generate_occurrences")) && (
+        <p>
+          {t("当前规则", "Current rule")} ·{" "}
+          {displayValue("recurrence", task.recurrence ?? null, t)}
+        </p>
+      )}
+      <p>
+        {t(
+          "本次操作的结果未确认。请核对当前内容，其他设备也可能做过修改。",
+          "This action is unconfirmed. Review the current data, which may include edits from another device.",
+        )}
+      </p>
+      {!checkOnly && fields.size > 0 && (
+        <p>
+          {t(
+            "上方输入保留原样。要按当前内容继续编辑，请重新打开任务。",
+            "Your entries above are unchanged. Reopen the task to edit the current data.",
+          )}
+        </p>
+      )}
+    </>
   );
 }

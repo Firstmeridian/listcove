@@ -1,3 +1,4 @@
+import type { BoardWrite } from "./board-writes";
 import { DraftChoice, useDraftInput, useCategorySelect } from "./controls";
 import { useQueryRead } from "./query-read";
 import { scopeOwner } from "./filter-scope";
@@ -7,10 +8,12 @@ import {
   available,
   call,
   errorMessage,
+  isRefusal,
   trimName,
   useText,
   type StoredCategory,
   type CatalogWrite,
+  actionMessage,
   type Task,
   type WorkspaceMeta,
 } from "./model";
@@ -292,11 +295,13 @@ function GroupSelect({
 }
 
 export function Catalog({
+  write,
   data,
   updated,
   refresh,
 }: {
   data: WorkspaceMeta;
+  write: BoardWrite;
   updated: () => void;
   refresh: () => void;
 }) {
@@ -419,11 +424,24 @@ export function Catalog({
     retire?: () => void,
   ) => {
     if (busy) return;
-    const creating = op.startsWith("create_");
+    const creating =
+      op === "create_tag" || op === "create_list" || op === "create_group";
     setBusy(true);
     setError("");
     try {
-      await call(op, { ...input, ...scopeOwner(data) });
+      const request = { ...input, ...scopeOwner(data) };
+      if (creating) await call(op, request);
+      else {
+        const result = await write(op, request);
+        if (result !== "saved") {
+          if (result === "checking") {
+            retire?.();
+            if (op.startsWith("delete_")) setRemove(undefined);
+            if (op.startsWith("rename_")) setRetired(true);
+          }
+          return;
+        }
+      }
       retire?.();
       updated();
       if (creating) {
@@ -435,11 +453,7 @@ export function Catalog({
     } catch (e) {
       const message = errorMessage(e);
       if (creating) {
-        if (
-          !/^(workspace_changed|not_found|stale_version|invalid_field|idempotency_key_reused)\b/.test(
-            message,
-          )
-        ) {
+        if (!isRefusal(e)) {
           setRetry(input);
           refresh();
           return;
@@ -483,7 +497,7 @@ export function Catalog({
         if (op === "rename_tag" || op === "rename_group") setRetired(true);
         refresh();
         setError(changedNotice);
-      } else setError(message);
+      } else setError(actionMessage(e, t));
     } finally {
       setBusy(false);
     }

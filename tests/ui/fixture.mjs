@@ -32,11 +32,12 @@ function startHost(directory, onSpawn) {
   createInterface({ input: processHost.stdout }).on("line", (line) => {
     const next = replies.shift();
     const reply = JSON.parse(line);
-    if ("error" in reply) next.reject(Error(reply.error));
+    if ("error" in reply)
+      next.reject(Object.assign(Error(reply.error), { refused: true }));
     else next.resolve(reply.ok);
   });
   return {
-    command: (op, input = {}, desktop = false) =>
+    command: (op, input = {}, desktop = false, ticket, test_now, window) =>
       new Promise((resolve, reject) => {
         // A refresh timer may fire after stop() ended stdin but before the
         // process exits. Never enqueue that request on a closed transport.
@@ -45,7 +46,10 @@ function startHost(directory, onSpawn) {
           return;
         }
         replies.push({ resolve, reject });
-        processHost.stdin.write(JSON.stringify({ op, input, desktop }) + "\n");
+        processHost.stdin.write(
+          JSON.stringify({ op, input, desktop, ticket, test_now, window }) +
+            "\n",
+        );
       }),
     stop: async () => {
       processHost.stdin.end();
@@ -69,14 +73,14 @@ const test = base.extend({
     });
     const files = { open: null, save: null };
     let sensitive = false;
-    const channel = transport(page, (op, input) => {
+    const channel = transport(page, (op, input, ticket, now, window) => {
       if (op === "ai_create" || op === "sync_join" || op === "sync_invite")
         sensitive = true;
       const watch =
         opening.ready === null &&
         (!opening.first || (op === "workspace_meta" && !opening.directory));
       const request = watch && elapsed();
-      const reply = host.command(op, input, true);
+      const reply = host.command(op, input, true, ticket, now, window);
       if (watch) {
         const timing = {
           op: [
@@ -302,4 +306,22 @@ export async function hold(page, control, keyboard = false) {
   await control.hover();
   await page.mouse.down();
   return () => page.mouse.up();
+}
+
+// The transport can report failure *before* the queued invocation reaches
+// the host. The real invocation remains observable through the usual gates.
+// Use the same text as an actual refusal to ensure the envelope decides.
+export async function loseContact(page, op) {
+  await page.evaluate((op) => {
+    const bridge = window.__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    bridge.invoke = async function (cmd, args) {
+      if (cmd === "dispatch" && args?.op === op) {
+        bridge.invoke = invoke;
+        void invoke.call(this, cmd, args).catch(() => {});
+        throw Error("stale_version");
+      }
+      return invoke.call(this, cmd, args);
+    };
+  }, op);
 }

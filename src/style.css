@@ -1332,3 +1332,11 @@ dialog.about {
     pointer-events: none;
   }
 }
+
+.file-result {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scroll-margin-block: 0.75rem;
+  max-height: 35vh;
+  overflow: auto;
+}

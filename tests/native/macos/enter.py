@@ -26,7 +26,7 @@ DETAIL = ("decision-space", "decision-mouse", "decision-unrelated", "draft-renam
           "row-rename", "row-unrelated", "row-qualified", "row-unique", "label-list", "label-tag")
 CHOICES = ("choice-list-other", "choice-list-swap", "choice-list-back",
            "choice-tag-other", "choice-tag-swap", "choice-tag-back", "choice-tag-remove", "choice-tag-retain")
-COMMANDS = {"desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
+COMMANDS = {"window_checkpoint", "acknowledge_action", "begin_window", "reserve_action", "retire_action", "desktop_clock", "list_timezones", "search_tasks", "workspace_meta",
             "get_task", "history", "resolve_editor_time", "save_task"}
 
 

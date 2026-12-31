@@ -84,7 +84,12 @@ test("the editor rejects incomplete inputs before invoking the bridge", async ()
     await assert.rejects(saveTask(invalid), /invalid_task_request/);
   for (const key of Object.keys(basis))
     await assert.rejects(
-      editTask("add_step", { ...basis, [key]: undefined }, { title: "x" }),
+      editTask(
+        "add_step",
+        { ...basis, [key]: undefined },
+        { title: "x" },
+        "ticket",
+      ),
       /invalid_task_basis/,
     );
 });

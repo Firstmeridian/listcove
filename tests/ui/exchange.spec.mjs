@@ -6,6 +6,14 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const picker = (page, name) =>
   page.getByRole("combobox", { name, exact: true });
 
+const importResult = (page) =>
+  page
+    .locator("main fieldset")
+    .filter({
+      has: page.getByRole("heading", { name: "导入 JSON", exact: true }),
+    })
+    .getByRole("status");
+
 async function savePreview(app, name) {
   const { page, files, directory } = app;
   files.save = path.join(directory, name);
@@ -113,9 +121,7 @@ test("分组导出的副本不会夹带未归属清单任务", async ({ app }) =
   files.open = files.save;
   await button(page, "选择并预览…").click();
   await button(page, "导入为副本").click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "导入完成",
-  );
+  await expect(importResult(page)).toHaveText("导入完成");
   await app.restart();
   const { tasks } = await call("snapshot");
   expect(tasks.filter((t) => t.source).map((t) => t.source.id)).toEqual([
@@ -171,9 +177,7 @@ test("导入预览说明实际状态、附件与冲突边界，拒绝重复标�
   await writeFile(files.open, original);
   await choose.click();
   await apply.click();
-  await expect(page.locator("main").getByRole("status")).toContainText(
-    "导入完成",
-  );
+  await expect(importResult(page)).toHaveText("导入完成");
   await app.restart();
   const { tasks } = await call("snapshot");
   const copy = tasks.find((t) => t.source?.id === id);
@@ -431,7 +435,7 @@ for (const late of [false, true]) {
       await expect(apply).toHaveCount(0);
       await choose.click();
       await apply.click();
-      await expect(page.getByRole("status")).toContainText("导入完成");
+      await expect(importResult(page)).toHaveText("导入完成");
       await app.restart();
       expect((await call("snapshot")).tasks).toHaveLength(2);
     },

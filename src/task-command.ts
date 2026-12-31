@@ -19,6 +19,7 @@ export type ActiveList = Pick<
 > & { observed_at?: string };
 export type Detail = Task & {
   kind: "detail";
+  generated_through?: string | null;
   editor_times: EditorTimes;
   active_list: ActiveList | null | undefined;
 };
@@ -141,7 +142,7 @@ function extensions(v: Record<string, unknown>) {
         (rule.until == null || text(rule.until))))
   );
 }
-function taskRow(v: unknown): v is RawTask & Record<string, unknown> {
+export function taskRow(v: unknown): v is RawTask & Record<string, unknown> {
   return (
     object(v) &&
     text(v.id) &&
@@ -226,6 +227,14 @@ export function extensionResult(
 const bound = (input: Owner) =>
   text(input.expected_workspace_id) && text(input.expected_writer_id);
 
+// A post-retirement fact check needs no editor clock or view membership.
+export async function readTaskState(input: Owner & { id: string }) {
+  if (!bound(input) || !text(input.id)) throw Error("invalid_task_query");
+  const row = await invoke("dispatch", { op: "get_task", input });
+  if (!taskRow(row) || row.id !== input.id) throw Error("invalid_task_receipt");
+  return row;
+}
+
 export async function getTask(input: ReadInput & Owner) {
   if (!bound(input) || !text(input.id) || !text(input.timezone))
     throw Error("invalid_task_query");
@@ -275,8 +284,10 @@ export async function editTask<K extends keyof Edits>(
   op: K,
   basis: Basis & Owner,
   change: Edits[K],
+  ticket: string,
 ) {
   if (
+    !text(ticket) ||
     !bound(basis) ||
     !text(basis.id) ||
     !text(basis.expected_version) ||
@@ -285,6 +296,6 @@ export async function editTask<K extends keyof Edits>(
     throw Error("invalid_task_basis");
   return extensionResult(
     basis,
-    await invoke("dispatch", { op, input: { ...change, ...basis } }),
+    await invoke("dispatch", { op, input: { ...change, ...basis }, ticket }),
   );
 }

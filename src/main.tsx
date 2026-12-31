@@ -1,9 +1,14 @@
-import { categoryLabels, CategoryLabels } from "./category-labels";
+import {
+  categoryLabels,
+  CategoryLabels,
+  identityCodes,
+} from "./category-labels";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
 import {
   useMemo,
   useCallback,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -49,6 +54,7 @@ import {
   useText,
   type Query,
   type ListWrite,
+  actionMessage,
   type Task,
   type WorkspaceMeta,
   type Prefs,
@@ -66,6 +72,9 @@ import {
   type EditorSnapshot,
   type Refresh,
 } from "./detail-session";
+import type { ReloadCheck } from "./checked-action";
+import { OperationContext, Operations } from "./operation-state";
+import { useBoardWrites } from "./board-writes";
 import type { RowIdentity } from "./row-decisions";
 import { Filters, TaskList } from "./task-list";
 import { Catalog } from "./catalog";
@@ -75,6 +84,7 @@ import { Settings } from "./settings";
 import { About, appIcon, useAboutMenu } from "./about";
 import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
+import { useFileFeedback } from "./file-feedback";
 import { DataSettings } from "./data-settings";
 import { usePageTransition } from "./navigation";
 import "./style.css";
@@ -132,7 +142,38 @@ function App() {
     </Preferences.Provider>
   );
 }
+// A task can leave its view, including moving to Trash. Reviewing a
+// missing receipt must never require restoring or changing that task.
+function PendingTaskChecks({
+  store,
+  workspace,
+  open,
+}: {
+  store: Operations;
+  workspace: string;
+  open: (id: string) => void;
+}) {
+  useSyncExternalStore(store.subscribe, store.version);
+  const t = useText();
+  const ids = store.unresolved(workspace);
+  if (!ids.length) return null;
+  const codes = identityCodes(ids);
+  return (
+    <div role="alert" className="error inline wrap">
+      <span>
+        {t("有任务操作的结果尚未确认。", "Task actions need review.")}
+      </span>
+      {ids.map((id, i) => (
+        <button key={id} onClick={() => open(id)}>
+          {t("核对任务", "Check task")} · {codes[i]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type Draft = {
+  checkOnly?: boolean;
   session: number;
   detached?: EditorSnapshot;
   id?: string;
@@ -256,10 +297,33 @@ function Workspace({
   const currentIdentity = useRef(""),
     requested = useRef(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A reload replaces the JS realm, not the native writer. The first
+  // read follows a single barrier shared by concurrent startup refreshes.
+  const opening = useRef<Promise<void> | undefined>(undefined);
+  const [interrupted, setInterrupted] = useState(false);
+  const [checks, setChecks] = useState<ReloadCheck[]>([]);
   const load = useCallback(async () => {
     const n = ++requested.current;
     const atRequest = latestDetail.current?.task;
     try {
+      if (!latestMeta.current) {
+        opening.current ??= call<{ markers: string[] }>("window_checkpoint")
+          .then((snapshot) =>
+            call<{ retired: number; checks: ReloadCheck[] }>(
+              "begin_window",
+              snapshot,
+            ),
+          )
+          .then(({ retired, checks }) => {
+            setChecks(checks);
+            if (retired > 0) setInterrupted(true);
+          })
+          .catch((error) => {
+            opening.current = undefined;
+            throw error;
+          });
+        await opening.current;
+      }
       const result = await call<WorkspaceMeta>("workspace_meta");
       const identity = JSON.stringify([
         result.workspace_id,
@@ -282,6 +346,8 @@ function Workspace({
           );
           setSort({});
           setSelection(new Map());
+          setMessage("");
+          setError("");
           setDetailRefresh(undefined);
           setFilters({});
         }
@@ -308,6 +374,15 @@ function Workspace({
       void load();
     }, 30);
   }, [load]);
+  const operations = useMemo(
+    () => new Operations(data?.writer_id, checks),
+    [data?.writer_id, checks],
+  );
+  const fileFeedback = useFileFeedback(
+    page === "data" || !!operations.get("restore_backup").uncertain,
+    data ? scopeOwner(data) : undefined,
+  );
+  const board = useBoardWrites(workspace, refresh);
   const taskRead = useTaskRead(
     taskPage ? query : null,
     revision,
@@ -321,7 +396,9 @@ function Workspace({
     scope: workspace + page,
     busy: !taskPage || drawer || !!detail,
     opener:
-      taskPage && !drawer && detail?.id ? "task-entry-" + detail.id : undefined,
+      taskPage && !drawer && !detail?.checkOnly && detail?.id
+        ? "task-entry-" + detail.id
+        : undefined,
     ready,
     fallback: () => document.querySelector(".filters input[type=search]"),
     retry: taskRead.awaiting && loadError ? workspaceRetry : taskRead.retry,
@@ -399,7 +476,8 @@ function Workspace({
     setError("");
     try {
       if (!data || !sameWorkspace(latestMeta.current, data)) return;
-      await call(op, { ...input, ...scopeOwner(data) });
+      if ((await board.run(op, { ...input, ...scopeOwner(data) })) !== "saved")
+        return;
       if (!sameWorkspace(latestMeta.current, data)) return;
       if (op === "save_view")
         setSort((current) => {
@@ -411,6 +489,7 @@ function Workspace({
         });
       saved();
     } catch (e) {
+      if (!sameWorkspace(latestMeta.current, data)) return;
       if (
         /stale_version|task_left_query|workspace_changed|wrong_list|not_found|manual_sort_required/.test(
           errorMessage(e),
@@ -423,7 +502,7 @@ function Workspace({
             "The data changed. Review it and try again.",
           ),
         );
-      } else setError(errorMessage(e));
+      } else setError(actionMessage(e, t));
     }
   };
   const nav = (id: string, label: string, Icon: RouteEntry[3]) => (
@@ -722,6 +801,7 @@ function Workspace({
   );
   return (
     <WorkspaceShell
+      operations={operations}
       navigation={navigation}
       labels={labels}
       narrow={narrow}
@@ -811,6 +891,27 @@ function Workspace({
                 </div>
               </div>
             )}
+            {interrupted && (
+              <div role="alert" className="error inline wrap">
+                <span>
+                  {t(
+                    "窗口已重新载入，已停止尚未执行的请求。请核对当前内容，已提交的更改仍会保留。",
+                    "Window reloaded. Pending requests were stopped. Review the current data. Committed changes are retained.",
+                  )}
+                </span>
+                <button onClick={() => setInterrupted(false)}>
+                  {t("知道了", "Got it")}
+                </button>
+              </div>
+            )}
+            {!detail && data && (
+              <PendingTaskChecks
+                store={operations}
+                workspace={data.workspace_id}
+                open={(id) => openDetail({ id, checkOnly: true })}
+              />
+            )}
+            {board.notice}
             {error && (
               <div role="alert" className="error line">
                 <span>{error}</span>
@@ -916,6 +1017,7 @@ function Workspace({
                 )}
                 {page === "catalog" && (
                   <Catalog
+                    write={board.run}
                     key={workspace}
                     data={data}
                     updated={saved}
@@ -947,6 +1049,7 @@ function Workspace({
                 )}
                 {page === "data" && (
                   <DataSettings
+                    feedback={fileFeedback}
                     quickDraft={quickDraft}
                     data={data}
                     filterScope={scope}
@@ -961,12 +1064,14 @@ function Workspace({
                 {detail && (
                   <Modal
                     title={
-                      detail.id
-                        ? t("任务详情", "Task details")
-                        : t("新增任务", "New task")
+                      detail.checkOnly
+                        ? t("核对任务操作", "Review task action")
+                        : detail.id
+                          ? t("任务详情", "Task details")
+                          : t("新增任务", "New task")
                     }
                     close={closeDetail}
-                    restoreFocus={!detail.id}
+                    restoreFocus={!!detail.checkOnly || !detail.id}
                     fallback={() =>
                       calendar
                         ? document.querySelector(
@@ -1002,6 +1107,7 @@ function Workspace({
                       <CategoryLabels.Provider value={modalLabels}>
                         <Editor
                           key={detail.session}
+                          checkOnly={detail.checkOnly}
                           snapshot={detail.detached ?? data}
                           detached={!!detail.detached}
                           task={detail.task}
@@ -1012,9 +1118,25 @@ function Workspace({
                           due={detail.due}
                           close={closeDetail}
                           refresh={refreshDetail}
-                          saved={(version) => {
+                          saved={(version, ordinary) => {
+                            if (sameWorkspace(latestMeta.current, data)) {
+                              if (
+                                latestDetail.current?.session === detail.session
+                              )
+                                saved();
+                              // Keep the ordinary-save acknowledgement promised
+                              // after Escape, without attributing it to the open draft.
+                              else if (ordinary)
+                                setMessage(
+                                  (current) =>
+                                    current ||
+                                    t(
+                                      "上一笔编辑 · 本机已保存",
+                                      "Previous edit saved on this device",
+                                    ),
+                                );
+                            }
                             finishDetail({ version });
-                            saved();
                           }}
                         />
                       </CategoryLabels.Provider>
@@ -1033,6 +1155,7 @@ function Workspace({
 // Collapsing the rail changes its layout only. Keeping that state here lets
 // React reuse the workspace children, even with thousands of visible tasks.
 function WorkspaceShell({
+  operations,
   labels,
   navigation,
   children,
@@ -1040,6 +1163,7 @@ function WorkspaceShell({
   drawer,
   closeDrawer,
 }: {
+  operations: Operations;
   labels: ReturnType<typeof categoryLabels>;
   navigation: ReactNode;
   children: ReactNode;
@@ -1084,7 +1208,9 @@ function WorkspaceShell({
         </Modal>
       )}
       <CategoryLabels.Provider value={labels}>
-        {children}
+        <OperationContext.Provider value={operations}>
+          {children}
+        </OperationContext.Provider>
       </CategoryLabels.Provider>
     </div>
   );

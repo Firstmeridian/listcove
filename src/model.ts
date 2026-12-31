@@ -135,14 +135,13 @@ export type CatalogWrite =
 type GeneralOperation =
   | ListWrite
   | CatalogWrite
+  | "window_checkpoint"
+  | "begin_window"
   | "workspace_meta"
   | "search_tasks"
   | "stats"
   | "check_task_selection"
   | "history"
-  | "delete_task"
-  | "restore_field"
-  | "generate_occurrences"
   | "desktop_clock"
   | "list_timezones"
   | "resolve_editor_time"
@@ -152,10 +151,14 @@ type GeneralOperation =
   | "preview_export"
   | "file_export"
   | "file_preview"
+  | "prepare_import"
+  | "check_import"
+  | "finish_import"
   | "file_import"
   | "file_attachment"
   | "backup"
-  | "restore_backup"
+  | "preview_backup"
+  | "cancel_backup_preview"
   | "ai_state"
   | "ai_create"
   | "ai_grant"
@@ -269,10 +272,42 @@ export function localRead<T>(key: string, initial: T): T {
 export function localWrite(key: string, value: unknown) {
   localStorage.setItem("listcove." + key, JSON.stringify(value));
 }
+// Only the writer can attest that it rejected a command before commit.
+// A transport exception can carry exactly the same text.
+export function isRefusal(
+  error: unknown,
+): error is { kind: "refused"; message: string } {
+  return (
+    !!error &&
+    typeof error === "object" &&
+    "kind" in error &&
+    error.kind === "refused" &&
+    "message" in error &&
+    typeof error.message === "string"
+  );
+}
 export function errorMessage(error: unknown) {
-  return error instanceof Error
+  return error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string"
     ? error.message
     : typeof error === "string"
       ? error
-      : JSON.stringify(error);
+      : (JSON.stringify(error) ?? "unknown_error");
+}
+
+export function actionMessage(error: unknown, t: ReturnType<typeof useText>) {
+  const message = errorMessage(error);
+  return [
+    "action_expired",
+    "action_not_issued",
+    "pending_action_limit",
+    "action_changed",
+  ].includes(message)
+    ? t(
+        "本次操作未执行。请核对后重试。",
+        "Nothing was applied. Review and try again.",
+      )
+    : message;
 }

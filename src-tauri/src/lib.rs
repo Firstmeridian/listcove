@@ -66,6 +66,8 @@ impl Replica for Local {
     }
 }
 struct Desktop {
+    checks: listcove_host::backup::Checks,
+    decisions: listcove_host::decisions::Decisions,
     _ipc: ipc::LocalServer,
     local: Arc<Local>,
     // Immutable for this host, including across a join. Check it without
@@ -73,7 +75,18 @@ struct Desktop {
     writer: String,
     lan: Result<Lan, String>,
 }
-fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
+fn handle(
+    state: &Desktop,
+    window: &str,
+    op: &str,
+    input: Value,
+    ticket: Option<&str>,
+) -> Result<Value> {
+    if matches!(op, "preview_backup" | "cancel_backup_preview") {
+        return state
+            .checks
+            .dispatch(&state.local.db, &state.local.root, op, &input);
+    }
     if op.starts_with("sync_") {
         listcove_host::check_writer(&state.writer, &input)?;
         return state
@@ -120,9 +133,30 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
     if matches!(op, "workspace_meta" | "search_tasks" | "stats") {
         return listcove_host::desktop_command(&mut db, &state.local.root, op, input);
     }
+    // Permit bookkeeping under this same lock cannot change the document.
+    if matches!(
+        op,
+        "window_checkpoint"
+            | "acknowledge_action"
+            | "begin_window"
+            | "reserve_action"
+            | "retire_action"
+    ) {
+        return state
+            .decisions
+            .dispatch(&mut db, window, op, input, ticket, |_, _| {
+                anyhow::bail!("invalid_action")
+            });
+    }
     let before = db.sync_heads()?;
-    let result = listcove_host::desktop_command(&mut db, &state.local.root, op, input)?;
-    let changed = db.sync_heads()? != before;
+    let result = state
+        .decisions
+        .dispatch(&mut db, window, op, input, ticket, |db, input| {
+            listcove_host::desktop_command(db, &state.local.root, op, input)
+        })?;
+    // The operation has already returned a committed receipt. A notification
+    // probe failure cannot turn that receipt into a pre-commit refusal.
+    let changed = !matches!(db.sync_heads(), Ok(h) if h == before);
     drop(db);
     drop(restore);
     if changed {
@@ -132,14 +166,18 @@ fn handle(state: &Desktop, op: &str, input: Value) -> Result<Value> {
 }
 #[tauri::command]
 async fn dispatch(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<Desktop>>,
     op: String,
     input: Value,
     origin: Option<String>,
-) -> Result<Value, String> {
+    ticket: Option<String>,
+) -> Result<Value, Value> {
     let desktop = state.inner().clone();
+    let label = window.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = handle(&desktop, &op, input).map_err(|e| format!("{e:#}"))?;
+        let result = handle(&desktop, &label, &op, input, ticket.as_deref())
+            .map_err(|e| json!({"kind":"refused","message":format!("{e:#}")}))?;
         if matches!(op.as_str(), "ai_create" | "ai_grant" | "ai_revoke") {
             // Invalidate other views after commit, even if the issuing
             // view never receives its reply. Never broadcast credentials.
@@ -156,7 +194,7 @@ async fn dispatch(
         Ok(result)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| json!({"kind":"unknown","message":e.to_string()}))?
 }
 fn start(app: &mut tauri::App) -> Result<()> {
     notifications::setup();
@@ -244,6 +282,8 @@ fn start(app: &mut tauri::App) -> Result<()> {
         }
     });
     app.manage(Arc::new(Desktop {
+        checks: Default::default(),
+        decisions: Default::default(),
         local,
         writer,
         lan,

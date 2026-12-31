@@ -143,7 +143,7 @@ window.__TAURI_INTERNALS__ = {
       body: JSON.stringify({ ...args, desktop: control !== true }),
     });
     const result = await response.json();
-    if (result.error) throw Error(result.error);
+    if (result.error) throw {kind:"refused", message:result.error};
     if (
       mode.startsWith("drag-") &&
       args.op === "search_tasks" &&

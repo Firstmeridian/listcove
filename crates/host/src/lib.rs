@@ -1,5 +1,6 @@
 //! Local desktop host facilities. Only the desktop process opens a workspace.
 pub mod access;
+mod desktop;
 pub mod files;
 pub mod ipc;
 pub mod reminders;
@@ -31,7 +32,28 @@ pub fn local_command(
     db: &mut listcove_core::Workspace,
     root: &std::path::Path,
     op: &str,
+    input: serde_json::Value,
+) -> Result<serde_json::Value> {
+    dispatch_local(db, root, op, input, false)
+}
+
+/// The actual WebView always enters here. Never infer this boundary from
+/// fields in a request: dropping a field must not opt out of a check.
+pub fn desktop_command(
+    db: &mut listcove_core::Workspace,
+    root: &std::path::Path,
+    op: &str,
+    input: serde_json::Value,
+) -> Result<serde_json::Value> {
+    dispatch_local(db, root, op, input, true)
+}
+
+fn dispatch_local(
+    db: &mut listcove_core::Workspace,
+    root: &std::path::Path,
+    op: &str,
     mut input: serde_json::Value,
+    desktop: bool,
 ) -> Result<serde_json::Value> {
     // A local host may adopt another workspace while a request is in flight.
     // Check the original target before file I/O or looking up a receipt.
@@ -41,7 +63,13 @@ pub fn local_command(
     );
     // The desktop envelope is common to reads and writes. Strip it before
     // domain validation or idempotency hashing. Core and MCP calls don't use it.
-    if ui_receipt
+    let bound = desktop
+        && !matches!(
+            op,
+            "workspace_meta" | "list_timezones" | "desktop_clock" | "resolve_editor_time"
+        );
+    if bound
+        || ui_receipt
         || matches!(
             op,
             "stats" | "preview_export" | "file_export" | "file_import" | "backup" | "save_view"
@@ -49,7 +77,16 @@ pub fn local_command(
         || input.get("expected_workspace_id").is_some()
         || input.get("expected_writer_id").is_some()
         || input.get("expected_lists").is_some()
+        || input.get("expected_tags").is_some()
+        || input.get("expected_category").is_some()
     {
+        if bound {
+            ensure!(
+                input.get("expected_workspace_id").is_some()
+                    && input.get("expected_writer_id").is_some(),
+                "workspace_changed"
+            );
+        }
         check_writer(db.writer_id(), &input)?;
         let fields = input.as_object_mut().context("invalid_object")?;
         fields.remove("expected_writer_id");
@@ -61,7 +98,13 @@ pub fn local_command(
         {
             ensure!(expected == db.sync_heads()?, "stale_version");
         }
-        let lists = fields.remove("expected_lists");
+        let evidence = desktop::Evidence::extract(fields, desktop);
+        if desktop && ui_receipt {
+            ensure!(
+                fields.contains_key("idempotency_key"),
+                "invalid_field: idempotency_key"
+            );
+        }
         // Replaying an existing receipt must not depend on a later rename.
         if ui_receipt && let Some(key) = fields.remove("idempotency_key") {
             return db.command_idempotent_checked(
@@ -69,17 +112,10 @@ pub fn local_command(
                 input,
                 "ui",
                 key.as_str().context("idempotency key")?,
-                |db, args| {
-                    if let Some(expected) = &lists {
-                        db.check_list_labels(op, args, expected)?;
-                    }
-                    Ok(())
-                },
+                |db, args| evidence.check(db, op, args).map(|_| ()),
             );
         }
-        if let Some(expected) = &lists
-            && let Some(version) = db.check_list_labels(op, &input, expected)?
-        {
+        if let Some(version) = evidence.check(db, op, &input)? {
             input["expected_list_version"] = version.into();
         }
     }

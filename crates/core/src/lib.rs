@@ -66,6 +66,7 @@ pub struct Workspace {
     writer: String,
     author: String,
     directory_labels: std::cell::OnceCell<list_labels::Directory>,
+    tag_labels: std::cell::OnceCell<list_labels::TagDirectory>,
     _lock: File,
 }
 
@@ -303,6 +304,7 @@ impl Workspace {
             writer,
             author,
             directory_labels: std::cell::OnceCell::new(),
+            tag_labels: std::cell::OnceCell::new(),
             _lock: lock,
         })
     }
@@ -493,9 +495,12 @@ impl Workspace {
                 for list in &mut lists {
                     index.annotate(list);
                 }
-                Ok(
-                    json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"revision":self.sync_heads()?,"lists":lists,"groups":groups,"tags":self.rows("tag")?,"views":self.rows("view")?}),
-                )
+                let tags = self.rows("tag")?;
+                let mut result = json!({"workspace_id":self.workspace_id()?,"writer_id":self.writer,"revision":self.sync_heads()?,"lists":lists,"groups":groups,"tags":tags,"views":self.rows("view")?});
+                if let Some(labels) = self.category_labels(index, &tags)? {
+                    result["category_labels"] = labels;
+                }
+                Ok(result)
             }
             "snapshot" => {
                 let lists = self.rows("list")?;
@@ -710,6 +715,9 @@ impl Workspace {
             .any(|(kind, _)| matches!(kind.as_str(), "list" | "group"))
         {
             self.directory_labels.take();
+        }
+        if delta.objects.iter().any(|(kind, _)| kind == "tag") {
+            self.tag_labels.take();
         }
         self.doc = d;
         Ok(result)

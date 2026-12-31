@@ -30,12 +30,19 @@ fn date(value: &Value) -> Option<NaiveDate> {
     value.as_str()?.parse().ok()
 }
 
-fn deadline(task: &Value, zone: &tz::TimeZone) -> Result<(Option<NaiveDate>, Option<NaiveTime>)> {
+pub(super) fn deadline(
+    task: &Value,
+    zone: &tz::TimeZone,
+) -> Result<(Option<NaiveDate>, Option<NaiveTime>)> {
     if let Some(at) = task["due"]["at"].as_str() {
         let local = zone::local(zone, DateTime::parse_from_rfc3339(at)?)?;
         return Ok((Some(local.date_naive()), Some(local.time())));
     }
     Ok((date(&task["due"]["date"]), None))
+}
+
+pub(super) fn display_minute(time: NaiveTime) -> String {
+    time.format("%H:%M").to_string()
 }
 
 pub fn search(tasks: &[Value], input: &Value) -> Result<Vec<Value>> {
@@ -52,7 +59,7 @@ pub(crate) fn search_for_display(tasks: &[Value], input: &Value) -> Result<Vec<V
     search_with(tasks, input, |task, day, time| {
         let mut row = task.clone();
         if let Some(time) = time {
-            row["due_minute"] = serde_json::json!(time.format("%H:%M").to_string());
+            row["due_minute"] = serde_json::json!(display_minute(time));
             row["due_day"] = serde_json::json!(day);
         }
         row

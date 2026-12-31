@@ -138,6 +138,9 @@ fn main() -> Result<()> {
                 Ok(json!({"issued":count}))
             }
             _ if op.starts_with("ai_") => access::settings(&mut ws, op, input),
+            _ if request["desktop"] == true => {
+                listcove_host::desktop_command(&mut ws, &root, op, input)
+            }
             _ => local_command(&mut ws, &root, op, input),
         };
         let reply = match result {

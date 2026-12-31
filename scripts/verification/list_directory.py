@@ -1,11 +1,14 @@
 """Measure the local desktop read path on synthetic macOS workspaces.
 
 python3 scripts/verification/list_directory.py NEW_DRIVER [--baseline OLD_DRIVER]
-Use the same Cargo profile. The optional baseline is the pre-qualifier driver.
+Use the same Cargo profile. By default --baseline denotes a pre-qualifier driver.
+For 73d7229 use --decision-matrix --baseline OLD_DRIVER. Both then supply
+qualified labels. Vary only the directory, collisions or selected rows at a time.
 """
 import argparse
 import json
 import resource
+import platform
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -14,33 +17,48 @@ from pathlib import Path
 from detail_projection import digest, host
 
 
-def fixture(driver, root, size):
+def fixture(driver, root, size, count, namesakes, tag_count):
     with host(driver, root) as call:
         groups = [call("create_group", {"name": name}) for name in ("Home", "Work")]
         lists, expected = [], {}
         for i in range(size):
             group = groups[i % 2]
-            name = f"Pair {i // 4}" if i % 4 < 2 else f"Solo {i}"
+            # Preserve the original 12/40/100-list workloads exactly. In
+            # larger samples only add unique lists, unless varying collisions.
+            paired = i % 4 < 2 and i // 4 < namesakes // 2
+            if namesakes == size:
+                paired = True
+            name = f"Pair {i // (2 if namesakes == size else 4)}" if paired else f"Solo {i}"
             row = call("create_list", {"name": name, "group_id": group["id"]})
             lists.append(row["id"])
-            if i % 4 < 2:
+            if paired:
                 expected[row["id"]] = {"group_id": group["id"], "label": f"{group['name']} / {name}"}
-        tasks = [{"title": f"Review {i}", "list_id": key} for i in range(5) for key in lists]
+        tags = [call("create_tag", {"name": f"Label {i // 2}"}) for i in range(tag_count)]
+        assert len(expected) == namesakes
+        tasks = [{"title": f"Review {i // size}", "list_id": lists[i % size],
+                  **({"tag_ids": [tags[i % tag_count]["id"]]} if tags else {})} for i in range(count)]
         for i in range(0, len(tasks), 50):
             call("create_tasks", {"tasks": tasks[i:i + 50]})
         meta = call("workspace_meta", {})
         for row in meta["lists"]:
             row.pop("qualifiers", None)
-        return meta, expected
+        overrides = {tag["id"]: f'{tag["name"]} · {tag["id"][:8]}' for tag in tags}
+        if len(set(overrides.values())) != len(tags):
+            raise ValueError("Fixture needs distinct short IDs per tag name")
+        meta.pop("category_labels", None)
+        return meta, expected, overrides
 
 
-def sample(driver, root, version, original, expected):
+def sample(driver, root, version, original, expected, overrides, count, selected, matrix):
     # Only one native child in this fresh worker, including startup and teardown.
-    qualified = version == "new"
+    qualified = matrix or version == "new"
     query = {"view": "all", "timezone": "UTC", "today": "2026-12-01"}
     owner = {"expected_" + k: original[k] for k in ("workspace_id", "writer_id")}
     samples = []
-    with host(driver, root) as call:
+    started = time.perf_counter_ns()
+    with host(driver, root) as invoke:
+        def call(op, args):
+            return invoke(op, args, desktop=matrix)
         for _ in range(4):
             start = time.perf_counter_ns()
             meta = call("workspace_meta", {})
@@ -49,11 +67,13 @@ def sample(driver, root, version, original, expected):
                 info = row.pop("qualifiers", {})
                 wanted = expected.get(key) if qualified else None
                 assert info == ({"zh-CN": wanted, "en": wanted} if wanted else {})
+            choices = meta.pop("category_labels", {})
+            assert choices.get("tags", {}) == (overrides if version == "new" else {})
             assert meta == original
             rows = call("search_tasks", {**owner, **query})["tasks"]
-            assert len(rows) == len({r["id"] for r in rows}) == 5 * (len(catalog) - 1)
+            assert len(rows) == len({r["id"] for r in rows}) == count
             projected = time.perf_counter_ns()
-            for row in rows:
+            for row in rows[:selected]:
                 key = row["list_id"]
                 current = catalog[key]
                 args = {**owner, "id": row["id"]}
@@ -79,8 +99,11 @@ def sample(driver, root, version, original, expected):
             end = time.perf_counter_ns()
             samples.append([round((projected-start)/1e6, 3), round((end-projected)/1e6, 3)])
         assert call("workspace_meta", {})["revision"] == original["revision"]
+    elapsed = (time.perf_counter_ns() - started) / 1e6
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     return {"version": version, "lists_excluding_inbox": len(catalog)-1, "tasks": len(rows),
+            "tag_count": len(overrides), "selected": selected, "calls_per_round": 2+2*selected,
+            "total_wall_ms": round(elapsed, 3),
             "qualified": len(expected) if qualified else 0, "rounds_ms": samples,
             "cpu_ms": round((usage.ru_utime+usage.ru_stime)*1000, 3), "maxrss": usage.ru_maxrss}
 
@@ -91,21 +114,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("new", type=Path)
     parser.add_argument("--baseline", type=Path, dest="old")
-    drivers = {k: p.resolve(strict=True) for k, p in vars(parser.parse_args()).items() if p}
+    parser.add_argument("--decision-matrix", action="store_true")
+    args = vars(parser.parse_args())
+    matrix = args.pop("decision_matrix")
+    drivers = {k: p.resolve(strict=True) for k, p in args.items() if p}
     hashes = {k: digest(p) for k, p in drivers.items()}
     if len(set(hashes.values())) != len(drivers):
         parser.error("Expected distinct baseline and candidate drivers")
     results = []
-    for size in (12, 40, 100):
+    samples = [(size, size*5, size//2, size*5, 0) for size in (12, 40, 100)]
+    if matrix:
+        # list count, total tasks, namesakes, opened + checked tasks, duplicate tags
+        samples += [(200, 500, 50, 500, 0), (100, 500, 100, 500, 0),
+                    (100, 500, 50, 10, 0), (100, 500, 50, 500, 100)]
+    for size, count, namesakes, selected, tags in samples:
         with tempfile.TemporaryDirectory(prefix="listcove-labels-") as root:
-            data = fixture(drivers.get("old", drivers["new"]), root, size)
+            data = fixture(drivers.get("old", drivers["new"]), root, size, count, namesakes, tags)
             for version in ("old", "new", "new", "old"):
                 if version in drivers:
                     with ProcessPoolExecutor(1) as worker:
-                        results.append(worker.submit(sample, drivers[version], root, version, *data).result())
+                        results.append(worker.submit(sample, drivers[version], root, version, *data,
+                                                     count, selected, matrix).result())
     assert hashes == {k: digest(p) for k, p in drivers.items()}
     print(json.dumps({"driver_sha256": hashes, "rounds_ms": ["catalog_search", "detail_selection"],
-                      "samples": results}, indent=2))
+                      "samples": results, "maxrss_units": "bytes" if platform.system() == "Darwin" else "KiB",
+                      "profile": "decisions" if matrix else "pre-qualifier"}, indent=2))
 
 
 if __name__ == "__main__":

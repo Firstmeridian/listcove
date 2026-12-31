@@ -30,8 +30,8 @@ def host(driver, workspace):
     process = subprocess.Popen([driver, workspace], encoding="utf-8",
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
-    def call(op, args):
-        process.stdin.write(json.dumps({"op": op, "input": args}) + "\n")
+    def call(op, args, *, desktop=False):
+        process.stdin.write(json.dumps({"op": op, "input": args, "desktop": desktop}) + "\n")
         process.stdin.flush()
         reply = json.loads(process.stdout.readline())
         if "ok" not in reply:

@@ -320,6 +320,7 @@ impl Workspace {
         tx.commit()?;
         batch.committed();
         self.directory_labels.take();
+        self.tag_labels.take();
         self.doc = next;
         Ok(())
     }
@@ -365,6 +366,7 @@ impl Workspace {
         persist(&tx, &mut doc, None)?;
         tx.commit()?;
         self.directory_labels.take();
+        self.tag_labels.take();
         self.doc = doc;
         Ok(())
     }

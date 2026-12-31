@@ -1,3 +1,4 @@
+mod reorder;
 use crate::model::*;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -335,6 +336,7 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                         "expected_version",
                         "expected_list_name",
                         "expected_titles",
+                        "expected_schedules",
                     ],
                 )?;
             } else {
@@ -382,6 +384,10 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 .get("expected_titles")
                 .map(|t| t.as_object().context("invalid_field: expected_titles"))
                 .transpose()?;
+            let mut schedules = v
+                .get("expected_schedules")
+                .map(|items| reorder::Schedules::new(items, titles))
+                .transpose()?;
             let mut seen = std::collections::BTreeSet::new();
             for tid in &ids {
                 ensure!(seen.insert(tid), "duplicate_task");
@@ -390,12 +396,18 @@ pub(crate) fn run(e: &mut Edit, op: &str, v: &Value) -> Result<Value> {
                 if let Some(title) = titles.and_then(|t| t.get(tid)) {
                     ensure!(title == &item["title"], "stale_version");
                 }
+                if let Some(review) = &mut schedules {
+                    review.observe(tid, &item)?;
+                }
             }
             if let Some(titles) = titles {
                 ensure!(
                     titles.len() == 2 && titles.keys().all(|id| seen.contains(id)),
                     "invalid_field: expected_titles"
                 );
+            }
+            if let Some(review) = schedules {
+                review.check()?;
             }
             let mut order = ids.clone();
             if let Some(old) = current.get("order") {

@@ -135,3 +135,86 @@ for (const en of [false, true]) {
     });
   }
 }
+
+for (const kind of ["list", "tag"])
+  test("等量多选仍按单个名称分界 · " + kind, async ({ app }) => {
+    const p = app.page,
+      list = kind === "list",
+      en = !list;
+    const { call } = app;
+    const word = en ? "a" : "甲";
+    const restriction = en ? "Any tag" : "全部清单";
+    const names = [1, 2, 3, 4, 5]
+      .map((n) => Array(n).fill(word).join(", "))
+      .concat(restriction);
+    const items = [],
+      inputs = [];
+    for (let i = 0; i < names.length; i++) {
+      const item = await call("create_" + kind, { name: names[i] });
+      items.push(item);
+      inputs.push({
+        title: "Distinct-" + i,
+        ...(list ? { list_id: item.id } : { tag_ids: [item.id] }),
+      });
+    }
+    const { tasks } = await call("create_tasks", { tasks: inputs });
+    if (en) await useEnglish(p);
+    await p.reload();
+    await button(p, en ? "Filters" : "筛选").click();
+    const panel = p.locator(".filters"),
+      trigger = button(panel, en ? "Filter tags" : "清单筛选");
+    async function read(indices) {
+      await trigger.press("Enter");
+      await button(panel, restriction).click();
+      for (const i of indices)
+        await panel
+          .getByRole("checkbox", { name: names[i], exact: true })
+          .press("Space");
+      await p.keyboard.press("Escape");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      const match = (indices.length ? indices : [0, 1, 2, 3, 4, 5])
+        .map((i) => tasks[i].id)
+        .sort();
+      await expect(p.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+      const visible = () =>
+        p
+          .locator(".task-content")
+          .evaluateAll((rows) =>
+            rows.map((n) => n.id.replace("task-entry-", "")).sort(),
+          );
+      await expect.poll(visible).toEqual(match);
+      const state = await trigger.evaluate((n) => ({
+        caption: n.innerText,
+        alt: n.getAttribute("aria-description"),
+        title: n.querySelector("span")?.title,
+        aria: n.getAttribute("aria-label"),
+        clip:
+          n.querySelector("span")?.scrollWidth >
+          n.querySelector("span")?.clientWidth,
+      }));
+      const query = app.requests("search_tasks").at(-1),
+        ids = (list ? query.list_ids : query.tag_ids) ?? [];
+      expect([...ids].sort()).toEqual(indices.map((i) => items[i].id).sort());
+      return { ...state, match };
+    }
+    const all = await read([]),
+      same = await read([5]),
+      single = await read([4]),
+      a = await read([0, 3]),
+      c = await read([2, 1]);
+    await app.restart();
+    await expect(p.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+    const persisted = await p
+      .locator(".task-content")
+      .evaluateAll((rows) =>
+        rows.map((n) => n.id.replace("task-entry-", "")).sort(),
+      );
+
+    expect(persisted).toEqual(c.match);
+    expect(a.match).not.toEqual(c.match);
+    expect.soft(same.caption).not.toBe(all.caption);
+    expect.soft(a.caption).not.toBe(single.caption);
+    expect.soft(a.caption).not.toBe(c.caption);
+    expect.soft(a.alt).not.toBe(c.alt);
+    expect.soft(a.title).not.toBe(c.title);
+  });

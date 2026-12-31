@@ -308,11 +308,19 @@ export function Picker({
     .filter((x) => selectedIds.has(x.id))
     .map((x) => display(x));
   const missing = selectedIds.size - names.length;
+  // A name containing a delimiter can make two equally sized selections
+  // read identically. Quote ambiguous multi-select values only in the
+  // summary. The options and the query keep their original names and IDs.
+  if (selectedIds.size > 1)
+    names.forEach((name, i) => {
+      if (/[,"\\]/.test(name)) names[i] = JSON.stringify(name);
+    });
   if (clearLabel && missing > 0)
     names.unshift(t(`${missing} 项已失效`, `${missing} unavailable`));
   const count =
     clearLabel && selectedIds.size
-      ? t(`已选 ${selectedIds.size} 项 · `, `${selectedIds.size} selected · `)
+      ? (missing > 0 ? t("需核对 · ", "Review · ") : "") +
+        t(`已选 ${selectedIds.size} 项 · `, `${selectedIds.size} selected · `)
       : "";
   const description = names.length
     ? count + names.join(", ")

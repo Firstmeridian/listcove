@@ -11,7 +11,13 @@ import { useText, type Task } from "./model";
 
 type Part = string | boolean | null | undefined;
 type ControlEvent = SyntheticEvent<HTMLElement>;
-type Press = { initial: Part[]; changed: boolean; blocked: boolean };
+type Press = {
+  initial: Part[];
+  changed: boolean;
+  blocked: boolean;
+  action?: () => void;
+  cancelled?: boolean;
+};
 
 // The task version doesn't cover list renames. A new note or an unrelated
 // step, on the other hand, needn't cancel an action on the same target.
@@ -95,6 +101,7 @@ export function useActivation(
     intent: () => Part[],
     activate?: () => void,
     unavailable?: () => boolean,
+    captureAction?: "press",
   ) {
     const start = (
       event: KeyboardEvent<HTMLElement> | PointerEvent<HTMLElement>,
@@ -104,7 +111,7 @@ export function useActivation(
       // A temporary read can finish between press and release. Check
       // availability at the endpoints, but track changes to the underlying
       // decision throughout the gesture, including a change back.
-      const press = {
+      const press: Press = {
         initial: intent(),
         changed: false,
         blocked: !!unavailable?.(),
@@ -116,6 +123,25 @@ export function useActivation(
       const monitor = new AbortController();
       release.current = monitor;
       const key = "key" in event ? event.key : undefined;
+      // The calendar can follow today while an add button is held. Keep the
+      // original form defaults only until a native activation. Other actions
+      // (especially writes) must still use the latest validated version.
+      if (captureAction === "press") {
+        press.action = activate;
+        const cancel = () => {
+          press.cancelled = true;
+        };
+        const options = { signal: monitor.signal };
+        window.addEventListener("blur", cancel, options);
+        element.addEventListener("blur", cancel, options);
+        window.addEventListener(
+          "keydown",
+          (e) => {
+            if (e.key === "Escape") cancel();
+          },
+          options,
+        );
+      }
       const suspended =
         key === " " && event.isTrusted && region?.current?.contains(element)
           ? suspendedSpace(element, region.current, monitor.signal)
@@ -126,6 +152,11 @@ export function useActivation(
           if (key && (!("key" in up) || key !== up.key)) return;
           monitor.abort();
           if (held.current.get(element) !== press) return;
+          if (press.cancelled) {
+            up.preventDefault();
+            held.current.delete(element);
+            return;
+          }
           if (
             !element.isConnected ||
             element.matches(":disabled") ||
@@ -179,6 +210,18 @@ export function useActivation(
         const element = control(event.currentTarget);
         const press = held.current.get(element);
         held.current.delete(element);
+        // Ignore a trailing pointer click after cancellation. Keyboard and
+        // assistive activations can have a zero click count and no press.
+        if (
+          press?.cancelled ||
+          (captureAction &&
+            !press &&
+            event.nativeEvent instanceof MouseEvent &&
+            event.nativeEvent.detail > 0)
+        ) {
+          event.preventDefault();
+          return;
+        }
         const blocked = !!unavailable?.();
         if (press && (press.blocked !== blocked || changed(press, intent))) {
           // A native submit button would otherwise submit the new target.
@@ -188,7 +231,7 @@ export function useActivation(
         }
         if (blocked) return;
         setInterrupted(false);
-        activate?.();
+        (press?.action ?? activate)?.();
       },
     };
   }

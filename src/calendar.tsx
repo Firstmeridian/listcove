@@ -1,3 +1,4 @@
+import { useActivation } from "./activation";
 import { useDraftSelect } from "./controls";
 import { rowHints, useCategoryLabels } from "./category-labels";
 import { useTaskRead, type DetailRefresh } from "./query-read";
@@ -91,6 +92,7 @@ export function Calendar({
     localRead("calendar.dimension", "planned"),
   );
   const dimensionSelect = useDraftSelect(dim);
+  const { guard, interruption } = useActivation();
   // Month arithmetic also operates on pure dates, including skipped days.
   const origin = new Date(month + "-01T00:00:00Z"),
     offset = (origin.getUTCDay() - prefs.week + 7) % 7;
@@ -291,18 +293,26 @@ export function Calendar({
             </h2>
           </div>
           <button
-            onClick={() => {
-              pinDay();
-              create(
-                dim === "planned" && day !== "undated" ? day : undefined,
-                dim === "due" && day !== "undated" ? day : undefined,
-              );
-            }}
+            {...guard(
+              // Automatic rollover is allowed. Explicit navigation, a new
+              // writer, or an intervening modal invalidates the selection.
+              () => [workspace, dim, selection?.day, !!dialog, otherModal],
+              () => {
+                pinDay();
+                create(
+                  dim === "planned" && day !== "undated" ? day : undefined,
+                  dim === "due" && day !== "undated" ? day : undefined,
+                );
+              },
+              undefined,
+              "press",
+            )}
           >
             <Plus size={16} />
             {t("添加任务", "Add task")}
           </button>
         </div>
+        {interruption}
         {daily?.map((task) => (
           <button
             className="calendar-task"

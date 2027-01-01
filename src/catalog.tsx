@@ -2,7 +2,7 @@ import type { BoardWrite } from "./board-writes";
 import { DraftChoice, useDraftInput, useCategorySelect } from "./controls";
 import { useQueryRead } from "./query-read";
 import { scopeOwner } from "./filter-scope";
-import { useId, useLayoutEffect, useMemo, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
@@ -256,11 +256,15 @@ export function Catalog({
     labels = useCategoryLabels();
   const [kind, setKind] = useState<"tag" | "list" | "group">("tag"),
     [q, setQ] = useState(""),
-    [name, setName] = useState(""),
-    [group, setGroup] = useDestination(labels.groupTargets);
+    [names, setNames] = useState({ tag: "", list: "", group: "" }),
+    [listGroup, setGroup] = useDestination(labels.groupTargets);
+  const name = names[kind],
+    group = kind === "list" ? listGroup : "";
+  const setName = (text: string) =>
+    setNames((previous) => ({ ...previous, [kind]: text }));
   const { guard, interruption } = useActivation();
   // A refresh may replace the row while its form or confirmation is open.
-  type Reviewed = StoredCategory & { target: string };
+  type Reviewed = StoredCategory & { target: string; caption: string };
   const [edited, setEdited] = useState<Reviewed>(),
     [newName, setNewName] = useState(""),
     [newGroup, setNewGroup] = useDestination(
@@ -275,21 +279,22 @@ export function Catalog({
   const searchInput = useDraftInput(q);
   const renameInput = useDraftInput(newName);
   const items = useMemo(() => available(data[`${kind}s`]), [data, kind]);
-  const label = (item: StoredCategory) =>
-    labels[`${kind}s`].get(item.id) ?? item.name;
-  const target = (item: StoredCategory) =>
+  const label = (item: StoredCategory, type = kind) =>
+    labels[`${type}s`].get(item.id) ?? item.name;
+  const target = (item: StoredCategory, type = kind) =>
     JSON.stringify([
       data.workspace_id,
       data.writer_id,
-      kind,
+      type,
       item.id,
       item.version,
       item.name,
-      label(item),
-      kind === "list" && labels.targets.get(item.id),
+      label(item, type),
+      type === "list" && labels.targets.get(item.id),
     ]);
   const review = (item: StoredCategory): Reviewed => ({
     ...item,
+    caption: label(item),
     target: target(item),
   });
   const basis = (item: StoredCategory, destination?: string | null) => ({
@@ -312,12 +317,93 @@ export function Catalog({
   // The selected ID and version may be unchanged while its name gains or
   // loses a suffix. Retire only the outstanding decisions; retain user input.
   const [retired, setRetired] = useState(false);
+  const move = kind === "list" && newGroup !== (edited?.group_id ?? "");
+  const rename = !!edited && edited.name !== newName;
+  // Only changed forms survive a row/tab switch. A resumed edit must keep
+  // its original version, even if a newer version is already on screen.
+  type Draft = {
+    kind: typeof kind;
+    original: Reviewed;
+    name: string;
+    group: string;
+    destination?: string;
+    retired: boolean;
+  };
+  const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
+  const slot = (id: string) => kind + "/" + id;
+  const suspend = (resume?: string) => {
+    const draft =
+      edited && (rename || move)
+        ? {
+            kind,
+            original: edited,
+            name: newName,
+            group: newGroup,
+            retired,
+            destination: move ? labels.groupTargets.get(newGroup) : undefined,
+          }
+        : undefined;
+    if (!draft && (!resume || !drafts.has(slot(resume)))) return;
+    setDrafts((previous) => {
+      const pending = new Map(previous);
+      if (draft) pending.set(slot(draft.original.id), draft);
+      if (resume) pending.delete(slot(resume));
+      return pending;
+    });
+  };
+  useLayoutEffect(() => {
+    // Observe disambiguation changes even when another form is active.
+    // Look up only parked edits, never scan the directory once per edit.
+    let pending: Map<string, Draft> | undefined;
+    for (const [key, d] of drafts) {
+      const stale =
+        d.retired ||
+        !labels[`${d.kind}s`].has(d.original.id) ||
+        target(d.original, d.kind) !== d.original.target;
+      const destinationChanged =
+        d.destination && labels.groupTargets.get(d.group) !== d.destination;
+      if (stale !== d.retired || destinationChanged) {
+        pending ??= new Map(drafts);
+        pending.set(key, {
+          ...d,
+          retired: stale,
+          ...(destinationChanged && {
+            group: reselect,
+            destination: undefined,
+          }),
+        });
+      }
+    }
+    if (pending) setDrafts(pending);
+  }, [labels, drafts]);
+  const prefix = useId();
+  const focus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!focus.current || busy) return;
+    const id = focus.current;
+    focus.current = null;
+    if (document.activeElement !== document.body) return;
+    const node = document.getElementById(prefix + id);
+    (node?.matches("button:enabled")
+      ? node
+      : (node?.querySelector<HTMLElement>(
+          "input:enabled, select:enabled, button:enabled",
+        ) ?? searchInput.ref.current)
+    )?.focus();
+  }, [edited, remove, busy, drafts]);
+  const finishEdit = () => {
+    if (edited) focus.current = "edit-" + edited.id;
+    setEdited(undefined);
+  };
   useLayoutEffect(() => {
     const changed = (row: Reviewed) => {
       const current = items.find((item) => item.id === row.id);
       return !current || row.target !== target(current);
     };
-    if (edited && changed(edited)) setRetired(true);
+    if (edited && !labels[`${kind}s`].has(edited.id)) {
+      suspend();
+      finishEdit();
+    } else if (edited && changed(edited)) setRetired(true);
     if (remove && changed(remove)) {
       setRemove(undefined);
       setError(
@@ -395,8 +481,11 @@ export function Catalog({
         setRetry(undefined);
         setName("");
       }
-      if (op.startsWith("rename_")) setEdited(undefined);
-      if (op.startsWith("delete_")) setRemove(undefined);
+      if (op.startsWith("rename_")) finishEdit();
+      if (op.startsWith("delete_")) {
+        focus.current = "search";
+        setRemove(undefined);
+      }
     } catch (e) {
       const message = errorMessage(e);
       if (creating) {
@@ -451,26 +540,28 @@ export function Catalog({
   };
   const selectKind = (k: typeof kind) => {
     if (k === kind) return;
+    suspend();
     setKind(k);
     setEdited(undefined);
     setRemove(undefined);
-    setName("");
-    setGroup("");
     setError("");
     setQ("");
   };
   const missingGroup = (id: string) =>
     kind === "list" && !!id && !labels.groups.has(id);
   const edit = (item: StoredCategory) => {
-    setRetired(false);
-    setEdited(review(item));
+    const draft = drafts.get(slot(item.id));
+    suspend(item.id);
+    focus.current = "form-" + item.id;
+    setRetired(
+      !!draft && (draft.retired || draft.original.target !== target(item)),
+    );
+    setEdited(draft?.original ?? review(item));
     setRemove(undefined);
     setError("");
-    setNewName(item.name);
-    setNewGroup(item.group_id ?? "");
+    setNewName(draft?.name ?? item.name);
+    setNewGroup(draft?.group ?? item.group_id ?? "");
   };
-  const move = kind === "list" && newGroup !== (edited?.group_id ?? "");
-  const rename = !!edited && edited.name !== newName;
   const canSave = (rename || move) && !(move && missingGroup(newGroup));
   // Keep only counts for the catalog, not a second copy of all task bodies.
   const projectTasks = (tasks: Task[]) => {
@@ -527,6 +618,7 @@ export function Catalog({
         }}
       >
         <input
+          key={kind}
           {...nameInput}
           disabled={busy || !!retry}
           placeholder={category.title}
@@ -591,10 +683,62 @@ export function Catalog({
         </p>
       )}
       <section className="panel rows category-list">
+        {Array.from(
+          drafts,
+          ([key, draft]) =>
+            draft.kind === kind &&
+            !labels[`${kind}s`].has(draft.original.id) && (
+              <div className="line" key={key}>
+                <span
+                  id={prefix + "deleted-" + draft.original.id}
+                  role="status"
+                >
+                  {t(
+                    "分类已删除，草稿仅供复制",
+                    "Category deleted. Copy your draft if needed",
+                  )}{" "}
+                  · <bdi>{draft.original.caption}</bdi>
+                  {draft.name !== draft.original.name && (
+                    <>
+                      {" "}
+                      · <bdi>{draft.name}</bdi>
+                    </>
+                  )}
+                  {kind === "list" &&
+                    draft.group !== (draft.original.group_id ?? "") && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <bdi>
+                          {!draft.group
+                            ? t("无分组", "Ungrouped")
+                            : (labels.groups.get(draft.group) ??
+                              t("分组已更改", "Group changed"))}
+                        </bdi>
+                      </>
+                    )}
+                </span>
+                <button
+                  type="button"
+                  aria-describedby={prefix + "deleted-" + draft.original.id}
+                  disabled={busy}
+                  onClick={() => {
+                    focus.current = "search";
+                    const pending = new Map(drafts);
+                    pending.delete(key);
+                    setDrafts(pending);
+                  }}
+                >
+                  {t("放弃草稿", "Discard draft")}
+                </button>
+              </div>
+            ),
+        )}
         {visible.map((item) => (
           <div className="line" key={item.id}>
             {edited?.id === item.id ? (
               <form
+                id={prefix + "form-" + item.id}
                 className="inline wrap"
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -673,7 +817,7 @@ export function Catalog({
                   type="button"
                   disabled={busy}
                   onClick={() => {
-                    setEdited(undefined);
+                    finishEdit();
                     setError("");
                   }}
                 >
@@ -690,7 +834,7 @@ export function Catalog({
                   ) : (
                     <FolderTree size={16} />
                   )}{" "}
-                  <span>{label(item)}</span>{" "}
+                  <span id={prefix + "label-" + item.id}>{label(item)}</span>{" "}
                   <small>
                     {counts ? (counts.get(item.id) ?? 0) : "—"}{" "}
                     {kind === "group"
@@ -700,12 +844,16 @@ export function Catalog({
                 </span>
                 {item.id !== "inbox" && (
                   <div className="inline wrap">
+                    {drafts.has(slot(item.id)) && (
+                      <small>{t("未保存", "Unsaved")}</small>
+                    )}
                     {remove?.id === item.id ? (
                       <>
                         <small>{category.remove}</small>
                         <button
                           disabled={busy}
                           onClick={() => {
+                            focus.current = "delete-" + item.id;
                             setRemove(undefined);
                             setError("");
                           }}
@@ -726,13 +874,16 @@ export function Catalog({
                     ) : (
                       <>
                         <button
+                          id={prefix + "edit-" + item.id}
                           className="icon"
                           disabled={
                             busy ||
-                            (!!item.conflicts?.name &&
+                            (!drafts.has(slot(item.id)) &&
+                              !!item.conflicts?.name &&
                               (kind !== "list" || !!item.conflicts.group_id))
                           }
                           aria-label={t("编辑分类", "Edit category")}
+                          aria-describedby={prefix + "label-" + item.id}
                           {...guard(
                             () => [target(item)],
                             () => edit(item),
@@ -741,9 +892,11 @@ export function Catalog({
                           <Pencil size={15} />
                         </button>
                         <button
+                          id={prefix + "delete-" + item.id}
                           className="icon"
                           disabled={busy}
                           aria-label={t("删除分类", "Delete category")}
+                          aria-describedby={prefix + "label-" + item.id}
                           {...guard(
                             () => [target(item)],
                             () => {

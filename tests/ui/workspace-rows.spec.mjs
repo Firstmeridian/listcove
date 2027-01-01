@@ -486,7 +486,9 @@ for (const mode of ["backup", "file_import", "预览迟到", "选择备份后切
     } else {
       await preview.click();
       await apply.click();
-      await expect(old.getByText("导入完成", { exact: true })).toBeVisible();
+      await expect(
+        old.getByText("已导入 2 项任务。", { exact: true }),
+      ).toBeVisible();
     }
     await app.restart();
     await verifyRows(app, source.rows);

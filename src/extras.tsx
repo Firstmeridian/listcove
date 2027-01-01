@@ -12,6 +12,7 @@ import {
   rowHints,
   type EditorLists,
 } from "./category-labels";
+import { attachmentHints, fileSize, fileWriteMessage } from "./file-info";
 import { scopeOwner } from "./filter-scope";
 import {
   useState,
@@ -378,12 +379,7 @@ export function TaskExtras({
   }
   const [historyOpen, setHistoryOpen] = useState(false);
   const fileHints = useMemo(
-    () =>
-      rowHints(
-        task.attachments ?? [],
-        (file) => file.size + " " + file.name,
-        (file) => "SHA-256 " + file.sha256.slice(0, 8),
-      ),
+    () => attachmentHints(task.attachments ?? []),
     [task.attachments],
   );
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -549,7 +545,7 @@ export function TaskExtras({
       if (picker.current !== choice) return interrupt();
       if (!file) return changeItem("add_attachment", { path });
       try {
-        await call("file_attachment", {
+        const receipt = await call<{ size: number }>("file_attachment", {
           ...scopeOwner(snapshot),
           ...listTarget(),
           id: task.id,
@@ -564,11 +560,14 @@ export function TaskExtras({
             sha256: file.sha256,
           },
         });
+        if (receipt?.size !== file.size) throw Error("invalid_receipt");
         setNotice(t("文件已保存", "File saved"));
       } catch (error) {
         const message = errorMessage(error);
+        if (!isRefusal(error)) throw Error(fileWriteMessage(error, path, t));
+        if (message === "workspace_changed") throw error;
         const refusal = editRefusal("file_attachment", message, t);
-        if (!refusal) throw error;
+        if (!refusal) throw Error(fileWriteMessage(error, path, t));
         // An explicit rejection is not permission to reopen the picker.
         // A file that no longer exists needn't block other valid copies.
         refresh(
@@ -953,48 +952,62 @@ export function TaskExtras({
         </summary>
         <div className="section-body">
           {task.attachments?.map((a) => (
-            <div className="line" key={a.id}>
-              <span id={"file-label-" + a.id}>
-                {a.name} <small>{a.size.toLocaleString()} B</small>
-                {fileHints.has(a.id) && <small> · {fileHints.get(a.id)}</small>}
-              </span>
-              <div className="inline">
-                <button
-                  type="button"
-                  className="icon"
-                  disabled={
-                    pendingList ||
-                    readFailed ||
-                    missingAttachments?.includes(a.id)
-                  }
-                  aria-label={t("保存附件副本", "Save attachment copy")}
-                  aria-describedby={"file-label-" + a.id}
-                  {...guard(
-                    () => [confirmationKey, a.id, a.name, a.sha256],
-                    () => void run(() => chooseFile(a)),
+            <div className="attachment-item" key={a.id}>
+              <div className="line">
+                <span id={"file-label-" + a.id}>
+                  <bdi>{a.name}</bdi> <small>{fileSize(a.size)}</small>
+                  {fileHints.has(a.id) && (
+                    <small> · {fileHints.get(a.id)}</small>
                   )}
-                >
-                  <Download size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="icon"
-                  disabled={blockChanges || missingAttachments?.includes(a.id)}
-                  aria-label={t("移除附件", "Remove attachment")}
-                  aria-describedby={"file-label-" + a.id}
-                  {...guard(
-                    () => [confirmationKey, a.id, a.name, a.sha256],
-                    () =>
-                      void run(() =>
-                        changeItem("remove_attachment", {
-                          attachment_id: a.id,
-                        }),
-                      ),
-                  )}
-                >
-                  <Trash2 size={15} />
-                </button>
+                </span>
+                <div className="inline">
+                  <button
+                    type="button"
+                    className="icon"
+                    disabled={
+                      pendingList ||
+                      readFailed ||
+                      missingAttachments?.includes(a.id)
+                    }
+                    aria-label={t("保存附件副本", "Save attachment copy")}
+                    aria-describedby={"file-label-" + a.id}
+                    {...guard(
+                      () => [confirmationKey, a.id, a.name, a.sha256],
+                      () => void run(() => chooseFile(a)),
+                    )}
+                  >
+                    <Download size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    disabled={
+                      blockChanges || missingAttachments?.includes(a.id)
+                    }
+                    aria-label={t("移除附件", "Remove attachment")}
+                    aria-describedby={"file-label-" + a.id}
+                    {...guard(
+                      () => [confirmationKey, a.id, a.name, a.sha256],
+                      () =>
+                        void run(() =>
+                          changeItem("remove_attachment", {
+                            attachment_id: a.id,
+                          }),
+                        ),
+                    )}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
+              <details className="technical meta">
+                <summary aria-describedby={"file-label-" + a.id}>
+                  {t("技术详情", "Technical details")}
+                </summary>
+                <code>{a.size.toLocaleString()} B</code>
+                <code>SHA-256 {a.sha256}</code>
+                <code>ID {a.id}</code>
+              </details>
             </div>
           ))}
           <button

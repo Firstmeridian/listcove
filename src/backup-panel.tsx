@@ -1,11 +1,25 @@
 import { useOperation } from "./operation-state";
+import { categoryKey } from "./category-labels";
 import { useLayoutEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ArchiveRestore } from "lucide-react";
 import { useActivation } from "./activation";
 import { restoreBackup, Unconfirmed } from "./checked-action";
 import { ownerKey, type Announce, type FilePanel } from "./file-feedback";
-import { call, errorMessage, actionMessage, useText } from "./model";
+import {
+  call,
+  errorMessage,
+  actionMessage,
+  isRefusal,
+  useClock,
+  useText,
+} from "./model";
+import {
+  attachmentProblem,
+  fileSize,
+  fileWriteMessage,
+  preventPickerRepeat,
+} from "./file-info";
 
 const filters = [{ name: "ListCove backup", extensions: ["lcb"] }];
 type Summary = {
@@ -13,7 +27,31 @@ type Summary = {
   sha256: string;
   declared_workspace_id?: string;
 };
-type Selection = { path: string; check_id: string; summary?: Summary };
+type Selection = {
+  path: string;
+  label: string;
+  check_id: string;
+  summary?: Summary;
+};
+
+// Include the parent, and expose the whole path when a replacement could
+// otherwise look identical. A backslash can be part of a POSIX filename.
+function shortPath(path: string) {
+  const separator = path.startsWith("/") ? "/" : "\\";
+  const cut = path.lastIndexOf(separator, path.lastIndexOf(separator) - 1);
+  return cut > 0 ? "…" + path.slice(cut) : path;
+}
+
+function validSummary(summary: Summary) {
+  return (
+    Number.isSafeInteger(summary?.bytes) &&
+    summary.bytes >= 0 &&
+    typeof summary.sha256 === "string" &&
+    /^[0-9a-f]{64}$/.test(summary.sha256) &&
+    (summary.declared_workspace_id === undefined ||
+      typeof summary.declared_workspace_id === "string")
+  );
+}
 
 export function BackupPanel({
   owner,
@@ -22,6 +60,7 @@ export function BackupPanel({
   quickDraft,
 }: FilePanel & { quickDraft: boolean }) {
   const t = useText();
+  const { day, switching } = useClock();
   const key = ownerKey(owner);
   const [local, setBusy] = useState<"picker" | "backup">();
   const operation = useOperation("restore_backup");
@@ -30,6 +69,15 @@ export function BackupPanel({
   const [selection, select] = useState<Selection>();
   const active = useRef<typeof owner | null>(null);
   const pending = useRef<Selection | undefined>(undefined);
+  const previousPath = useRef<string | undefined>(undefined);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useLayoutEffect(() => {
+    if (!selection && cancelled.current) {
+      cancelled.current = false;
+      chooser.current?.focus();
+    }
+  }, [selection]);
   const { guard, interruption } = useActivation();
   const cancel = () => {
     const current = pending.current;
@@ -42,6 +90,7 @@ export function BackupPanel({
   };
   useLayoutEffect(() => {
     active.current = owner;
+    previousPath.current = undefined;
     select(undefined);
     return () => {
       active.current = null;
@@ -52,19 +101,21 @@ export function BackupPanel({
     active.current !== null &&
     ownerKey(active.current) === key &&
     feedback.current();
+  const changed = (say: Announce) => {
+    refresh();
+    say(
+      t(
+        "工作区已切换，本次操作未执行。请核对后重试。",
+        "Workspace changed. Nothing was applied. Review and try again.",
+      ),
+      "alert",
+      "changed",
+    );
+  };
   const report = (error: unknown, say: Announce) => {
     const message = actionMessage(error, t);
-    if (message === "workspace_changed") {
-      refresh();
-      say(
-        t(
-          "工作区已切换，本次操作未执行。请核对后重试。",
-          "Workspace changed. Nothing was applied. Review and try again.",
-        ),
-        "alert",
-        "changed",
-      );
-    } else if (message.includes("restore_requires_fresh_workspace"))
+    if (isRefusal(error) && message === "workspace_changed") changed(say);
+    else if (message.includes("restore_requires_fresh_workspace"))
       say(
         t(
           "此工作区已使用过。请在尚未使用过的空工作区恢复备份。",
@@ -90,9 +141,13 @@ export function BackupPanel({
       );
     else
       say(
-        t("请核对文件后重试。", "Check the file and try again.") +
-          " " +
-          message,
+        attachmentProblem(message, t) ||
+          (message !== errorMessage(error)
+            ? message
+            : t(
+                "无法使用此文件，请检查备份格式、文件内容与读取权限后重新选择。",
+                "Check the backup format, file contents and read permissions, then choose the file again.",
+              )),
         "alert",
       );
   };
@@ -102,23 +157,44 @@ export function BackupPanel({
     setBusy("picker");
     select(undefined);
     let choice: Selection | undefined;
+    let output: string | undefined;
     try {
       const path = create
         ? await save({
-            defaultPath:
-              "ListCove-" + new Date().toISOString().slice(0, 10) + ".lcb",
+            defaultPath: switching ? "ListCove.lcb" : `ListCove-${day}.lcb`,
             filters,
           })
         : await open({ multiple: false, filters });
       if (!path) return;
-      if (!same()) throw Error("workspace_changed");
+      // Leaving the panel retires its picker, not the workspace. Only a
+      // real owner change should invalidate other file operations.
+      if (!feedback.current()) return changed(say);
+      if (!active.current) return;
       if (create) {
         setBusy("backup");
-        await call("backup", { path, ...owner });
-        if (same()) say(t("已保存完整备份", "Full backup saved") + "\n" + path);
+        output = path;
+        const result = await call<Summary & { path: string }>("backup", {
+          path,
+          ...owner,
+        });
+        if (!validSummary(result) || result.path !== path)
+          throw Error("invalid_backup_receipt");
+        // A write may finish while this panel is unmounted. Its owner
+        // and area sequence, not the picker lifetime, govern delivery.
+        if (feedback.current())
+          say(t("已保存完整备份", "Full backup saved") + "\n" + path);
         return;
       }
-      choice = { path, check_id: crypto.randomUUID() };
+      const short = shortPath(path);
+      const last = previousPath.current;
+      const label =
+        last &&
+        last !== path &&
+        categoryKey(shortPath(last)) === categoryKey(short)
+          ? path
+          : short;
+      previousPath.current = path;
+      choice = { path, label, check_id: crypto.randomUUID() };
       select(choice);
       pending.current = choice;
       setBusy(undefined);
@@ -128,17 +204,29 @@ export function BackupPanel({
         ...owner,
       });
       if (!same() || pending.current !== choice) return;
-      if (
-        !Number.isSafeInteger(summary?.bytes) ||
-        summary.bytes < 0 ||
-        !/^[0-9a-f]{64}$/.test(summary.sha256)
-      )
-        throw Error("invalid_backup_preview");
+      if (!validSummary(summary)) throw Error("invalid_backup_preview");
       select({ ...choice, summary });
     } catch (error) {
       if (choice && pending.current !== choice) return;
       select(undefined);
-      report(error, say);
+      if (!output && !choice) {
+        if (same())
+          say(
+            t(
+              "无法选择文件，请重新打开文件选择器。",
+              "Could not select a file. Open the file picker again.",
+            ),
+            "alert",
+          );
+        return;
+      }
+      if (
+        output &&
+        (!isRefusal(error) || error.message !== "workspace_changed")
+      ) {
+        if (feedback.current())
+          say(fileWriteMessage(error, output, t), "alert");
+      } else report(error, say);
     } finally {
       if (!choice) setBusy(undefined);
       else if (pending.current === choice) pending.current = undefined;
@@ -233,38 +321,59 @@ export function BackupPanel({
       <div className="inline wrap">
         <button
           disabled={!!busy || !!unconfirmed || (!!selection && !summary)}
+          onKeyDown={preventPickerRepeat}
           onClick={() => void choose(true)}
         >
           {t("创建备份…", "Create backup…")}
         </button>
         <button
+          ref={chooser}
+          onKeyDown={preventPickerRepeat}
           disabled={!!busy || !!unconfirmed || (!!selection && !summary)}
           onClick={() => void choose(false)}
         >
           {t("选择备份…", "Choose backup…")}
         </button>
       </div>
+      {local === "backup" && (
+        <p role="status">{t("正在创建备份…", "Creating backup…")}</p>
+      )}
       {selection && (
         <>
-          <code>{selection.path}</code>
+          <p className="file-choice">
+            <strong>
+              <bdi>{selection.label}</bdi>
+            </strong>
+            {summary && <> · {fileSize(summary.bytes)}</>}
+          </p>
           {summary ? (
             <>
-              <p>
-                {summary.bytes.toLocaleString()} B · SHA-256{" "}
-                <code>{summary.sha256}</code>
-              </p>
-              {summary.declared_workspace_id && (
-                <p>
-                  {t("文件声明的工作区", "Workspace declared by file")} ·{" "}
-                  <code>{summary.declared_workspace_id}</code>
-                </p>
-              )}
               <p className="meta">
                 {t(
-                  "请核对所选文件。恢复时将检查备份格式与内容完整性。",
-                  "Check this file before restoring. Format and integrity will be checked during restoration.",
+                  "已读取所选备份，恢复时将再次核对文件并校验内容。",
+                  "Backup read. The file and its integrity will be checked when restoring.",
                 )}
               </p>
+              <details className="technical meta">
+                <summary>
+                  {t("文件及校验信息", "File and verification details")}
+                </summary>
+                <p>
+                  <code>
+                    <bdi>{selection.path}</bdi>
+                  </code>
+                </p>
+                <p>
+                  {summary.bytes.toLocaleString()} B · SHA-256{" "}
+                  <code>{summary.sha256}</code>
+                </p>
+                {summary.declared_workspace_id && (
+                  <p>
+                    {t("文件声明的工作区", "Workspace declared by file")} ·{" "}
+                    <code>{summary.declared_workspace_id}</code>
+                  </p>
+                )}
+              </details>
               {quickDraft && (
                 <p role="status" className="meta">
                   {t(
@@ -280,6 +389,7 @@ export function BackupPanel({
           <div className="inline wrap">
             <button
               onClick={() => {
+                cancelled.current = true;
                 cancel();
                 select(undefined);
               }}

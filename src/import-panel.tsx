@@ -7,6 +7,7 @@ import { FileUp } from "lucide-react";
 import type { FilePanel, Announce } from "./file-feedback";
 import { call, errorMessage, isRefusal, useText } from "./model";
 import { useActivation } from "./activation";
+import { attachmentProblem, preventPickerRepeat } from "./file-info";
 
 type Counts = {
   tasks: number;
@@ -111,7 +112,13 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
   const t = useText();
   const [incoming, select] = useState<Choice>();
   const [job, setJob] = useState<Job | null>();
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState<
+    boolean | "importing" | "checking" | "preview"
+  >(true);
+  const [receipt, setReceipt] = useState<"direct" | "checked">();
+  const resultText = useRef<HTMLParagraphElement>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const returnToChooser = useRef(false);
   const [readError, setReadError] = useState(false);
   const [abandon, setAbandon] = useState<"close" | "another">();
   const { guard, interruption } = useActivation();
@@ -119,6 +126,17 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
   const generation = useRef(0);
   const slot = useRef<string | undefined>(undefined);
   const transition = useOperation("import/" + owner.expected_workspace_id);
+  useLayoutEffect(() => {
+    // Loading an old receipt on page entry must not scroll away from export.
+    if (job?.result && receipt)
+      resultText.current?.scrollIntoView({ block: "nearest" });
+  }, [job, receipt]);
+  useLayoutEffect(() => {
+    if (busy || !returnToChooser.current) return;
+    returnToChooser.current = false;
+    if (!incoming && document.activeElement === document.body)
+      chooser.current?.focus();
+  }, [busy, incoming]);
   function empty(result: Empty) {
     if (typeof result?.empty_slot !== "string" || !result.empty_slot)
       throw Error("invalid_import_slot");
@@ -182,7 +200,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
   // different, newer job as the outcome of a previous command.
   async function read(say?: Announce, target?: Job) {
     const seq = ++generation.current;
-    setBusy(true);
+    setBusy(target ? "checking" : true);
     setAbandon(undefined);
     try {
       const inFlight = transition.current().uncertain;
@@ -208,6 +226,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
           : verified(result, target?.job_id, target?.digest);
       if (current === undefined) throw Error("invalid_job_receipt");
       setJob(current);
+      setReceipt(say && current?.result ? "checked" : undefined);
       setReadError(false);
       select((previous) =>
         current && previous?.job === current.job_id && !current.result
@@ -216,12 +235,6 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       );
       if (current?.result) {
         refresh();
-        say?.(
-          t(
-            "已核对，上次导入已完成。",
-            "Verified. The previous import completed.",
-          ),
-        );
       } else if (current?.expired) {
         say?.(
           t(
@@ -246,7 +259,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       if (!live.current || generation.current !== seq) return;
       const message = errorMessage(error);
       setReadError(true);
-      if (message === "workspace_changed")
+      if (isRefusal(error) && message === "workspace_changed")
         changed(say ?? feedback.begin("import"));
       else if (
         message === "import_job_changed" ||
@@ -293,6 +306,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       });
       if (!path || !live.current || !feedback.current()) return;
       select(undefined);
+      setBusy("preview");
       const report = await call<Counts>("file_preview", { path, ...owner });
       if (!live.current) return;
       if (previous && report.digest !== previous.digest) {
@@ -309,7 +323,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
     } catch (error) {
       if (!live.current) return;
       const message = errorMessage(error);
-      if (message === "workspace_changed") changed(say);
+      if (isRefusal(error) && message === "workspace_changed") changed(say);
       else if (message.includes("invalid warnings"))
         say(
           t(
@@ -328,9 +342,16 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
         );
       else
         say(
-          t("预览失败，请核对文件。", "Preview failed. Check the file.") +
-            " " +
-            message,
+          attachmentProblem(message, t) ||
+            (message.includes("JSON exceeds 128 MiB")
+              ? t(
+                  "文件超过 128 MiB，请选择较小的 JSON 文件。",
+                  "Choose a JSON file no larger than 128 MiB.",
+                )
+              : t(
+                  "预览失败，请检查文件格式和读取权限后重新选择。",
+                  "Preview failed. Check the format and read permissions, then choose the file again.",
+                )),
           "alert",
         );
     } finally {
@@ -349,7 +370,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
     )
       return;
     const say = feedback.begin("import");
-    setBusy(true);
+    setBusy("importing");
     setAbandon(undefined);
     const {
       path,
@@ -385,9 +406,9 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       refresh();
       if (!live.current) return;
       setJob({ ...prepared, result });
+      setReceipt("direct");
       setReadError(false);
       select(undefined);
-      say(t("导入完成", "Import complete"));
     } catch (error) {
       if (!live.current) return;
       if (isRefusal(error)) {
@@ -419,12 +440,16 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
         } else {
           select(undefined);
           say(
-            t(
-              "本次导入未执行，请核对后重选原文件。",
-              "This import was declined. Check and reselect the original file.",
-            ) +
-              " " +
-              error.message,
+            error.message === "file changed since preview"
+              ? t(
+                  "预览后文件内容已变化，本次导入未执行。请重选原文件。",
+                  "The file changed after preview. Nothing was imported. Reselect the original file.",
+                )
+              : attachmentProblem(error.message, t) ||
+                  t(
+                    "本次导入未执行，请核对后重选原文件。",
+                    "This import was declined. Check and reselect the original file.",
+                  ),
             "alert",
           );
         }
@@ -440,9 +465,6 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
             "alert",
           );
         } else {
-          say(
-            t("尚未确认结果，正在核对。", "Result unconfirmed. Checking now."),
-          );
           await read(say, prepared);
         }
       }
@@ -463,13 +485,9 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       setJob(empty(vacancy));
       setReadError(false);
       select(undefined);
+      returnToChooser.current = true;
       if (another) await choose();
-      else
-        say(
-          prior.result
-            ? t("已确认导入结果。", "Import acknowledged.")
-            : t("已放弃此作业。", "Job abandoned."),
-        );
+      else if (!prior.result) say(t("已放弃此作业。", "Job abandoned."));
     } catch (error) {
       if (!live.current) return;
       if (isRefusal(error) && error.message === "workspace_changed")
@@ -507,14 +525,23 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
         {feedback.show("import")}
       </fieldset>
     );
+  const recheck = (
+    <button onClick={() => void read(feedback.begin("import"))}>
+      {t("核对上次导入", "Check previous import")}
+    </button>
+  );
   return (
-    <fieldset disabled={busy} className="panel section-body">
+    <fieldset disabled={!!busy} className="panel section-body">
       <h2>
         <FileUp />
         {t("导入 JSON", "Import JSON")}
       </h2>
       {job === null && !readError && (
-        <button onClick={() => void choose()}>
+        <button
+          ref={chooser}
+          onKeyDown={preventPickerRepeat}
+          onClick={() => void choose()}
+        >
           {t("选择并预览…", "Choose and preview…")}
         </button>
       )}
@@ -531,20 +558,23 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
           )}
         </p>
       )}
-      {(job || readError) && (
-        <button onClick={() => void read(feedback.begin("import"))}>
-          {t("核对上次导入", "Check previous import")}
-        </button>
-      )}
-      {job && (
+      {(readError || (job && !job.result)) && recheck}
+      {job && !(job.result && readError) && (
         <>
-          <p>
-            {job.result
-              ? t(
-                  "上次已导入 " + job.result.tasks + " 项任务。",
-                  "Tasks imported last time · " + job.result.tasks,
-                )
-              : job.expired
+          {job.result ? (
+            <p ref={resultText} role="status" className="file-result">
+              {t(
+                (receipt === "direct" ? "已导入 " : "上次已导入 ") +
+                  job.result.tasks +
+                  " 项任务。",
+                (receipt === "direct" ? "Imported " : "Previously imported ") +
+                  job.result.tasks +
+                  (job.result.tasks === 1 ? " task." : " tasks."),
+              )}
+            </p>
+          ) : (
+            <p>
+              {job.expired
                 ? t(
                     "上次作业已过期。请先核对并放弃原作业，再另建副本。",
                     "This job expired. Review and abandon it before making a separate copy.",
@@ -553,13 +583,21 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
                     "上次导入尚未确认。继续原作业不会重复创建副本。",
                     "The last import is unconfirmed. Continuing it will not duplicate copies.",
                   )}
-          </p>
-          <p className="meta">
-            SHA-256 <code>{job.digest}</code>
-          </p>
+            </p>
+          )}
+          <details className="technical meta" key={job.job_id}>
+            <summary>{t("导入详情", "Import details")}</summary>
+            <p>
+              SHA-256 <code>{job.digest}</code>
+            </p>
+            {job.result && recheck}
+          </details>
           <div className="inline wrap">
             {!job.result && !job.expired && (
-              <button onClick={() => void choose(job)}>
+              <button
+                onKeyDown={preventPickerRepeat}
+                onClick={() => void choose(job)}
+              >
                 {t("重选原文件…", "Reselect original file…")}
               </button>
             )}
@@ -570,7 +608,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
                   () => void close(job, false),
                 )}
               >
-                {t("已确认导入结果", "Acknowledge result")}
+                {t("完成", "Done")}
               </button>
             ) : (
               <button onClick={() => setAbandon("close")}>
@@ -584,7 +622,9 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
                   job.result ? void close(job, true) : setAbandon("another"),
               )}
             >
-              {t("另建副本", "Make a separate copy")}
+              {job.result
+                ? t("再次导入…", "Import again…")
+                : t("另建副本", "Make a separate copy")}
             </button>
           </div>
           {abandon && !job.result && (
@@ -635,6 +675,15 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
           </div>
         )}
       {interruption}
+      {typeof busy === "string" && (
+        <p role="status" className="meta">
+          {busy === "checking"
+            ? t("尚未确认结果，正在核对。", "Result unconfirmed. Checking now.")
+            : busy === "preview"
+              ? t("正在读取文件…", "Reading file…")
+              : t("正在导入…", "Importing…")}
+        </p>
+      )}
       {feedback.show("import")}
     </fieldset>
   );

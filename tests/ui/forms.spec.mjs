@@ -344,7 +344,7 @@ test("导入预览拒绝无效警告后可重新选文件，不沿用旧预览",
   await expect(alert).toHaveCount(0);
   await apply.click();
   await expect(page.locator("main").getByRole("status")).toContainText(
-    "导入完成",
+    "已导入 1 项任务。",
   );
   expect((await call("snapshot")).tasks).toHaveLength(2);
 });
@@ -381,7 +381,7 @@ test("当前筛选与选定范围、JSON 导入预览、恢复标题保留后改
   await page.getByRole("button", { name: "选择并预览…" }).click();
   await page.getByRole("button", { name: "导入为副本" }).click();
   await expect(page.locator("main").getByRole("status")).toContainText(
-    "导入完成",
+    "已导入 1 项任务。",
   );
   const snap = await call("snapshot");
   expect(snap.tasks).toHaveLength(3);

@@ -146,7 +146,7 @@ for (const [width, height] of [
       files.open = target;
       await other.click();
       await button(load, "导入为副本").click();
-      await expect(load.getByRole("status")).toContainText("导入完成");
+      await expect(load.getByRole("status")).toContainText("已导入 1 项任务。");
       await onscreen(load.getByRole("status"));
       await expect(load.getByRole("alert")).toHaveCount(0);
       await expect(result).toContainText(target);

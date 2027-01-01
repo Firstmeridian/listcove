@@ -95,6 +95,7 @@ for (const mode of ["重启", "重载", "切页", "关页后回执到达"])
     await expect(x.p).not.toContainText("private-source");
     await expect(x.apply).toHaveCount(0);
     await expect(x.choose).toHaveCount(0);
+    await x.p.getByText("导入详情", { exact: true }).click();
     const checked = app.observeReply("check_import");
     await button(x.p, "核对上次导入").click();
     expect(await checked).toEqual({
@@ -109,7 +110,7 @@ for (const mode of ["重启", "重载", "切页", "关页后回执到达"])
     if (mode === "重启") {
       app.files.open = join(app.directory, "same-content.json");
       await writeFile(app.files.open, x.raw);
-      await button(x.p, "另建副本").click();
+      await button(x.p, "再次导入…").click();
       await expect(x.apply).toBeEnabled();
       await x.verify(result.ids);
       const second = app.observeReply("file_import");
@@ -119,7 +120,7 @@ for (const mode of ["重启", "重载", "切页", "关页后回执到达"])
       expect(request2.job_id).not.toBe(request.job_id);
       expect(request2.digest).toBe(request.digest);
       expect(next.ids[0]).not.toBe(result.ids[0]);
-      await button(x.p, "已确认导入结果").click();
+      await button(x.p, "完成").click();
       await expect(x.choose).toBeEnabled();
       await app.restart();
       await expect(x.choose).toBeEnabled();
@@ -170,7 +171,7 @@ test("首次派发前记录失败，核对无作业后可重试，没有裸导�
   } finally {
     hold.release();
   }
-  await expect(x.p.getByRole("status")).toHaveText("导入完成");
+  await expect(x.p.getByRole("status")).toHaveText("已导入 1 项任务。");
   const id = (await hold.received).job_id;
   expect(id).toBeTruthy();
   expect(app.requests("file_import").map((r) => r.job_id)).toEqual([id]);
@@ -189,7 +190,7 @@ for (const changed of [true, false])
       else app.failNextRead("file_import");
       await x.apply.click();
       await expect(x.p.getByRole("alert")).toContainText(
-        changed ? "本次导入未执行" : "尚未查到完成记录",
+        changed ? "预览后文件内容已变化，本次导入未执行" : "尚未查到完成记录",
       );
       const [first] = app.requests("file_import");
       await app.restart();
@@ -288,7 +289,9 @@ for (const action of ["准备", "已确认导入结果", "另建副本"]) {
       ids = (await done).ids;
     }
     const op = prepare ? "prepare_import" : "finish_import";
-    const command = prepare ? x.apply : button(x.p, action);
+    const command = prepare
+      ? x.apply
+      : button(x.p, action === "已确认导入结果" ? "完成" : "再次导入…");
     const dropped = app.dropNextReply(op);
     app.failNextRead("check_import");
     await command.click();
@@ -340,6 +343,7 @@ for (const completed of [false, true])
       await x.apply.click();
       const { job_id } = await pending;
       const check = button(x.p, "核对上次导入");
+      if (completed) await x.p.getByText("导入详情", { exact: true }).click();
       await expect(check).toBeEnabled();
       const prior = (await app.call("snapshot")).tasks.map((t) => t.id);
       expect(prior).toHaveLength(completed ? 1 : 0);
@@ -347,9 +351,14 @@ for (const completed of [false, true])
         aged: 1,
       });
       await app.restart();
+      if (completed) await x.p.getByText("导入详情", { exact: true }).click();
+      const verifiedResult = app.observeReply("check_import");
       await check.click();
+      expect((await verifiedResult).job_id).toBe(job_id);
       if (completed) {
-        await expect(x.p.getByRole("status")).toContainText("上次导入已完成");
+        await expect(x.p.getByRole("status")).toHaveText(
+          "上次已导入 1 项任务。",
+        );
         await expect(x.p).not.toContainText("过期");
       } else {
         await expect(x.p.getByRole("alert")).toContainText("原作业已过期");
@@ -357,7 +366,7 @@ for (const completed of [false, true])
         await expect(button(x.p, "重选原文件…")).toHaveCount(0);
       }
       expect(app.requests("file_import")).toHaveLength(1);
-      await button(x.p, "另建副本").click();
+      await button(x.p, completed ? "再次导入…" : "另建副本").click();
       if (!completed) await button(x.p, "确认放弃并另建副本").click();
       await expect(x.apply).toBeEnabled();
       const done = app.observeReply("file_import");
@@ -401,7 +410,7 @@ for (const event of ["切页", "重载", "失联", "撤回失败后再核对"])
         await x.apply.click();
         result = await done;
         const end = app.observeReply("finish_import");
-        await button(x.p, "已确认导入结果").click();
+        await button(x.p, "完成").click();
         await end;
         await expect(x.choose).toBeEnabled();
       } finally {
@@ -432,7 +441,7 @@ for (const completed of [true, false])
         if (!completed) app.failNextRead("file_import");
         await x.apply.click();
         const ids = done ? (await done).ids : [];
-        const confirm = button(x.p, completed ? "已确认导入结果" : "确认放弃");
+        const confirm = button(x.p, completed ? "完成" : "确认放弃");
         if (!completed) await button(x.p, "放弃此作业").click();
         const prior = app.holdNextRequest("finish_import");
         const hold =
@@ -455,6 +464,8 @@ for (const completed of [true, false])
             expect(app.requests("finish_import")).toHaveLength(1);
             hold.release();
           }
+          if (completed)
+            await x.p.getByText("导入详情", { exact: true }).click();
           await expect(button(x.p, "核对上次导入")).toBeEnabled();
           expect(app.requests("finish_import")).toEqual([first]);
         } finally {
@@ -495,7 +506,7 @@ for (const pause of ["reserve_action", "prepare_import"])
         await button(p, "导入为副本").click();
         ids = (await done).ids;
         const end = app.observeReply("finish_import", undefined, peer);
-        await button(p, "已确认导入结果").click();
+        await button(p, "完成").click();
         await end;
         await expect(button(p, "选择并预览…")).toBeEnabled();
       } finally {

@@ -210,7 +210,7 @@ test("附件投影受排除选项约束，同名同内容与舍入后等长仍�
 }) => {
   const { page, call, directory } = app;
   const { id } = await call("save_task", { task: { title: "附件复核" } });
-  const path = join(directory, "会议记录.txt");
+  const path = join(directory, "会议  记录.txt");
   const a = Buffer.alloc(1024, 1),
     b = Buffer.alloc(1025, 2);
   for (const bytes of [a, a, b]) {
@@ -224,7 +224,10 @@ test("附件投影受排除选项约束，同名同内容与舍入后等长仍�
   const rows = details(page).locator("li > p");
   const names = await rows.allInnerTexts();
   expect(new Set(names).size).toEqual(3);
-  for (const name of names) expect(name).toContain("1.0 KiB");
+  for (const name of names) {
+    expect(name).toContain("会议  记录.txt");
+    expect(name).toContain("1.0 KiB");
+  }
   const exported = await save(app, "三条关联");
   expect(exported.tasks[0].attachments).toHaveLength(3);
   expect(Object.keys(exported.files).sort()).toEqual(

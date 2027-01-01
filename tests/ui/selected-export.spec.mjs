@@ -144,7 +144,8 @@ for (const delivered of [false, true]) {
     async ({ app }) => {
       const { page, call, directory, files } = app;
       const { id } = await call("save_task", { task: { title: "报告" } });
-      const path = join(directory, "说明.txt");
+      const filename = delivered ? "说明  文件.txt" : "说明.txt";
+      const path = join(directory, filename);
       const values = ["a".repeat(1024), "b".repeat(1025)];
       for (const value of values) {
         await writeFile(path, value);
@@ -163,6 +164,7 @@ for (const delivered of [false, true]) {
       const { attachments } = await call("get_task", { id });
       const first = attachments[0],
         target = items.first();
+      expect(await target.locator(".line bdi").innerText()).toBe(filename);
       const copy = button(target, "保存附件副本");
       await expect(copy).toHaveAccessibleDescription(
         new RegExp(first.sha256.slice(0, 8)),

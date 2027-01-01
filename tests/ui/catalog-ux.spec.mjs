@@ -282,7 +282,8 @@ for (const suspended of [true, false])
       await call("create_tag", { name: "评审" });
       const { edit, rename, rows, save } = await catalog(page);
       await edit(item.name).click();
-      await rename.fill("设计会");
+      const raw = suspended ? "设计会" : "设计  会";
+      await rename.fill(raw);
       if (suspended) await edit("评审").click();
       await call("delete_tag", { id: item.id });
       const next = await call("create_tag", { name: item.name });
@@ -290,7 +291,19 @@ for (const suspended of [true, false])
       const message = rows
         .getByRole("status")
         .filter({ hasText: "分类已删除" });
-      await expect(message).toContainText("设计会");
+      await expect(message).toContainText(raw);
+      // The selectable text, unlike textContent, follows CSS whitespace rules.
+      const copied = await message
+        .locator("bdi")
+        .last()
+        .evaluate((el) => {
+          const selection = window.getSelection();
+          selection.selectAllChildren(el);
+          const value = selection.toString();
+          selection.removeAllRanges();
+          return value;
+        });
+      expect(copied).toBe(raw);
       await edit(item.name).click();
       await expect(rename).toHaveValue(next.name);
       await expect(save).toBeDisabled();

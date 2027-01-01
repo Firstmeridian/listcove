@@ -1,0 +1,52 @@
+{
+  "before": "ccf7a454f2c03892a221399cdc1c3ecf0965a493",
+  "after_sha256": {
+    "src/style.css": "957659cbece7790cc77551ea5bb5a967517e140740fd31a6caf3f865e580c15f",
+    "tests/ui/catalog-ux.spec.mjs": "4931a0d74753a2998523c6b8915ac8fa00026e0792bd94e7fba117060659eaa0",
+    "tests/ui/preview-deltas.spec.mjs": "1a3fc45ea58557ba8c47036dd3609f0c153289b1fa08fcf25642a921ee051d6c",
+    "tests/ui/selected-export.spec.mjs": "8664f0ba36c6bdc464fde972e30e58e886e8286aafde7a7b6eaf92470b7a25b7"
+  },
+  "assets": {
+    "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+    "index-C0UpOX5K.css": "22418d408c65073cb517b98c4dfe3199808275d6c10f96ded1920ec769f79c58",
+    "index-CuRXkf2x.js": "6bf22d0ba127ee9fa9576aa2b25d6a2590e5b9087973d422bb94d5bdb963eafd"
+  },
+  "cases": [
+    {
+      "title": "catalog-ux.spec.mjs › 分类被删除又同名重建，只保留可核对的输入 · 换行后",
+      "id": "587d0b6bd4f1035f7cd3-7da7168a9eb7f8f95191",
+      "before": "passed",
+      "after": "passed"
+    },
+    {
+      "title": "catalog-ux.spec.mjs › 分类被删除又同名重建，只保留可核对的输入 · 仍在编辑",
+      "id": "587d0b6bd4f1035f7cd3-6dca8136b64b3079086c",
+      "before": "failed",
+      "after": "passed"
+    },
+    {
+      "title": "preview-deltas.spec.mjs › 附件投影受排除选项约束，同名同内容与舍入后等长仍可辨认",
+      "id": "ff32809aae79eb253bc6-0b118b5b77bedc5b48db",
+      "before": "failed",
+      "after": "passed"
+    },
+    {
+      "title": "selected-export.spec.mjs › 另存附件结果未知，不误报也不重发 · 未到宿主",
+      "id": "a9d3d6a2e6174d49937e-a3f160c9e15742f11fbe",
+      "before": "passed",
+      "after": "passed"
+    },
+    {
+      "title": "selected-export.spec.mjs › 另存附件结果未知，不误报也不重发 · 已写入",
+      "id": "a9d3d6a2e6174d49937e-dbeb6c8113f9c2ed1153",
+      "before": "failed",
+      "after": "passed"
+    }
+  ],
+  "including_adjacent": {
+    "collected": 48,
+    "passed": 48,
+    "retries": 0,
+    "skipped": 0
+  }
+}

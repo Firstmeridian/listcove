@@ -1488,6 +1488,11 @@ dialog.about {
   display: block;
   margin-top: 0.3rem;
 }
+/* A selection copied from a retired draft or file label must retain
+   literal spaces, including when two names differ only in spacing. */
+.category-list [role="status"] bdi,
+.attachment-item bdi,
+.member-review li > p bdi,
 .technical bdi,
 .file-choice bdi {
   white-space: pre-wrap;

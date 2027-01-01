@@ -294,6 +294,8 @@ test("回收站只能恢复已看到的那一次删除", async ({ app }) => {
   await jump(page, "trash");
   const row = page.locator(".task-content");
   await expect(row).toContainText("原稿");
+  await expect(row).toBeDisabled();
+  await expect(row).not.toHaveAttribute("aria-haspopup");
   await call("restore_task", { id });
   await call("update_task", { id, title: "再次删除", notes: "仍然保留" });
   const latest = await call("delete_task", { id });

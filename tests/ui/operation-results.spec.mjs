@@ -1,4 +1,4 @@
-import { test, loseContact, expect } from "./fixture.mjs";
+import { test, loseContact, expect, jump } from "./fixture.mjs";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
 async function prepare(app, op) {
@@ -536,10 +536,15 @@ for (const op of ["delete_task", "add_step"])
     const { page, call } = app;
     const { id } = await call("save_task", { task: { title: "留在回收站" } });
     await page.reload();
-    await page
-      .locator(".tasks[aria-busy=false] #task-entry-" + id)
-      .press("Enter");
+    const entry = page.locator(".tasks[aria-busy=false] #task-entry-" + id);
+    await expect(entry).toHaveAttribute("aria-haspopup", "dialog");
+    await entry.press("Enter");
     const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAccessibleName("任务详情");
+    await expect(dialog.getByLabel("任务标题")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeFocused();
+    await entry.press("Space");
     const lost = app.dropNextReply(op);
     const delayed = app.holdNextRequest("retire_action");
     const open = button(page, "核对任务 · #" + id.slice(-8));
@@ -558,20 +563,30 @@ for (const op of ["delete_task", "add_step"])
       const before = await call("history", { id });
       const revision = await call("workspace_meta");
       await page.reload();
+      if (op === "add_step") await jump(page, "settings");
       await expect(open).toBeEnabled();
+      await expect(open).toHaveAttribute("aria-haspopup", "dialog");
       app.failNextRead("get_task");
       await open.press("Enter");
+      await expect(dialog).toHaveAccessibleName("核对任务操作");
       await button(dialog, "重新读取").click();
       await expect(dialog).toContainText("任务当前在回收站");
       if (op === "add_step") await expect(dialog).toContainText("归档前");
       await expect(dialog.getByRole("textbox")).toHaveCount(0);
       await page.keyboard.press("Escape");
+      await expect(open).toBeFocused();
       await open.click();
       await expect(dialog).toContainText("留在回收站");
       const acknowledged = app.observeReply("acknowledge_action");
       await button(dialog, "已检查保存结果").click();
       await acknowledged;
       await expect(dialog).toHaveCount(0);
+      await expect(open).toHaveCount(0);
+      const fallback =
+        op === "add_step"
+          ? button(page, "刷新工作区")
+          : page.getByRole("searchbox", { name: "搜索任务" });
+      await expect(fallback).toBeFocused();
       const restart = app.observeReply("begin_window");
       await page.reload();
       expect((await restart).checks).toEqual([]);

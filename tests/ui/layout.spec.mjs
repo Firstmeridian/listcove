@@ -56,9 +56,12 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   await expect(input).toHaveValue("尚未保存");
   await expect(q.getByLabel("备注")).toBeVisible();
   await page.setViewportSize({ width: 360, height: 380 });
-  await page.getByLabel("打开导航").click();
+  const open = page.getByRole("button", { name: "打开导航" });
+  await expect(open).toHaveAttribute("aria-haspopup", "dialog");
+  await open.press("Space");
   const d = page.getByRole("dialog");
   await expect(d).toBeVisible();
+  await expect(d).toHaveAccessibleName("导航");
   await expect(d.getByRole("button", { name: /^关闭/ })).toHaveCount(1);
   await expect(d).toHaveCSS("margin-left", "0px");
   await page.keyboard.press("Shift+Tab");
@@ -67,7 +70,7 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByLabel("打开导航")).toBeFocused();
+  await expect(open).toBeFocused();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

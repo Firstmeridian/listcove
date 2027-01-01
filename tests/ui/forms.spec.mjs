@@ -173,14 +173,22 @@ test("日历改期、两种日期预填、关闭焦点、单日及无日期任�
   await jump(page, "calendar");
   const selected = page.locator(".day[aria-pressed=true]");
   let date = (await selected.getAttribute("id")).slice(4);
-  await page.getByRole("button", { name: "添加任务", exact: true }).click();
+  const add = page.getByRole("button", { name: "添加任务", exact: true });
+  await expect(add).toHaveAttribute("aria-haspopup", "dialog");
+  await add.press("Space");
   const d = page.getByRole("dialog");
+  await expect(d).toHaveAccessibleName("新增任务");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  await add.click();
   await expect(d.getByLabel("计划日期")).toHaveValue(date);
   await expect(d.locator("#detail-due")).toHaveValue("");
   await d.locator("#detail-title").fill("日历任务");
   await d.getByRole("button", { name: "保存", exact: true }).click();
   const task = page.getByRole("button", { name: "日历任务", exact: true });
-  await task.click();
+  await expect(task).toHaveAttribute("aria-haspopup", "dialog");
+  await task.press("Enter");
+  await expect(d).toHaveAccessibleName("任务详情");
   await d.locator("#detail-title").focus();
   await page.keyboard.press("Escape");
   await expect(task).toBeFocused();
@@ -195,7 +203,7 @@ test("日历改期、两种日期预填、关闭焦点、单日及无日期任�
 
   await page.locator("#day-" + date).click();
   await page.getByLabel("日期维度", { exact: true }).selectOption("due");
-  await page.getByRole("button", { name: "添加任务", exact: true }).click();
+  await add.click();
   await expect(d.getByLabel("计划日期")).toHaveValue("");
   await expect(d.locator("#detail-due")).toHaveValue(date);
 });

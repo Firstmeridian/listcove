@@ -288,6 +288,7 @@ export function Calendar({
             </h2>
           </div>
           <button
+            aria-haspopup="dialog"
             {...guard(
               // Automatic rollover is allowed. Explicit navigation, a new
               // writer, or an intervening modal invalidates the selection.
@@ -311,6 +312,7 @@ export function Calendar({
         {daily?.map((task) => (
           <button
             className="calendar-task"
+            aria-haspopup="dialog"
             ref={keepFocusedEntry}
             key={task.id}
             id={target ? taskEntry(task.id, target) : undefined}

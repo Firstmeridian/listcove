@@ -733,6 +733,7 @@ export function TaskList({
                 inert={!ready}
                 id={"task-entry-" + task.id}
                 className="task-content"
+                aria-haspopup={ready && !inTrash ? "dialog" : undefined}
                 disabled={inTrash}
                 onClick={() => ready && open(task)}
               >

@@ -166,7 +166,12 @@ function PendingTaskChecks({
         {t("有任务操作的结果尚未确认。", "Task actions need review.")}
       </span>
       {ids.map((id, i) => (
-        <button key={id} onClick={() => open(id)}>
+        <button
+          key={id}
+          data-task-check=""
+          aria-haspopup="dialog"
+          onClick={() => open(id)}
+        >
           {t("核对任务", "Check task")} · {codes[i]}
         </button>
       ))}
@@ -894,6 +899,7 @@ function Workspace({
               <button
                 className="icon"
                 aria-label={t("打开导航", "Open navigation")}
+                aria-haspopup="dialog"
                 onClick={() => setDrawer(true)}
               >
                 <Menu size={18} />
@@ -983,8 +989,10 @@ function Workspace({
                 </button>
               </div>
             )}
-            {!detail && data && (
+            {/* Keep the opener mounted behind its modal for Escape. */}
+            {(!detail || detail.checkOnly) && data && (
               <PendingTaskChecks
+                key={workspace}
                 store={operations}
                 workspace={data.workspace_id}
                 open={(id) => openDetail({ id, checkOnly: true })}
@@ -1176,13 +1184,23 @@ function Workspace({
                     }
                     close={closeDetail}
                     restoreFocus={!!detail.checkOnly || !detail.id}
-                    fallback={() =>
-                      calendar
-                        ? document.querySelector(
+                    fallback={() => {
+                      // Acknowledging a result removes its opener.
+                      if (detail.checkOnly) {
+                        const next =
+                          main.current?.querySelector<HTMLButtonElement>(
+                            "[data-task-check]",
+                          );
+                        if (next) return next;
+                      }
+                      return calendar
+                        ? document.querySelector<HTMLElement>(
                             "#day-undated[aria-pressed=true],.day[aria-pressed=true]",
                           )
-                        : document.querySelector("input[type=search]")
-                    }
+                        : document.querySelector<HTMLElement>(
+                            "input[type=search], .page-heading > button",
+                          );
+                    }}
                   >
                     <ClockNotice />
                     {detail.readError && (

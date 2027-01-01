@@ -45,9 +45,16 @@ async function refresh(app) {
   return read;
 }
 
-async function preview(page) {
+async function preview(page, inspect = false) {
   await button(page, "预览范围").click();
   await expect(save(page)).toBeEnabled();
+  if (inspect) {
+    const area = exporter(page);
+    const details = area.locator(".technical");
+    await expect(details.locator("code").last()).not.toBeVisible();
+    await details.locator("summary").click();
+    await expect(details.locator("code").last()).toBeVisible();
+  }
   return signals(exporter(page));
 }
 
@@ -193,7 +200,7 @@ for (const when of ["选择路径中", "宿主写入前"]) {
         await page
           .getByRole("checkbox", { name: "包含附件", exact: true })
           .check();
-        const before = await preview(page);
+        const before = await preview(page, true);
         files.save = join(directory, "原文件.json");
         await writeFile(files.save, "原字节");
         const host = when === "宿主写入前";
@@ -243,7 +250,7 @@ for (const when of ["选择路径中", "宿主写入前"]) {
         ).toBeVisible();
         expect(await readFile(files.save, "utf8")).toBe("原字节");
         expect(app.requests("file_export")).toHaveLength(host ? 1 : 0);
-        const after = await preview(page);
+        const after = await preview(page, true);
         const { doc } = await write(app, "原文件");
         expect(app.requests("file_export")).toHaveLength(host ? 2 : 1);
         const title = moved ? "明细乙" : row.title;
@@ -290,7 +297,7 @@ test("跨清单选择保留可见总数，同题逐项移出或清空后旧预�
   await jump(page, "list/" + a.id);
   await select(app, first);
   const choices = page.locator(".chosen-tasks"),
-    toggle = choices.locator("summary");
+    toggle = choices.locator(":scope > summary");
   const visible = await page.locator("main").innerText();
   await showData(page);
   await preview(page);
@@ -315,7 +322,16 @@ test("跨清单选择保留可见总数，同题逐项移出或清空后旧预�
   await expect(
     choices.locator('[data-member="' + second.id + '"]'),
   ).toContainText("工作");
+  await expect(line.getByRole("button")).toHaveAccessibleName(
+    /移出选择 核对.*私人/,
+  );
+  await expect(choices.locator("li .inline code")).toHaveCount(0);
+  for (const disclosure of await choices.locator("li .technical summary").all())
+    await disclosure.click();
   const codes = await choices.locator("li code").allInnerTexts();
+  expect(codes.sort()).toEqual(
+    [first.id, second.id].map((id) => "任务 ID " + id).sort(),
+  );
   expect(new Set(codes).size).toBe(2);
   const reads = app.requests("preview_export").length;
   await line.getByRole("button", { name: /移出选择 核对/ }).click();
@@ -420,18 +436,22 @@ test("已选面板原位重读，分页和移出只消费同一修订，不逐�
       .evaluateAll((nodes) => nodes.map((n) => n.dataset.member));
   await expect(chosen.locator("li")).toHaveCount(12);
   const original = await ids(chosen);
-  await button(chosen, "下一页").click();
+  await button(chosen, "下一页").press("Enter");
+  await expect(chosen.locator(".review-pages span")).toBeFocused();
   const [last] = await ids(chosen);
   expect([...original, last].sort()).toEqual(tasks.map((t) => t.id).sort());
   expect(app.requests("preview_export")).toHaveLength(2);
   await preview(page);
   const review = exporter(page).locator(".member-review");
-  await review.locator("summary").click();
+  await review.locator(":scope > summary").click();
   await expect(review.locator("li")).toHaveCount(12);
   expect(await ids(review)).toEqual(original);
   await button(review, "下一页").click();
   expect(await ids(review)).toEqual([last]);
-  await chosen.getByRole("button", { name: /移出选择/ }).click();
+  await chosen.getByRole("button", { name: /移出选择/ }).press("Enter");
+  await expect(
+    chosen.getByRole("button", { name: /移出选择/ }).last(),
+  ).toBeFocused();
   await expect(chosen.locator("li")).toHaveCount(12);
   await expect(save(page)).toHaveCount(0);
   expect(app.requests("preview_export")).toHaveLength(3);

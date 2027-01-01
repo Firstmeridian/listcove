@@ -20,6 +20,8 @@ export type FilterScope =
   | { calendarToday: Query }
   | { calendarDay: string; base: Query }
   | null;
+export class ScopeClockChanged extends Error {}
+
 type SavedScope = { workspace: string; filter: FilterScope };
 
 export function scopeOwner(data: WorkspaceMeta) {
@@ -228,7 +230,7 @@ export function useScopeQuery(scope: FilterScope | undefined) {
     automaticDay: relative,
     verifyClock: async () => {
       if (!(await checkClock(relative)))
-        throw Error(
+        throw new ScopeClockChanged(
           t(
             "日期或时区已变化，请核对范围后重试。",
             "The date or time zone changed. Review the scope and try again.",

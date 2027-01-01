@@ -1,6 +1,6 @@
 import {
-  Members,
-  ReviewChanges,
+  ExportReview,
+  ReviewError,
   reviewDirectory,
   reviewMembers,
   type LastReview,
@@ -8,6 +8,11 @@ import {
   type Review,
 } from "./export-members";
 import { ScopeSummary } from "./scope-summary";
+import {
+  preventPickerRepeat,
+  fileWriteMessage,
+  attachmentProblem,
+} from "./file-info";
 import { BackupPanel } from "./backup-panel";
 import { ImportPanel } from "./import-panel";
 import { ownerKey, type Announce, type FilePanel } from "./file-feedback";
@@ -16,6 +21,7 @@ import { categoryKey, useCategoryLabels } from "./category-labels";
 import {
   scopeOwner,
   useScopeQuery,
+  ScopeClockChanged,
   type FilterScope,
   type WorkspaceOwner,
 } from "./filter-scope";
@@ -25,7 +31,7 @@ import { FileDown } from "lucide-react";
 import {
   call,
   available,
-  errorMessage,
+  isRefusal,
   useClock,
   useText,
   type WorkspaceMeta,
@@ -50,13 +56,15 @@ type ExportProps = {
 
 export function DataSettings({
   quickDraft,
+  fromSelection,
   ...props
-}: ExportProps & { quickDraft: boolean }) {
+}: ExportProps & { quickDraft: boolean; fromSelection: boolean }) {
   const owner = scopeOwner(props.data),
     key = ownerKey(owner);
   // Preserve the kind of scope so a previously narrow choice never falls
   // back to everything. Actual choices, pickers and receipts are per writer.
-  const [scope, setScope] = useState("all");
+  const [scope, setScope] = useState(fromSelection ? "selected" : "all");
+  const focusScope = useRef(fromSelection);
   const filePanel = { owner, refresh: props.refresh, feedback: props.feedback };
   return (
     <div className="page-stack">
@@ -65,6 +73,7 @@ export function DataSettings({
         {...props}
         scope={scope}
         setScope={setScope}
+        focusScope={focusScope}
       />
       <ImportPanel key={"import" + key} {...filePanel} />
       <BackupPanel
@@ -85,7 +94,12 @@ function ExportPanel({
   refresh,
   scope,
   setScope,
-}: ExportProps & { scope: string; setScope: (scope: string) => void }) {
+  focusScope,
+}: ExportProps & {
+  focusScope: React.RefObject<boolean>;
+  scope: string;
+  setScope: (scope: string) => void;
+}) {
   const t = useText(),
     labels = useCategoryLabels();
   const [chosenList, setList] = useState(scope === "list" ? "" : "inbox"),
@@ -109,6 +123,14 @@ function ExportPanel({
         ? chosenGroup
         : "";
   const scopeInput = useDraftSelect(scope);
+  useLayoutEffect(() => {
+    if (!focusScope.current) return;
+    focusScope.current = false;
+    scopeInput.ref.current?.focus({ preventScroll: true });
+    scopeInput.ref.current
+      ?.closest("fieldset")
+      ?.scrollIntoView({ block: "start" });
+  }, [focusScope, scope, scopeInput.ref]);
   const placeholder = useMemo(
     () =>
       scope === "list"
@@ -186,20 +208,31 @@ function ExportPanel({
   if (preview && !valid) setPreview(null);
   const ensureCurrent = () => {
     if (!feedback.current() || active.current !== binding)
-      throw Error("export_scope_changed");
+      throw new ReviewError("export_scope_changed");
   };
-  const run = async (fn: (say: Announce) => Promise<void>) => {
+  const run = async (
+    fn: (say: Announce, writing: (path: string) => void) => Promise<void>,
+  ) => {
+    let destination: string | undefined;
     setBusy(true);
     const say = feedback.begin("export");
     const setError = (message: string) => say(message, "alert");
     try {
-      await fn(say);
+      await fn(say, (path) => {
+        destination = path;
+      });
     } catch (e) {
-      const message = errorMessage(e);
+      const message = e instanceof ReviewError || isRefusal(e) ? e.message : "";
       // An earlier reader must not publish a stale preview or a stale path
       // after another workspace has been adopted.
-      if (!feedback.current() && message !== "workspace_changed") return;
-      if (message === "export_scope_changed") {
+      const changedOwner = message === "workspace_changed";
+      if (!feedback.current() && !changedOwner) return;
+      if (destination && !isRefusal(e)) {
+        if (feedback.current()) setError(fileWriteMessage(e, destination, t));
+      } else if (e instanceof ScopeClockChanged) {
+        setPreview(null);
+        setError(e.message);
+      } else if (message === "export_scope_changed") {
         setPreview(null);
         // The host may reach midnight first, even after the last browser
         // check. Resolve the new day now, without consuming another preview.
@@ -211,7 +244,7 @@ function ExportPanel({
             "The export scope changed. Preview it again.",
           ),
         );
-      } else if (message === "workspace_changed") {
+      } else if (changedOwner) {
         refresh();
         setPreview(null);
         say(
@@ -243,6 +276,20 @@ function ExportPanel({
           ),
         );
         refresh();
+      } else if (message === "resolve_recurrence_conflict") {
+        setError(
+          t(
+            "请先解决重复规则冲突，或取消包含重复规则后重新预览。",
+            "Resolve conflicting recurrence rules or exclude the rules and preview again.",
+          ),
+        );
+      } else if (message === "export attachment size_limit") {
+        setError(
+          t(
+            "附件去重后超过 80 MiB，请缩小范围或取消包含附件后重新预览。",
+            "Distinct attachments exceed 80 MiB. Narrow the scope or exclude attachments and preview again.",
+          ),
+        );
       } else if (message.includes("invalid_selection")) {
         refresh();
         setError(
@@ -253,12 +300,13 @@ function ExportPanel({
         );
       } else
         setError(
-          t(
-            "请核对导出范围和文件路径后重试。",
-            "Check the export scope and path, then try again.",
-          ) +
-            " " +
-            message,
+          destination
+            ? fileWriteMessage(e, destination, t)
+            : attachmentProblem(message, t) ||
+                t(
+                  "无法完成操作，请核对范围后重新预览。",
+                  "Could not complete the operation. Check the scope and preview again.",
+                ),
         );
     } finally {
       setBusy(false);
@@ -336,7 +384,30 @@ function ExportPanel({
         </p>
       )}
       {scope === "filter" && <ScopeSummary current={current} />}
-      {scope === "selected" && (
+      {scope === "all" && !!selected?.length && (
+        <div className="inline wrap scope-choice">
+          <span>
+            {t(
+              "当前范围为全部任务，不限于已勾选项。",
+              "This export isn’t limited to checked tasks.",
+            )}
+          </span>
+          <button
+            className="link"
+            type="button"
+            onClick={() => {
+              focusScope.current = true;
+              setScope("selected");
+            }}
+          >
+            {t(
+              `仅导出已勾选的 ${selected.length} 项`,
+              `Export only checked tasks (${selected.length})`,
+            )}
+          </button>
+        </div>
+      )}
+      {scope === "selected" && !valid && (
         <p>
           {selected === null
             ? t("正在核对选中任务…", "Checking selected tasks…")
@@ -407,6 +478,7 @@ function ExportPanel({
                 result,
                 directory,
                 key,
+                options,
                 lastReview.current,
                 scope === "selected" ? (selected ?? undefined) : undefined,
               );
@@ -456,8 +528,9 @@ function ExportPanel({
             </span>
             <button
               className="primary"
+              onKeyDown={preventPickerRepeat}
               onClick={() =>
-                void run(async (say) => {
+                void run(async (say, writing) => {
                   const path = await save({
                     defaultPath: "ListCove.json",
                     filters: jsonFilter,
@@ -466,15 +539,21 @@ function ExportPanel({
                     try {
                       if (scope === "filter" && query) await verifyClock();
                       ensureCurrent();
-                      await call("file_export", {
-                        path,
-                        ...owner,
-                        expected_revision: preview.report.revision,
-                        ...(preview.report.host_day
-                          ? { expected_host_day: preview.report.host_day }
-                          : {}),
-                        ...options,
-                      });
+                      writing(path);
+                      const receipt = await call<{ tasks: number }>(
+                        "file_export",
+                        {
+                          path,
+                          ...owner,
+                          expected_revision: preview.report.revision,
+                          ...(preview.report.host_day
+                            ? { expected_host_day: preview.report.host_day }
+                            : {}),
+                          ...options,
+                        },
+                      );
+                      if (receipt?.tasks !== preview.report.tasks)
+                        throw Error("invalid_receipt");
                     } catch (e) {
                       setPreview(null);
                       throw e;
@@ -499,22 +578,7 @@ function ExportPanel({
         )}
       </div>
       {feedback.show("export")}
-      {valid && (
-        <>
-          <ReviewChanges changes={preview.review.changes} />
-          {preview.review.rows.length > 0 && (
-            <details
-              className="member-review"
-              open={preview.review.rows.length <= 5}
-            >
-              <summary>
-                {t("导出明细", "Export details")} ({preview.review.rows.length})
-              </summary>
-              <Members rows={preview.review.rows} />
-            </details>
-          )}
-        </>
-      )}
+      {valid && <ExportReview review={preview.review} />}
     </fieldset>
   );
 }

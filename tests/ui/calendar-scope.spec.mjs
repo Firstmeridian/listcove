@@ -503,6 +503,9 @@ test("选保存路径时自动日期跨午夜，失效预览不得写文件，�
   };
   await button(page, "保存 JSON…").click();
   await expect(button(page, "保存 JSON…")).toHaveCount(0);
+  await expect(page.locator(".export-panel").getByRole("alert")).toContainText(
+    /日期或时区已变化|导出范围已变化/,
+  );
   await expect(preview).toBeEnabled();
   expect.soft(app.requests("file_export")).toHaveLength(0);
   await expect

@@ -8,6 +8,7 @@ type Props = {
   data: WorkspaceMeta;
   ids: string[] | null;
   count: number;
+  exportSelected?: () => void;
   clear: (id?: string) => void;
   refresh: () => void;
 };
@@ -15,44 +16,63 @@ type Props = {
 // A selection is a set of IDs, not a frozen copy of the chosen tasks.
 // Resolve it lazily, including trash and completed tasks, without attaching
 // any file bytes or creating a preview that could authorize an export.
-export function Selection({ data, ids, count, clear, refresh }: Props) {
+export function Selection({
+  data,
+  ids,
+  count,
+  clear,
+  refresh,
+  exportSelected,
+}: Props) {
   const t = useText();
   const [open, setOpen] = useState(false);
   return (
-    <details
-      className="chosen-tasks"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>
-        {t(`已勾选 ${count} 项`, `${count} checked`)} ·{" "}
-        {ids ? t("查看选择", "Review selection") : t("正在核对", "Checking")}
-      </summary>
-      {open && (
-        <div className="section-body">
-          <div className="inline wrap">
-            <span className="meta">
-              {t(
-                "选择会跨页面保留，导出后也不会自动清空。",
-                "Selections persist across views and after export.",
-              )}
-            </span>
-            <button type="button" onClick={() => clear()}>
-              {t("清空选择", "Clear selection")}
-            </button>
+    <div className="selection-strip">
+      <details
+        className="chosen-tasks"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+      >
+        <summary>
+          {t(`已勾选 ${count} 项`, `${count} checked`)} ·{" "}
+          {ids ? t("查看选择", "Review selection") : t("正在核对", "Checking")}
+        </summary>
+        {open && (
+          <div className="section-body">
+            <div className="inline wrap">
+              <span className="meta">
+                {t(
+                  "选择会跨页面保留，导出后也不会自动清空。",
+                  "Selections persist across views and after export.",
+                )}
+              </span>
+              <button type="button" onClick={() => clear()}>
+                {t("清空选择", "Clear selection")}
+              </button>
+            </div>
+            {ids ? (
+              <Reader ids={ids} data={data} remove={clear} refresh={refresh} />
+            ) : (
+              <p className="meta">
+                {t(
+                  "完成核对后显示全部已选任务。",
+                  "The full selection will appear after verification.",
+                )}
+              </p>
+            )}
           </div>
-          {ids ? (
-            <Reader ids={ids} data={data} remove={clear} refresh={refresh} />
-          ) : (
-            <p className="meta">
-              {t(
-                "完成核对后显示全部已选任务。",
-                "The full selection will appear after verification.",
-              )}
-            </p>
-          )}
-        </div>
+        )}
+      </details>
+      {exportSelected && (
+        <button
+          className="link"
+          type="button"
+          disabled={!ids}
+          onClick={exportSelected}
+        >
+          {t("导出已选…", "Export selected…")}
+        </button>
       )}
-    </details>
+    </div>
   );
 }
 

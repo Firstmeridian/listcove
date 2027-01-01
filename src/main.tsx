@@ -224,6 +224,8 @@ function Workspace({
     [sortChoice, setSort] = useState<
       Record<string, { sort: string; version: string | null }>
     >({});
+  const [fromSelection, setFromSelection] = useState(false);
+  const returnFromSelection = useRef(false);
   const [selection, setSelection] = useState(
     () => new Map<string, "checking" | "selected">(),
   );
@@ -471,7 +473,7 @@ function Workspace({
     return () => clearTimeout(tick);
   }, [message]);
   const transition = usePageTransition();
-  function go(next: string) {
+  function go(next: string, toSelection = false) {
     if (!main.current) return;
     if (next !== page && !restoreScroll.current) {
       scroll.current[page] = main.current.scrollTop;
@@ -482,7 +484,10 @@ function Workspace({
     transition(
       main.current,
       () => {
-        if (next !== page) restoreScroll.current = true;
+        if (next !== page) {
+          restoreScroll.current = !toSelection;
+          setFromSelection(toSelection);
+        }
         setPage(next);
         setDrawer(false);
         setDetail(null);
@@ -741,6 +746,14 @@ function Workspace({
   ]);
   const openTask = (task: Task, openedFrom: Query = query) =>
     openDetail({ id: task.id, openedFrom });
+  useLayoutEffect(() => {
+    if (!returnFromSelection.current) return;
+    returnFromSelection.current = false;
+    const scope = main.current?.querySelector<HTMLSelectElement>(
+      ".export-panel select:enabled",
+    );
+    (scope ?? main.current?.querySelector("h1"))?.focus();
+  }, [selection]);
   function clearSelection(id?: string) {
     if (!id) {
       pendingSelection.current.clear();
@@ -928,7 +941,9 @@ function Workspace({
               <div>
                 <div className="eyeline">{formatDate(day)}</div>
                 <div className="page-title" key={page}>
-                  <h1 title={name}>{name}</h1>
+                  <h1 tabIndex={-1} title={name}>
+                    {name}
+                  </h1>
                   <TaskViewHelp page={page} />
                 </div>
               </div>
@@ -1032,7 +1047,13 @@ function Workspace({
                     data={data}
                     ids={selected}
                     count={selection.size}
-                    clear={clearSelection}
+                    exportSelected={
+                      page === "data" ? undefined : () => go("data", true)
+                    }
+                    clear={(id) => {
+                      returnFromSelection.current = !id || selection.size === 1;
+                      clearSelection(id);
+                    }}
                     refresh={refresh}
                   />
                 )}
@@ -1164,6 +1185,7 @@ function Workspace({
                 )}
                 {page === "data" && (
                   <DataSettings
+                    fromSelection={fromSelection}
                     feedback={fileFeedback}
                     quickDraft={quickDraft}
                     data={data}

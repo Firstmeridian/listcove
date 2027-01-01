@@ -1,0 +1,550 @@
+{
+  "date": "2027-01-02 UTC+08:00",
+  "environment": "macOS 26.1 arm64, Chromium 148.0.7778.96, Playwright 1.65.2, node 24.23.0, npm 11.21.3, rustc 1.100.1",
+  "baseline": "a028093714141a12c7c3b6f1d67e95ed8be2942f",
+  "ui": "43cb5986ecabf2263fd1669f26fac066d1e2eae1",
+  "native": "879d8be46dcb450a8d7104c95d1bc6072fa8e7ca",
+  "trees": {
+    "src": "7c81737093bf8db8fb653c86eadd59661b4ac25d",
+    "tests/native": "cff123befad2547094c5f70f49683fab199cf471",
+    "tests/ui": "53dbfb819f91da5bd4cdcb6e92e47420e072ac0b",
+    "scripts": "d10893fc395ac4772bfb8457418a8935672a2cc3",
+    "crates": "576f5311f351062c339a75afee46fe0afa53a4b3",
+    "src-tauri": "92b8eb43bfb097f1791234636ba777c86e10db40"
+  },
+  "assets": {
+    "baseline": {
+      "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+      "index-6toc1-gh.js": "075f824555f8d303752579df4d3bcdf4a801bb3cf32e5de6f45677718e1b4f05",
+      "index-CQ9dbV7q.css": "8e7091b2567d7a3d5a05ad64ebe33d306ea19c7d52b487800c9df85fbe0b2d16"
+    },
+    "candidate": {
+      "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+      "index-DGUtoEll.js": "6bf22d0ba127ee9fa9576aa2b25d6a2590e5b9087973d422bb94d5bdb963eafd",
+      "index-zlNkfJHr.css": "4d8d2abf4bcecfbbaba28821cd450c0a393b3d2e5ffb9f70bbc74fd476e0c494"
+    }
+  },
+  "checks": {
+    "rust": {
+      "passed": 143,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 96.215
+    },
+    "python": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 2.512
+    },
+    "detail": {
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 0.166
+    }
+  },
+  "sqlite": "3.54.1",
+  "mutants": [
+    "return-to-origin",
+    "unrelated-refresh"
+  ],
+  "focused": {
+    "candidate_passed_once": 39,
+    "baseline_passed": 4,
+    "baseline_unmet_new_expectations": 32,
+    "scope": "Includes new controls and wording. See ux-polish.md for business outcomes. Full regression run recorded separately on PR #1.",
+    "cases": {
+      "catalog-ux.spec.mjs › 分类保存等待回执时主动移焦，回执不把焦点抢回原行": {
+        "id": "587d0b6bd4f1035f7cd3-2bdf69bcaddf33cabeca",
+        "before": "passed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类换行暂存期间另一窗口改名，旧草稿不能借用新版本": {
+        "id": "587d0b6bd4f1035f7cd3-336b91e22a662662a131",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类改名换行再切页签，只提交恢复的草稿，取消后不复活": {
+        "id": "587d0b6bd4f1035f7cd3-a50b5890e4823e7d5d2b",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类新建按类型保留名称和分组，创建只消费当前输入": {
+        "id": "587d0b6bd4f1035f7cd3-cda9ff90c91b2cddca0a",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类被删除又同名重建，只保留可核对的输入 · 仍在编辑": {
+        "id": "587d0b6bd4f1035f7cd3-6dca8136b64b3079086c",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类被删除又同名重建，只保留可核对的输入 · 换行后": {
+        "id": "587d0b6bd4f1035f7cd3-7da7168a9eb7f8f95191",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 分类键盘编辑、取消、保存后返回同名行，读屏描述匹配实际目标": {
+        "id": "587d0b6bd4f1035f7cd3-6cb3a853caf6badc1edc",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 按住 Enter 打开暂存改名不隐式保存，松开重按才提交": {
+        "id": "587d0b6bd4f1035f7cd3-76cb3fbcb51a83645a23",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 暂存时同名分类出现又消失，保留输入并按原版本重新核对": {
+        "id": "587d0b6bd4f1035f7cd3-09a32226247ccec3b0d4",
+        "before": "failed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 相同快照换写入者不携带分类管理草稿": {
+        "id": "587d0b6bd4f1035f7cd3-70215a22759da9cc5618",
+        "before": "passed",
+        "after": "passed"
+      },
+      "catalog-ux.spec.mjs › 隐藏清单草稿不可重用改名后又改回的分组，重选后才可创建和移组": {
+        "id": "587d0b6bd4f1035f7cd3-119617599cf62bd3e19a",
+        "before": "failed",
+        "after": "passed"
+      },
+      "data-polish.spec.mjs › 勾选、明细及恢复在长文本、缩放和短窗口可辨认 · en": {
+        "id": "b9bc640ede3d15e78148-22900fb7c6c7d0d4cc71",
+        "before": "separate",
+        "after": "passed"
+      },
+      "data-polish.spec.mjs › 勾选、明细及恢复在长文本、缩放和短窗口可辨认 · zh": {
+        "id": "b9bc640ede3d15e78148-06e0ef812a62735ec028",
+        "before": "separate",
+        "after": "passed"
+      },
+      "data-polish.spec.mjs › 重复预览只发一次请求，分页不重新读取目录、成员或附件": {
+        "id": "b9bc640ede3d15e78148-53ae10841d7f49b95561",
+        "before": "separate",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 保存结果未知 · 已落盘": {
+        "id": "5940a2ed487b2e6490ec-905c53a2c913156205fd",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 保存结果未知 · 旧文件仍在": {
+        "id": "5940a2ed487b2e6490ec-71420b6d6b1f17c79c07",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 只切页后路径才返回，不误判切库且可新建备份 · backup": {
+        "id": "5940a2ed487b2e6490ec-71350dafebcc3d5acbc3",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 只切页后路径才返回，不误判切库且可新建备份 · file_preview": {
+        "id": "5940a2ed487b2e6490ec-a25159294e13a467e3f5",
+        "before": "passed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 只切页后路径才返回，不误判切库且可新建备份 · preview_backup": {
+        "id": "5940a2ed487b2e6490ec-7f67615297f25a0f91ba",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 备份切页后回执仍可见，损坏的成功回执不冒充保存，已有文件不覆写": {
+        "id": "5940a2ed487b2e6490ec-bf553920e591d4564c3c",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 建议文件名遵循显示日期，切换时区未确认时不使用旧日期": {
+        "id": "5940a2ed487b2e6490ec-9c1edbc31e14d9e5198e",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 成功导入只显示一项结果，核对失败可重读，取消再次导入不创建副本": {
+        "id": "5940a2ed487b2e6490ec-1c533370284766957735",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 核对中取消和读取后取消均返回入口，同名同目录尾部的换件可辨": {
+        "id": "5940a2ed487b2e6490ec-beee0d445cd3f04845f1",
+        "before": "failed",
+        "after": "passed"
+      },
+      "file-ux.spec.mjs › 预览通道异常不能伪装成切库拒绝，完成时按住 Enter 不重复选择": {
+        "id": "5940a2ed487b2e6490ec-89547e9e8f76e2e33483",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 不同原名呈现相同文字时保留任务和附件区别，导出不改原文": {
+        "id": "ff32809aae79eb253bc6-a7fd257534e333442def",
+        "before": "passed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 同名等量互换和零结果仍可查移出对象，保存不会夹带旧项": {
+        "id": "ff32809aae79eb253bc6-5a1f025218ae71a494ef",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 末页同一项同时移单和换同名等长附件，直接看变化后仍完整导出": {
+        "id": "ff32809aae79eb253bc6-55655aba274d8d141155",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 标题与清单分界不同仍能从合成说明选对移出目标": {
+        "id": "ff32809aae79eb253bc6-0049a2785c914cd1ca3e",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 语言、同名限定及范围选项的变动不冒充任务修改": {
+        "id": "ff32809aae79eb253bc6-baca74dcb23cd9a1e962",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 附件投影受排除选项约束，同名同内容与舍入后等长仍可辨认": {
+        "id": "ff32809aae79eb253bc6-0b118b5b77bedc5b48db",
+        "before": "failed",
+        "after": "passed"
+      },
+      "preview-deltas.spec.mjs › 预览规则冲突可以关闭规则选项重试，文件摘要不符可定位原附件": {
+        "id": "ff32809aae79eb253bc6-8653596e501e5be2a74a",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 勾选核对中不能通过快捷入口导出部分任务，清空后迟到回复不能恢复选择": {
+        "id": "a9d3d6a2e6174d49937e-1c18176e5fc4b18ed04d",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 另存附件结果未知，不误报也不重发 · 已写入": {
+        "id": "a9d3d6a2e6174d49937e-dbeb6c8113f9c2ed1153",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 另存附件结果未知，不误报也不重发 · 未到宿主": {
+        "id": "a9d3d6a2e6174d49937e-a3f160c9e15742f11fbe",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 导出预览链路的同文异常不锁死当前工作区，重新预览可写出 · workspace changed since preview": {
+        "id": "a9d3d6a2e6174d49937e-22800b52a9a76b34b4e2",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 导出预览链路的同文异常不锁死当前工作区，重新预览可写出 · workspace_changed": {
+        "id": "a9d3d6a2e6174d49937e-d7c1fd604b0724ad5a50",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 移出选择后按住 Enter 不能连带移除下一项，松开后可继续": {
+        "id": "a9d3d6a2e6174d49937e-1b481cba42fc48ad0fcf",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 跨清单导出已选只定位到范围，调整选项、取消、连续写出及普通入口相互独立": {
+        "id": "a9d3d6a2e6174d49937e-098d255fa9ecbb173f25",
+        "before": "failed",
+        "after": "passed"
+      },
+      "selected-export.spec.mjs › 附件超过去重上限时说明原因，取消包含后仍可原位导出": {
+        "id": "a9d3d6a2e6174d49937e-d4841c5ebe9a2ec19b6b",
+        "before": "failed",
+        "after": "passed"
+      }
+    }
+  },
+  "collection": {
+    "listed": 1163,
+    "titles_and_ids_sha256": "2f4962e74cf1c12ad0d9f8c31fbde3f1fc8286939f66cea18f51373de589718d"
+  },
+  "wk": {
+    "driver": "e2645459fa9734d9ca082de5417eca255f89bcd71431a71d5d70348d80fa6362",
+    "webkit": [
+      "21622.2.11.11.9"
+    ],
+    "passed_once": [
+      "title",
+      "search",
+      "checkbox",
+      "radio",
+      "important",
+      "step-control",
+      "step-merge",
+      "generate-control",
+      "generate-merge",
+      "decision-space",
+      "decision-mouse",
+      "decision-unrelated",
+      "draft-rename",
+      "retry-name",
+      "row-rename",
+      "row-unrelated",
+      "row-qualified",
+      "row-unique",
+      "label-list",
+      "label-tag",
+      "drag-reorder",
+      "drag-note",
+      "drag-pending",
+      "invite-text",
+      "invite-item",
+      "invite-selection",
+      "invite-expired",
+      "invite-replaced",
+      "invite-denied",
+      "invite-denied-replaced",
+      "invite-item-refresh",
+      "invite-denied-refresh",
+      "revoke-once",
+      "revoke-held",
+      "revoke-twice",
+      "about-click",
+      "about-escape",
+      "interval-1e02",
+      "interval-1e03",
+      "until-partial",
+      "ime-collapse",
+      "choice-list-other",
+      "choice-list-swap",
+      "choice-list-back",
+      "choice-tag-other",
+      "choice-tag-swap",
+      "choice-tag-back",
+      "choice-tag-remove",
+      "choice-tag-retain",
+      "held-draft",
+      "held-selection"
+    ],
+    "focus_transfers": {
+      "held-draft": {
+        "webkit": "21622.2.11.11.9",
+        "held": true,
+        "repeats": [
+          false,
+          true,
+          false
+        ],
+        "submits": 1,
+        "errors": [],
+        "continued": true,
+        "writes": [
+          "rename_tag"
+        ],
+        "persisted": true
+      },
+      "held-selection": {
+        "errors": [],
+        "submits": 0,
+        "held": true,
+        "webkit": "21622.2.11.11.9",
+        "repeats": [
+          false,
+          true,
+          false
+        ],
+        "continued": true,
+        "writes": [],
+        "persisted": true
+      }
+    }
+  },
+  "preview_samples": {
+    "wall_unit": "ms per click to layout",
+    "heap_unit": "JS heap bytes at start after GC and at end of five warm previews",
+    "delta_order": [
+      "preview_export",
+      "workspace_meta",
+      "get_task",
+      "file_attachment",
+      "file_export"
+    ],
+    "baseline": [
+      {
+        "size": 5,
+        "wall": [
+          2.9,
+          3.3,
+          2.7,
+          2,
+          2.9
+        ],
+        "heap": 4024508,
+        "end": 5219164,
+        "rendererTaskMs": 17,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          5.8,
+          5,
+          5,
+          5.3,
+          5.2
+        ],
+        "heap": 3932380,
+        "end": 5966456,
+        "rendererTaskMs": 19,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          38.7,
+          36.5,
+          37.6,
+          36.2,
+          36.4
+        ],
+        "heap": 4133228,
+        "end": 8769484,
+        "rendererTaskMs": 60,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "candidate": [
+      {
+        "size": 5,
+        "wall": [
+          2.9,
+          2.2,
+          2.2,
+          2.2,
+          1.9
+        ],
+        "heap": 4070660,
+        "end": 5441756,
+        "rendererTaskMs": 15,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          5.4,
+          5.1,
+          5.1,
+          4.8,
+          4.6
+        ],
+        "heap": 3987700,
+        "end": 5161912,
+        "rendererTaskMs": 19,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          36.8,
+          35,
+          35.8,
+          35.3,
+          34.9
+        ],
+        "heap": 4173792,
+        "end": 8300388,
+        "rendererTaskMs": 61,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "candidate_repeat": [
+      {
+        "size": 5,
+        "wall": [
+          2.6,
+          3.6,
+          2.4,
+          1.9,
+          2.3
+        ],
+        "heap": 4068452,
+        "end": 5436684,
+        "rendererTaskMs": 16,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          5.4,
+          5.4,
+          5.1,
+          5.5,
+          5.1
+        ],
+        "heap": 3986552,
+        "end": 5159500,
+        "rendererTaskMs": 20,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          39.9,
+          45.9,
+          40.4,
+          38.2,
+          38.8
+        ],
+        "heap": 4172684,
+        "end": 8523016,
+        "rendererTaskMs": 65,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

@@ -19,6 +19,7 @@ from scripts.platform.install_smoke import driver_input, file_sha256
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
 SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
+HANDOFF = ("held-draft", "held-selection")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
 DRAG = ("drag-reorder", "drag-note", "drag-pending")
@@ -112,6 +113,14 @@ def run_case(tmp, driver, mode):
         rule = dict(id=task["id"], start="2027-01-01", until="2027-01-02", timezone="UTC", frequency="daily")
         driver_input(driver, workspace, {"op": "set_recurrence", "input": rule})
         commands.add("set_recurrence")
+    elif mode == "held-draft":
+        original = seed("create_tag", name="WK-A")
+        other = seed("create_tag", name="WK-B")
+        commands.add("rename_tag")
+    elif mode == "held-selection":
+        for label in "ABC":
+            seed("save_task", task={"title": "WK-" + label})
+        commands.update({"check_task_selection", "preview_export"})
     elif mode in REVOKE:
         driver_input(driver, workspace, {"op": "ai_create", "input": {"name": "WK-client"}})
         commands.update({"ai_state", "ai_revoke"})
@@ -145,8 +154,9 @@ def run_case(tmp, driver, mode):
             if request["op"] not in commands:
                 self.send_error(400)
                 return
-            if request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
-                                 "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder"):
+            if ((mode == "held-draft" and request["op"] == "rename_tag")
+                    or request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
+                                         "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder")):
                 writes.append(request["op"])
             progress.update(command=request["op"], response="pending")
             if mode in CHOICES and request["op"] == "save_task":
@@ -212,7 +222,12 @@ def run_case(tmp, driver, mode):
         return trace
     # Reopen the workspace after closing the writer to check persisted tasks.
     tasks = driver_input(driver, workspace, {"op": "snapshot", "input": {}})["tasks"]
-    if mode in DRAG:
+    if mode == "held-draft":
+        tags = {t["id"]: t["name"] for t in seed("workspace_meta")["tags"]}
+        trace.update(writes=writes, persisted=tags == {original["id"]: "WK-X", other["id"]: "WK-B"})
+    elif mode == "held-selection":
+        trace.update(writes=writes, persisted=sorted(t["title"] for t in tasks) == ["WK-A", "WK-B", "WK-C"])
+    elif mode in DRAG:
         view, = seed("workspace_meta")["views"]
         trace.update(writes=writes, order="".join("ABC"[ids.index(i)] for i in view["order"]),
                      notes=next(t["notes"] for t in tasks if t["id"] == ids[0]))
@@ -359,6 +374,13 @@ def verify(mode, trace):
         verify_choice(mode, trace)
     elif mode in invitations.MODES:
         invitations.verify(mode, trace)
+    elif mode in HANDOFF:
+        draft = mode == "held-draft"
+        if (trace["errors"] or len(trace["keys"]) != 3 or trace["repeats"] != [False, True, False]
+                or not all(key == "Enter" and same and trusted for key, same, _, trusted in trace["keys"])
+                or not trace["held"] or not trace["continued"] or not trace["persisted"]
+                or trace["submits"] != int(draft) or trace["writes"] != (["rename_tag"] if draft else [])):
+            raise RuntimeError(f"Unexpected repeated Enter at {mode}")
     elif mode in (*REVOKE, *ABOUT):
         if trace["errors"] or trace["submits"]:
             raise RuntimeError(f"Unexpected error or submit at {mode}")
@@ -395,7 +417,7 @@ def verify(mode, trace):
 
 
 def main():
-    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES)
+    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES, *HANDOFF)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", type=Path, help="New JSON evidence file, also on failure")
     parser.add_argument("--case", choices=modes, help="Isolate a single case for diagnosis")

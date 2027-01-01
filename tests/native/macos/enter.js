@@ -704,6 +704,74 @@ async function exerciseRevoke() {
   await sleep(200);
 }
 
+// Start with a real parked edit or a verified selection. Only the first
+// keydown may act on the original button. WebKit delivers the repeat to
+// the control that took focus, without another physical key press.
+async function exerciseHandoff() {
+  const draft = mode === "held-draft";
+  const edit = (name) =>
+    [...document.querySelectorAll(".category-list .line")]
+      .find((row) => row.textContent.includes(name))
+      ?.querySelector('[aria-label="编辑分类"]');
+  const rows = () => document.querySelectorAll(".chosen-tasks [data-member]");
+  const button = (name) =>
+    waitFor(() =>
+      [...document.querySelectorAll("main button")].find(
+        (b) => b.textContent === name && !b.disabled,
+      ),
+    );
+  let keep;
+  if (draft) {
+    (await find('[data-nav="catalog"]')).click();
+    (await waitFor(() => edit("WK-A"))).click();
+    const input = await find('.category-list input[aria-label="新名称"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")
+      .set.call(input, "WK-X");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    edit("WK-B").click();
+    target = await waitFor(() => edit("WK-A"));
+  } else {
+    await find('.tasks[aria-busy="false"]');
+    (await button("选择")).click();
+    for (const label of "ABC") {
+      const box = await find('[aria-label="选择任务 WK-' + label + '"]');
+      box.click();
+      await waitFor(() => box.checked && !box.disabled);
+    }
+    (await button("完成选择")).click();
+    (await find(".chosen-tasks > summary")).click();
+    await waitFor(() => rows().length === 3);
+    keep = rows()[2].dataset.member;
+    target = rows()[0].querySelector("button");
+  }
+  trace.repeats = [];
+  window.addEventListener("keydown", (e) => trace.repeats.push(e.repeat), true);
+  const press = (phase) => window.webkit.messageHandlers.press.postMessage(phase);
+  target.focus();
+  press("down");
+  // The other category still has a live input until the first activation.
+  // Do not mistake that control for the one receiving the next key.
+  await waitFor(() => trace.keys.length === 1 && !target.isConnected);
+  target = await waitFor(() =>
+    draft
+      ? document.querySelector('.category-list input[aria-label="新名称"]')
+      : rows().length === 2 && rows()[0].querySelector("button"),
+  );
+  await waitFor(() => document.activeElement === target);
+  press("repeat");
+  press("up");
+  await waitFor(() => trace.keys.length === 2);
+  await sleep(150);
+  trace.held = document.activeElement === target &&
+    (draft ? trace.submits === 0 && target.value === "WK-X" : rows().length === 2);
+  if (!trace.held) return;
+  press("once");
+  await waitFor(() => draft ? edit("WK-X") : rows().length === 1);
+  trace.continued = draft
+    ? document.activeElement === edit("WK-X")
+    : rows()[0].dataset.member === keep;
+}
+
 async function exerciseAbout(title) {
   function fill(input, value) {
     input.focus();
@@ -751,6 +819,10 @@ async function exerciseAbout(title) {
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.startsWith("held-")) {
+      await exerciseHandoff();
+      return;
+    }
     if (mode.startsWith("drag-")) {
       await exerciseDrag();
       return;

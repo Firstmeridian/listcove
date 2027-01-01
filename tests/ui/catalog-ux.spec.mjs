@@ -308,3 +308,25 @@ for (const suspended of [true, false])
       expect(tags.find((t) => t.id === next.id).name).toBe("新设计");
     },
   );
+
+test("按住 Enter 打开暂存改名不隐式保存，松开重按才提交", async ({ app }) => {
+  const { page, call } = app;
+  const a = await call("create_tag", { name: "设计" });
+  await call("create_tag", { name: "评审" });
+  const { edit, rename } = await catalog(page);
+  await edit(a.name).click();
+  await rename.fill("新的设计");
+  await edit("评审").click();
+  await edit(a.name).focus();
+  await page.keyboard.down("Enter");
+  await expect(rename).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(rename).toHaveValue("新的设计");
+  expect(app.requests("rename_tag")).toHaveLength(0);
+  await rename.press("Enter");
+  await expect(edit("新的设计")).toBeVisible();
+  expect(app.requests("rename_tag")).toMatchObject([
+    { id: a.id, name: "新的设计" },
+  ]);
+});

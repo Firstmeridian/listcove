@@ -682,7 +682,14 @@ export function Catalog({
           {error}
         </p>
       )}
-      <section className="panel rows category-list">
+      <section
+        className="panel rows category-list"
+        onKeyDownCapture={(event) => {
+          // Opening a parked draft moves focus into a form. A held Enter
+          // there would implicitly submit without a keydown on Save.
+          if (event.repeat && event.key === "Enter") event.preventDefault();
+        }}
+      >
         {Array.from(
           drafts,
           ([key, draft]) =>

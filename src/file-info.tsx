@@ -1,5 +1,5 @@
 import { categoryKey, rowHints } from "./category-labels";
-import { isRefusal, type Attachment, type useText } from "./model";
+import { type Attachment, type useText } from "./model";
 import type { KeyboardEvent } from "react";
 
 type Text = ReturnType<typeof useText>;
@@ -52,19 +52,64 @@ export function attachmentProblem(message: string, t: Text) {
   );
 }
 
-// Use only after dispatch. A picker failure cannot imply a lost write,
-// and a transport error can have exactly the text of a host refusal.
-export function fileWriteMessage(error: unknown, path: string, t: Text) {
-  if (!isRefusal(error))
-    return (
-      t(
-        "暂未收到保存结果，请先检查目标文件。",
-        "Save result unknown. Check the destination file first.",
-      ) +
-      "\n" +
-      path
+export function exportProblem(message: string, t: Text) {
+  if (message === "export_scope_changed")
+    return t(
+      "导出范围已变化，请重新预览。",
+      "The export scope changed. Preview it again.",
     );
-  const message = error.message;
+  if (message === "workspace changed since preview")
+    return t(
+      "工作区内容已更新，请核对导出范围并重新预览。",
+      "Workspace updated. Review the export scope and preview again.",
+    );
+  if (missingCategory(message))
+    return t(
+      "分类已不可用，请重新选择导出范围。",
+      "This category is unavailable. Choose the export scope again.",
+    );
+  if (message === "resolve_recurrence_conflict")
+    return t(
+      "请先解决重复规则冲突，或取消包含重复规则后重新预览。",
+      "Resolve conflicting recurrence rules or exclude the rules and preview again.",
+    );
+  if (message === "export attachment size_limit")
+    return t(
+      "附件去重后超过 80 MiB，请缩小范围或取消包含附件后重新预览。",
+      "Distinct attachments exceed 80 MiB. Narrow the scope or exclude attachments and preview again.",
+    );
+  if (message.includes("invalid_selection"))
+    return t(
+      "有勾选的任务不可用。请核对选择后重试。",
+      "Some checked tasks are unavailable. Review the selection and try again.",
+    );
+  return attachmentProblem(message, t);
+}
+
+export function missingCategory(message: string) {
+  return /(?:list|group|tag)_not_found/.test(message);
+}
+
+export function attachmentChanged(message: string) {
+  return [
+    "stale_version",
+    "deleted_task",
+    "not_found",
+    "attachment_not_found",
+  ].includes(message);
+}
+
+export function attachmentChangedMessage(t: Text) {
+  return t(
+    "任务已更新，附件操作未执行。请核对最新内容。",
+    "The task changed. Review the latest attachments before trying again.",
+  );
+}
+
+// Only a host refusal carries a domain message. Transport failures are
+// reported separately even when an exception has exactly the same text.
+export function fileWriteMessage(message: string, t: Text) {
+  if (attachmentChanged(message)) return attachmentChangedMessage(t);
   if (message === "output_changed")
     return t(
       "此文件已有新的保存操作，或选择已过期。请重新选择文件后再保存。",
@@ -104,12 +149,10 @@ export function fileWriteMessage(error: unknown, path: string, t: Text) {
     );
   // A directory flush can fail after the file was replaced.
   return (
-    attachmentProblem(message, t) ||
+    exportProblem(message, t) ||
     t(
       "保存时出错，请检查目标文件、写入权限和可用空间。",
       "Save error. Check the destination file, write permissions and free space.",
-    ) +
-      "\n" +
-      path
+    )
   );
 }

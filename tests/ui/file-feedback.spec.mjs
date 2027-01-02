@@ -221,8 +221,12 @@ test("较早的导出结果晚到，不能替换新操作的成功路径", async
     hold.release();
   }
   await hold.delivered;
-  await expect(box.getByRole("status")).toContainText(two);
-  await expect(box).not.toContainText(one);
+  const results = box.getByRole("status");
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toContainText(two);
+  await expect(results.first()).not.toContainText(one);
+  await expect(results.last()).toContainText(one);
+  await expect(results.last()).not.toContainText(two);
   for (const path of [one, two])
     expect(
       JSON.parse(await readFile(path, "utf8")).tasks.map((t) => t.id),

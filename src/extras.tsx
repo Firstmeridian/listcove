@@ -1,6 +1,6 @@
 import {
   chooseOutput,
-  OutputRefusal,
+  selectionFailure,
   OutputResults,
   useOutputs,
 } from "./file-outputs";
@@ -21,8 +21,8 @@ import {
 import {
   attachmentHints,
   fileSize,
-  fileWriteMessage,
-  pickerFailure,
+  attachmentChanged,
+  attachmentChangedMessage,
 } from "./file-info";
 import { scopeOwner } from "./filter-scope";
 import {
@@ -95,7 +95,7 @@ function hasFraction(text: string) {
 
 // Localize domain errors only after the host confirmed a refusal.
 function editRefusal(
-  op: keyof Edits | "file_attachment",
+  op: keyof Edits,
   message: string,
   t: ReturnType<typeof useText>,
 ) {
@@ -171,10 +171,7 @@ function editRefusal(
           "The task changed before the rule could be saved.",
         )
       : op.endsWith("_attachment")
-        ? t(
-            "任务已更新，附件操作未执行。请核对最新内容。",
-            "The task changed. Review the latest attachments before trying again.",
-          )
+        ? attachmentChangedMessage(t)
         : t(
             "任务已更新，步骤未保存。请核对最新内容。",
             "The task changed. Review the latest steps before trying again.",
@@ -236,7 +233,9 @@ export function TaskExtras({
   const attachmentSummary = useRef<HTMLElement>(null);
   const copyChannel = "attachment/" + task.id;
   const { step, setStep, draft, setDraft } = drafts;
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<string | ReturnType<typeof selectionFailure>>(
+    "",
+  );
   const { uncertain, setUncertain } = drafts;
   const feedback = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -551,8 +550,9 @@ export function TaskExtras({
     const choice = { file };
     picker.current = choice;
     try {
-      const fail = (): never => {
-        throw Error(pickerFailure(t));
+      const fail = (error: unknown) => {
+        if (picker.current === choice) setErr(() => selectionFailure(error));
+        return null;
       };
       if (!file) {
         const path = await open({ multiple: false }).catch(fail);
@@ -587,29 +587,19 @@ export function TaskExtras({
             },
           },
           (receipt) => receipt?.size === file.size,
-          t("文件已保存", "File saved"),
-          t,
-          copyChannel,
+          { channel: copyChannel },
         );
       } catch (error) {
-        const message = errorMessage(error);
-        if (!isRefusal(error)) throw Error(fileWriteMessage(error, path, t));
-        if (message === "workspace_changed") throw error;
-        const refusal = editRefusal("file_attachment", message, t);
-        if (!refusal) {
-          const text = fileWriteMessage(error, path, t);
-          if (error instanceof OutputRefusal) return error.report(text);
-          throw Error(text);
-        }
+        if (!isRefusal(error) || error.message === "workspace_changed")
+          throw error;
         // An explicit rejection is not permission to reopen the picker.
         // A file that no longer exists needn't block other valid copies.
-        refresh(
-          message === "attachment_not_found"
-            ? { missingAttachment: file.id }
-            : "verify",
-        );
-        if (error instanceof OutputRefusal) return error.report(refusal);
-        throw Error(refusal);
+        if (attachmentChanged(error.message))
+          refresh(
+            error.message === "attachment_not_found"
+              ? { missingAttachment: file.id }
+              : "verify",
+          );
       }
     } finally {
       if (picker.current === choice) picker.current = null;
@@ -1328,7 +1318,7 @@ export function TaskExtras({
       {interruption || (notice && <p role="status">{notice}</p>)}
       {err && (
         <p role="alert" className="error">
-          {err}
+          {typeof err === "string" ? err : err(t)}
         </p>
       )}
       {confirmation && discardWarning}

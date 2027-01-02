@@ -1,6 +1,6 @@
 import {
   chooseOutput,
-  OutputRefusal,
+  selectionFailure,
   OutputResults,
   useOutputs,
 } from "./file-outputs";
@@ -20,13 +20,7 @@ import {
   useClock,
   useText,
 } from "./model";
-import {
-  attachmentProblem,
-  fileSize,
-  fileWriteMessage,
-  preventPickerRepeat,
-  pickerFailure,
-} from "./file-info";
+import { attachmentProblem, fileSize, preventPickerRepeat } from "./file-info";
 
 const filters = [{ name: "ListCove backup", extensions: ["lcb"] }];
 type Summary = {
@@ -165,7 +159,7 @@ export function BackupPanel({
     let say = feedback.begin("backup", true);
     setBusy(true);
     let choice: Selection | undefined;
-    let output: string | undefined;
+    let output = false;
     try {
       const selected = create
         ? await chooseOutput(
@@ -187,13 +181,11 @@ export function BackupPanel({
       say = feedback.begin("backup");
       select(undefined);
       if (selected) {
-        output = path;
+        output = true;
         await outputs.write<Summary & { path: string }>(
           "backup",
           { ...selected, ...owner },
           (result) => validSummary(result) && result.path === path,
-          t("已保存完整备份", "Full backup saved"),
-          t,
         );
         return;
       }
@@ -222,18 +214,15 @@ export function BackupPanel({
     } catch (error) {
       if (choice && pending.current !== choice) return;
       if (!output && !choice) {
-        if (same()) say(pickerFailure(t), "alert");
+        if (same()) say(selectionFailure(error), "alert");
         return;
       }
       select(undefined);
       if (
-        output &&
-        (!isRefusal(error) || error.message !== "workspace_changed")
-      ) {
-        const message = fileWriteMessage(error, output, t);
-        if (error instanceof OutputRefusal) error.report(message);
-        else if (feedback.current()) say(message, "alert");
-      } else report(error, say);
+        !output ||
+        (isRefusal(error) && error.message === "workspace_changed")
+      )
+        report(error, say);
     } finally {
       if (!choice) setBusy(false);
       else if (pending.current === choice) pending.current = undefined;

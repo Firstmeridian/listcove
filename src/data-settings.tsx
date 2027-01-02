@@ -1,6 +1,6 @@
 import {
   chooseOutput,
-  OutputRefusal,
+  selectionFailure,
   OutputResults,
   useOutputs,
 } from "./file-outputs";
@@ -17,9 +17,8 @@ import {
 import { ScopeSummary } from "./scope-summary";
 import {
   preventPickerRepeat,
-  pickerFailure,
-  fileWriteMessage,
-  attachmentProblem,
+  exportProblem,
+  missingCategory,
 } from "./file-info";
 import { BackupPanel } from "./backup-panel";
 import { ImportPanel } from "./import-panel";
@@ -219,49 +218,22 @@ function ExportPanel({
       throw new ReviewError("export_scope_changed");
   };
   const run = async (
-    fn: (say: Announce, writing: (path: string) => void) => Promise<void>,
+    fn: (say: Announce, writing: () => void) => Promise<void>,
   ) => {
-    let destination: string | undefined;
+    let output = false;
     setBusy(true);
     const say = feedback.begin("export");
     try {
-      await fn(say, (path) => {
-        destination = path;
+      await fn(say, () => {
+        output = true;
       });
     } catch (e) {
-      const setError = (message: string) =>
-        e instanceof OutputRefusal ? e.report(message) : say(message, "alert");
       const message = e instanceof ReviewError || isRefusal(e) ? e.message : "";
       // An earlier reader must not publish a stale preview or a stale path
       // after another workspace has been adopted.
       const changedOwner = message === "workspace_changed";
       if (!feedback.current() && !changedOwner) return;
-      if (e instanceof InvalidExportReport) {
-        setPreview(null);
-        setError(
-          t(
-            "导出预览信息不完整或不一致，请重新预览。",
-            "The export preview is incomplete or inconsistent. Preview it again.",
-          ),
-        );
-      } else if (destination && !isRefusal(e)) {
-        if (feedback.current()) setError(fileWriteMessage(e, destination, t));
-      } else if (e instanceof ScopeClockChanged) {
-        setPreview(null);
-        setError(e.message);
-      } else if (message === "export_scope_changed") {
-        setPreview(null);
-        // The host may reach midnight first, even after the last browser
-        // check. Resolve the new day now, without consuming another preview.
-        if (active.current === binding && scope === "filter" && automaticDay)
-          clock.retry?.();
-        setError(
-          t(
-            "导出范围已变化，请重新预览。",
-            "The export scope changed. Preview it again.",
-          ),
-        );
-      } else if (changedOwner) {
+      if (changedOwner) {
         refresh();
         setPreview(null);
         say(
@@ -272,60 +244,51 @@ function ExportPanel({
           "alert",
           "changed",
         );
+        return;
+      }
+      if (e instanceof InvalidExportReport) {
+        setPreview(null);
+        say(
+          t(
+            "导出预览信息不完整或不一致，请重新预览。",
+            "The export preview is incomplete or inconsistent. Preview it again.",
+          ),
+          "alert",
+        );
+        return;
+      }
+      if (e instanceof ScopeClockChanged) {
+        setPreview(null);
+        say(e.message, "alert");
+        return;
+      }
+      if (message === "export_scope_changed") {
+        setPreview(null);
+        // The host may reach midnight first, even after the last browser
+        // check. Resolve the new day now, without consuming another preview.
+        if (active.current === binding && scope === "filter" && automaticDay)
+          clock.retry?.();
       } else if (message === "workspace changed since preview") {
         // Only an explicit writer refusal proves the current revision
         // stale. A mismatched preview may itself be incomplete.
         if (isRefusal(e)) setOutdated(data.revision);
         refresh();
-        setError(
-          t(
-            "工作区内容已更新，请核对导出范围并重新预览。",
-            "Workspace updated. Review the export scope and preview again.",
-          ),
-        );
       } else if (
-        message.includes("list_not_found") ||
-        message.includes("group_not_found") ||
-        message.includes("tag_not_found")
+        missingCategory(message) ||
+        message.includes("invalid_selection")
       ) {
-        setError(
-          t(
-            "分类已不可用，请重新选择导出范围。",
-            "This category is unavailable. Choose the export scope again.",
-          ),
-        );
         refresh();
-      } else if (message === "resolve_recurrence_conflict") {
-        setError(
-          t(
-            "请先解决重复规则冲突，或取消包含重复规则后重新预览。",
-            "Resolve conflicting recurrence rules or exclude the rules and preview again.",
-          ),
-        );
-      } else if (message === "export attachment size_limit") {
-        setError(
-          t(
-            "附件去重后超过 80 MiB，请缩小范围或取消包含附件后重新预览。",
-            "Distinct attachments exceed 80 MiB. Narrow the scope or exclude attachments and preview again.",
-          ),
-        );
-      } else if (message.includes("invalid_selection")) {
-        refresh();
-        setError(
-          t(
-            "有勾选的任务不可用。请核对选择后重试。",
-            "Some checked tasks are unavailable. Review the selection and try again.",
-          ),
-        );
-      } else
-        setError(
-          destination
-            ? fileWriteMessage(e, destination, t)
-            : attachmentProblem(message, t) ||
-                t(
-                  "无法完成操作，请核对范围后重新预览。",
-                  "Could not complete the operation. Check the scope and preview again.",
-                ),
+      }
+      // Once a destination is handed off, FileOutputs delivers the result
+      // even if this panel has disappeared or another action has started.
+      if (!output)
+        say(
+          exportProblem(message, t) ||
+            t(
+              "无法完成操作，请核对范围后重新预览。",
+              "Could not complete the operation. Check the scope and preview again.",
+            ),
+          "alert",
         );
     } finally {
       setBusy(false);
@@ -564,9 +527,9 @@ function ExportPanel({
                       filters: jsonFilter,
                     },
                     () => active.current === binding && feedback.current(),
-                  ).catch(() => {
+                  ).catch((error) => {
                     if (active.current === binding && feedback.current())
-                      say(pickerFailure(t), "alert");
+                      say(selectionFailure(error), "alert");
                     return null;
                   });
                   if (choice) {
@@ -574,7 +537,7 @@ function ExportPanel({
                     try {
                       if (scope === "filter" && query) await verifyClock();
                       ensureCurrent();
-                      writing(path);
+                      writing();
                       const outcome = await outputs.write<{ tasks: number }>(
                         "file_export",
                         {
@@ -588,13 +551,7 @@ function ExportPanel({
                           ...options,
                         },
                         (receipt) => receipt?.tasks === preview.report.tasks,
-                        t(
-                          `已导出 ${preview.report.tasks} 项任务`,
-                          preview.report.tasks === 1
-                            ? "Exported 1 task"
-                            : `Exported ${preview.report.tasks} tasks`,
-                        ),
-                        t,
+                        { tasks: preview.report.tasks },
                       );
                       if (outcome === "unconfirmed") setPreview(null);
                     } catch (e) {

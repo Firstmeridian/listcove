@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useText } from "./model";
 import type { WorkspaceOwner } from "./filter-scope";
 
+type FeedbackText = string | ((t: ReturnType<typeof useText>) => string);
 type Area = "export" | "import" | "backup";
 export type Announce = (
-  text: string,
+  text: FeedbackText,
   kind?: "status" | "alert",
   accepted?: string | "changed",
 ) => void;
@@ -33,7 +35,7 @@ export function useFileFeedback(visible: boolean, owner?: WorkspaceOwner) {
   const current = () => active.current === key;
   const latest = useRef({ backup: 0, export: 0, import: 0 });
   type Result = {
-    text: string;
+    text: FeedbackText;
     kind: "status" | "alert";
     owner: string;
     accepted?: string;
@@ -73,9 +75,10 @@ export function useFileFeedback(visible: boolean, owner?: WorkspaceOwner) {
 function Message({
   message,
 }: {
-  message: { text: string; kind: "status" | "alert" };
+  message: { text: FeedbackText; kind: "status" | "alert" };
 }) {
   const p = useRef<HTMLParagraphElement>(null);
+  const t = useText();
   useLayoutEffect(() => {
     p.current?.scrollIntoView({ block: "nearest" });
   }, [message]);
@@ -85,7 +88,7 @@ function Message({
       role={message.kind}
       className={message.kind === "alert" ? "error file-result" : "file-result"}
     >
-      {message.text}
+      {typeof message.text === "string" ? message.text : message.text(t)}
     </p>
   );
 }

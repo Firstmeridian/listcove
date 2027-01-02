@@ -889,13 +889,33 @@ async function fixedTargets(title) {
       document.querySelector(".composer [aria-expanded=true]"),
     );
   }
+  const review = mode === "fixed-selection-review";
+  if (review) {
+    const seed = await find(".task-row input");
+    seed.click();
+    await waitFor(() => seed.checked && !seed.disabled);
+    (await find(".chosen-tasks > summary")).click();
+    await find(".chosen-tasks [data-member]");
+    trace.seed = id(seed);
+  }
   await frame();
-  const first = [...document.querySelectorAll(".task-row input")].slice(0, 2);
+  const first = [...document.querySelectorAll(".task-row input")].slice(
+    review ? 1 : 0,
+    review ? 3 : 2,
+  );
+  if (review) first[1].scrollIntoView({ block: "nearest" });
+  await frame();
   trace.expected = first.map(id);
   trace.points = first.map(center);
   for (const point of trace.points) {
     await clickAt(point);
     await waitFor(() => !document.querySelector(".task-row input:disabled"));
+    if (review) {
+      await waitFor(() =>
+        document.querySelector(".chosen-tasks [data-member]"),
+      );
+      await frame();
+    }
   }
   trace.checked = [...document.querySelectorAll(".task-row input:checked")].map(
     id,

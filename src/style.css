@@ -1785,3 +1785,34 @@ dialog.about {
     display: none;
   }
 }
+
+/* The review is above live task controls. Changes to its members and
+   transient loading states must scroll inside the same footprint. */
+.selection-strip > details > summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selection-strip .section-body {
+  block-size: clamp(8rem, 24vh, 14rem);
+  overflow: auto;
+  padding: 0.24rem;
+  scroll-padding: 0.24rem;
+}
+.selection-alert > .link {
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.selection-failures {
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.selection-failures .line {
+  padding-block: 0.65rem;
+  gap: 0.5rem;
+}
+.selection-failures .line > div {
+  min-width: 0;
+}

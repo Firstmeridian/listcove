@@ -88,7 +88,7 @@ import { AiAccess, Statistics } from "./insights";
 import { Devices } from "./devices";
 import { useFileFeedback } from "./file-feedback";
 import { DataSettings } from "./data-settings";
-import { Selection } from "./selection";
+import { Selection, SelectionNotice, type SelectionFailure } from "./selection";
 import type { LastReview } from "./export-members";
 import { usePageTransition } from "./navigation";
 import "./style.css";
@@ -245,11 +245,9 @@ function Workspace({
     () => new Map<string, "checking" | "selected">(),
   );
   const [selecting, setSelecting] = useState(false);
-  const [selectionFault, setSelectionFault] = useState<{
-    id: string;
-    title: string;
-    stale: boolean;
-  }>();
+  const [selectionFaults, setSelectionFaults] = useState(
+    () => new Map<string, SelectionFailure>(),
+  );
   const pendingSelection = useRef(new Map<string, symbol>());
   const selected = useMemo(
     () =>
@@ -402,7 +400,7 @@ function Workspace({
           );
           setSort({});
           pendingSelection.current.clear();
-          setSelectionFault(undefined);
+          setSelectionFaults(new Map());
           setSelection(new Map());
           setCreated(undefined);
           setMessage("");
@@ -799,6 +797,14 @@ function Workspace({
     );
     (scope ?? main.current?.querySelector("h1"))?.focus();
   }, [selection]);
+  function dismissFailure(id: string) {
+    setSelectionFaults((previous) => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+  }
   function clearSelection(id?: string) {
     if (!id) {
       pendingSelection.current.clear();
@@ -849,7 +855,7 @@ function Workspace({
       // neither reselect its row nor undo a newer choice of the same ID.
       if (valid()) {
         mark("selected");
-        setSelectionFault((f) => (f?.id === task.id ? undefined : f));
+        dismissFailure(task.id);
       }
     } catch (e) {
       if (!valid()) return;
@@ -857,13 +863,16 @@ function Workspace({
       refresh();
       // A normal page error above the list moves the next checkbox under
       // the pointer. Use the fixed status slot, including on short windows.
-      setSelectionFault({
+      const failure = {
         id: task.id,
+        list: task.unassigned ? undefined : labels.lists.get(task.list_id),
+        identity,
         title: task.title,
         stale: /task_left_query|stale_version|workspace_changed/.test(
           errorMessage(e),
         ),
-      });
+      };
+      setSelectionFaults((previous) => new Map(previous).set(task.id, failure));
     } finally {
       if (valid()) pendingSelection.current.delete(task.id);
     }
@@ -975,24 +984,11 @@ function Workspace({
             )}
           </div>
           <div className="workspace-status">
-            {selectionFault && (
-              <div role="alert" className="selection-alert">
-                <bdi title={selectionFault.title}>{selectionFault.title}</bdi>
-                <span>
-                  {selectionFault.stale && t("已更新，", "Task changed. ")}
-                  {t("未选中该任务。请重选。", "Not selected. Try again.")}
-                </span>
-                <strong aria-hidden="true">
-                  {t("未选中", "Not selected")}
-                </strong>
-                <button
-                  className="icon"
-                  aria-label={t("关闭错误", "Dismiss error")}
-                  onClick={() => setSelectionFault(undefined)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
+            {selectionFaults.size > 0 && (
+              <SelectionNotice
+                failures={selectionFaults}
+                dismiss={dismissFailure}
+              />
             )}
             {created && (
               <div className="save-feedback created-result" role="status">
@@ -1145,7 +1141,7 @@ function Workspace({
               <>
                 {(selection.size > 0 || (taskPage && selecting)) && (
                   <Selection
-                    key={JSON.stringify([workspace, page, selection.size > 0])}
+                    key={JSON.stringify([workspace, page])}
                     data={data}
                     ids={selected}
                     count={selection.size}

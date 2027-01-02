@@ -19,7 +19,7 @@ from scripts.platform.install_smoke import driver_input, file_sha256
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
 SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
-FIXED = ("fixed-filter", "fixed-selection", "fixed-selection-expanded")
+FIXED = ("fixed-filter", "fixed-selection", "fixed-selection-expanded", "fixed-selection-review")
 HANDOFF = ("held-draft", "held-selection")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
@@ -395,9 +395,13 @@ def verify(mode, trace):
     elif mode in FIXED:
         ids = trace.get("expected", [])
         expected = ["filters"] if mode == "fixed-filter" else ids
+        if mode == "fixed-selection-review":
+            ids = [trace["seed"], *ids]
+            if len(set(ids)) != 3:
+                raise RuntimeError("Expected three distinct selection targets")
         if (trace["errors"] or trace["submits"] or trace["writes"] or not trace["persisted"]
                 or trace["selections"] != ids or trace.get("checked", []) != ids
-                or (mode.startswith("fixed-selection") and len(set(ids)) != 2)
+                or (mode.startswith("fixed-selection") and len(set(expected)) != 2)
                 or (mode == "fixed-filter" and not trace["expanded"])
                 or trace["hits"] != [[kind, target] for target in expected for kind in ("mousedown", "mouseup", "click")]):
             raise RuntimeError(f"Unexpected fixed gesture at {mode}")

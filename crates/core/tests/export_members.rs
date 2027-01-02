@@ -56,6 +56,7 @@ fn same_count_changes_identify_the_actual_members_and_both_exclusion_reasons() -
             previous = json!(heads);
             let doc = ws.command("export_json", options.clone())?;
             assert_eq!(doc["scope"], options);
+            assert_eq!(preview["member_count"], 2);
             assert_eq!(preview["tasks"], 1);
             assert_eq!(doc["tasks"].as_array().unwrap().len(), 1);
             assert_eq!(doc["tasks"][0]["id"], selected["id"]);
@@ -76,6 +77,8 @@ fn same_count_changes_identify_the_actual_members_and_both_exclusion_reasons() -
                 "due",
                 "deleted",
                 "state",
+                "completed_at",
+                "tag_ids",
                 "attachments",
             ] {
                 assert_eq!(included[key], doc["tasks"][0][key], "{key}");
@@ -155,6 +158,14 @@ fn filtered_members_use_the_query_day_and_remain_distinct_from_export_options() 
     assert_eq!(current["due"], rows[0]["due"]);
     assert_eq!(current["due_day"], "2026-12-31");
     assert_eq!(current["due_minute"], "19:30");
+    let utc = ws.command(
+        "preview_export",
+        json!({"scope":"filter","query":{"view":"unassigned","dimension":"due","timezone":"UTC"}}),
+    )?;
+    let original = member(&utc, id);
+    assert_eq!(original["due_day"], "2027-01-01");
+    assert!(current["content_digest"].is_string());
+    assert_eq!(current["content_digest"], original["content_digest"]);
     assert_eq!(report["members"].as_array().unwrap().len(), 1);
     let doc = ws.command("export_json", options)?;
     assert_eq!(doc["tasks"][0]["id"], *id);
@@ -163,6 +174,8 @@ fn filtered_members_use_the_query_day_and_remain_distinct_from_export_options() 
     assert!(doc["tasks"][0].get("due_minute").is_none());
     assert!(doc["tasks"][0].get("excluded").is_none());
     assert!(doc["tasks"][0].get("unassigned").is_none());
+    assert!(doc["tasks"][0].get("content_digest").is_none());
+    assert!(doc["tasks"][0].get("rule_digest").is_none());
     ws.command("delete_task", json!({"id":id}))?;
     for include in [false, true] {
         let query = json!({"scope":"filter","query":{"view":"trash"},"include_deleted":include});
@@ -180,6 +193,54 @@ fn filtered_members_use_the_query_day_and_remain_distinct_from_export_options() 
         );
         assert_eq!(doc["tasks"].as_array().unwrap().len(), usize::from(include));
     }
+    Ok(())
+}
+
+#[test]
+fn preview_compares_task_content_independently_of_related_objects_and_rule_options() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut ws = Workspace::open(dir.path())?;
+    let tag = ws.command("create_tag", json!({"name":"Initial"}))?;
+    let task = ws.command(
+        "save_task",
+        json!({"task":{"title":"Report","tag_ids":[tag["id"]],"notes":"private text"}}),
+    )?;
+    let id = &task["id"];
+    let preview = |ws: &mut Workspace, rules| {
+        ws.command(
+            "preview_export",
+            json!({"scope":"all","include_series":rules}),
+        )
+    };
+    let first = preview(&mut ws, true)?;
+    let original = member(&first, id);
+    assert_eq!(original["tag_ids"], json!([tag["id"]]));
+    assert!(original["content_digest"].is_string());
+    assert_eq!(original.get("rule_digest"), Some(&Value::Null));
+    let mut rule = Value::Null;
+    for interval in [1, 2] {
+        ws.command(
+            "set_recurrence",
+            json!({"id":id,"frequency":"daily","interval":interval,"start":"2027-01-01","timezone":"UTC"}),
+        )?;
+        let next = preview(&mut ws, true)?;
+        let row = member(&next, id);
+        assert_eq!(row["content_digest"], original["content_digest"]);
+        assert_ne!(row["rule_digest"], rule);
+        rule = row["rule_digest"].clone();
+    }
+    ws.command("delete_tag", json!({"id":tag["id"]}))?;
+    let omitted = preview(&mut ws, false)?;
+    let row = member(&omitted, id);
+    assert_eq!(row["tag_ids"], json!([]));
+    assert_eq!(row.get("rule_digest"), Some(&Value::Null));
+    assert_eq!(row["content_digest"], original["content_digest"]);
+    ws.command("add_step", json!({"id":id,"title":"private step"}))?;
+    let final_preview = preview(&mut ws, true)?;
+    let changed = member(&final_preview, id);
+    assert_ne!(changed["content_digest"], original["content_digest"]);
+    assert_eq!(changed["rule_digest"], rule);
+    assert!(!final_preview.to_string().contains("private"));
     Ok(())
 }
 

@@ -293,9 +293,10 @@ export function listLabel(
   return list.qualifiers?.[lang]?.label ?? labelOf(list, lang);
 }
 export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
+  const groupLabels = data?.category_labels?.groups;
   const { labels: groups, evidence: groupEvidence } = liveChoices(
     data?.groups ?? [],
-    data?.category_labels?.groups[lang],
+    groupLabels?.[lang],
   );
   const { labels: tags, evidence: tagEvidence } = liveChoices(
     data?.tags ?? [],
@@ -325,6 +326,8 @@ export function categoryLabels(data: WorkspaceMeta | null, lang: Lang) {
     groups,
     groupTargets,
     groupEvidence,
+    groupLabel: (id: string, language: Lang) =>
+      groupLabels?.[language]?.[id] ?? groupEvidence(id)?.name,
     lang,
     lists,
     targets,

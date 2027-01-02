@@ -1,12 +1,20 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { attachmentHints, fileSize } from "./file-info";
+import { checkedMembers, type ExportOptions } from "./export-validation";
 import {
   categoryKey,
   categoryLabels,
+  listLabel,
   rowHints,
   useCategoryLabels,
 } from "./category-labels";
-import { call, useText, type Task, type WorkspaceMeta } from "./model";
+import {
+  call,
+  useText,
+  type Lang,
+  type Task,
+  type WorkspaceMeta,
+} from "./model";
 
 type Member = Pick<
   Task,
@@ -21,13 +29,18 @@ type Member = Pick<
   | "due_minute"
   | "deleted"
   | "state"
+  | "completed_at"
+  | "tag_ids"
   | "attachments"
 > & {
   excluded: ("deleted" | "completed")[];
   series_rule: boolean;
+  content_digest: string;
+  rule_digest: string | null;
 };
 export type ExportReport = {
   revision: string;
+  member_count: number;
   tasks: number;
   files: number;
   attachments: number;
@@ -43,20 +56,28 @@ type Difference =
   | "excluded"
   | "reason"
   | "location"
+  | "tags"
+  | "tagNames"
   | "files"
   | "changed"
   | "state"
+  | "completionTime"
   | "rule";
 type Row = {
   id: string;
   task: Member;
   description: string;
-  location: string;
+  location: ReturnType<typeof locationOf>;
   code?: string;
   differences: Difference[];
   fileHints?: ReadonlyMap<string, string>;
 };
-type Comparison = { key: string; options: Options; members: Map<string, Row> };
+type Comparison = {
+  key: string;
+  options: Options;
+  members: Map<string, Row>;
+  tagNames: Map<string, string>;
+};
 export type LastReview = { current: Comparison | null };
 
 // All and purely temporal filters have no stale directory choice to check.
@@ -83,20 +104,42 @@ export async function reviewDirectory(
   return categoryLabels(snapshot, labels.lang);
 }
 
-// Match the visible fields, including the projected deadline when available.
-// Raw times and identifiers are still accessible in the technical disclosure.
-function describe(m: Member, labels: Labels): Row {
-  const t = (zh: string, en: string) => (labels.lang === "en" ? en : zh);
+// Keep the names and both presentations once per referenced list. A previous
+// member can leave the scope just as the language or directory changes.
+function locationOf(m: Member, labels: Labels) {
   const source = m.unassigned ? undefined : labels.listSource(m.list_id);
-  const list = m.unassigned ? undefined : labels.lists.get(m.list_id);
-  if (!m.unassigned && !list)
+  if (!m.unassigned && !source)
     throw new ReviewError("workspace changed since preview");
   const groupId = source?.group_id;
   const group = groupId && labels.groupEvidence(groupId);
-  const qualified = source?.qualifiers?.[labels.lang]?.group_id;
-  const parts: string[] = [];
-  if (group && !qualified) parts.push(t("分组 ", "Group ") + group.label);
-  parts.push(list ? t("清单 ", "List ") + list : t("未归属清单", "Unassigned"));
+  const display = (lang: Lang) => {
+    const en = lang === "en";
+    if (!source) return en ? "Unassigned" : "未归属清单";
+    const list = (en ? "List " : "清单 ") + listLabel(source, lang);
+    if (!group || !groupId || source.qualifiers?.[lang]?.group_id) return list;
+    return (
+      (en ? "Group " : "分组 ") +
+      labels.groupLabel(groupId, lang) +
+      " · " +
+      list
+    );
+  };
+  return {
+    // A translated inbox or a new namesake changing the qualifier isn't a move.
+    key: JSON.stringify([
+      m.list_id,
+      source?.name,
+      groupId,
+      group && group.name,
+    ]),
+    "zh-CN": display("zh-CN"),
+    en: display("en"),
+  };
+}
+
+function describe(m: Member, location: Row["location"], lang: Lang) {
+  const t = (zh: string, en: string) => (lang === "en" ? en : zh);
+  const parts = [location[lang]];
   if (m.planned_date) parts.push(t("计划 ", "Planned ") + m.planned_date);
   if (m.due) {
     const date =
@@ -107,60 +150,82 @@ function describe(m: Member, labels: Labels): Row {
           : m.due.at.replace("T", " ").replace(/(:00)?Z$/, " UTC");
     parts.push(t("截止 ", "Due ") + date);
   }
-  return {
-    id: m.id,
-    task: m,
-    description: parts.join(" · "),
-    // A translated inbox name or a new namesake changing the display
-    // qualifier is not a move. Only compare the underlying path.
-    location: JSON.stringify([
-      m.list_id,
-      source?.name,
-      group && groupId,
-      group && group.name,
-    ]),
-    differences: [],
-    fileHints:
-      m.attachments.length > 1 ? attachmentHints(m.attachments) : undefined,
-  };
+  return parts.join(" · ");
 }
 
 const caption = (row: Row) => row.task.title + " · " + row.description;
-function distinguish(rows: Row[]) {
+export function distinguish(rows: Row[]) {
   const hints = rowHints(rows, (row) => categoryKey(caption(row)));
   for (const row of rows) row.code = hints.get(row.id);
 }
 
-function collect(report: ExportReport, labels: Labels, ids?: string[]) {
-  const requested = ids && new Set(ids);
-  const rows = report.members.map((m) => {
-    if (requested && !requested.delete(m.id))
-      throw new ReviewError("invalid_selection");
-    return describe(m, labels);
+function collect(report: ExportReport, labels: Labels, options: ExportOptions) {
+  const locations = new Map<string, Row["location"]>();
+  return checkedMembers<Row>(report, labels, options, (m) => {
+    let location = locations.get(m.list_id);
+    if (!location) {
+      location = locationOf(m, labels);
+      locations.set(m.list_id, location);
+    }
+    return {
+      id: m.id,
+      task: m,
+      description: describe(m, location, labels.lang),
+      location,
+      differences: [],
+      fileHints:
+        m.attachments.length > 1 ? attachmentHints(m.attachments) : undefined,
+    };
   });
-  if (requested?.size) throw new ReviewError("invalid_selection");
-  return rows;
 }
 
 export function memberRows(
   report: ExportReport,
   labels: Labels,
-  ids?: string[],
+  options: ExportOptions,
 ) {
-  const rows = collect(report, labels, ids);
+  const rows = collect(report, labels, options);
   distinguish(rows);
   return rows;
 }
 
-function compare(row: Row, old: Row, options: Options, previous: Options) {
+function compare(
+  row: Row,
+  old: Row,
+  options: Options,
+  tagNames: Map<string, string>,
+  last: Comparison,
+) {
   const { task: m, differences: diff } = row,
-    before = old.task;
+    before = old.task,
+    previous = last.options;
   if (m.excluded.length && !before.excluded.length) diff.push("excluded");
   else if (!m.excluded.length && before.excluded.length) diff.push("included");
   else if (m.excluded.join() !== before.excluded.join()) diff.push("reason");
-  else if (m.state !== before.state || m.deleted !== before.deleted)
+  // Exclusion already explains a matching state transition. A different
+  // state change or a new completion time can coexist with an option change.
+  if (
+    (m.state !== before.state &&
+      m.excluded.includes("completed") ===
+        before.excluded.includes("completed")) ||
+    (m.deleted !== before.deleted &&
+      m.excluded.includes("deleted") === before.excluded.includes("deleted"))
+  )
     diff.push("state");
-  if (row.location !== old.location) diff.push("location");
+  if (m.state === before.state && m.completed_at !== before.completed_at)
+    diff.push("completionTime");
+  if (row.location.key !== old.location.key) diff.push("location");
+  if (m.tag_ids.length || before.tag_ids.length) {
+    const was = new Set(before.tag_ids);
+    if (m.tag_ids.length !== was.size || m.tag_ids.some((id) => !was.has(id)))
+      diff.push("tags");
+    if (
+      m.tag_ids.some(
+        (id) => was.has(id) && tagNames.get(id) !== last.tagNames.get(id),
+      )
+    )
+      diff.push("tagNames");
+  }
   // The host only reports attachments/rules for included tasks when
   // requested. Missing evidence on either side cannot establish a change.
   if (!m.excluded.length && !before.excluded.length) {
@@ -182,46 +247,43 @@ function compare(row: Row, old: Row, options: Options, previous: Options) {
     if (
       options.include_series &&
       previous.include_series &&
-      m.series_rule !== before.series_rule
+      m.rule_digest !== before.rule_digest
     )
       diff.push("rule");
   }
-  if (
-    m.version !== before.version &&
-    (!diff.length ||
-      m.title !== before.title ||
-      m.planned_date !== before.planned_date ||
-      JSON.stringify(m.due) !== JSON.stringify(before.due))
-  )
-    diff.push("changed");
+  if (m.content_digest !== before.content_digest) diff.push("changed");
 }
 
 export function reviewMembers(
   report: ExportReport,
   labels: Labels,
   key: string,
-  options: Options,
+  options: ExportOptions,
   last: Comparison | null,
-  ids?: string[],
 ) {
-  const rows = collect(report, labels, ids);
+  const rows = collect(report, labels, options);
   const members = new Map<string, Row>();
+  const tagNames = new Map<string, string>();
   const changes: Row[] = [];
   let added = 0,
     removed = 0,
     projected = 0;
   for (const row of rows) {
     members.set(row.id, row);
+    for (const id of row.task.tag_ids) {
+      if (!tagNames.has(id)) tagNames.set(id, labels.tagEvidence(id)!.name);
+    }
     if (!last) continue;
     const before = last.members.get(row.id);
     if (before) {
-      compare(row, before, options, last.options);
+      compare(row, before, options, tagNames, last);
       // A changed option can include or exclude an otherwise identical task.
       // Count that decision once, separately from underlying edits.
       if (
-        row.task.version === before.task.version &&
-        row.location === before.location &&
-        row.task.excluded.join() !== before.task.excluded.join()
+        row.differences.length === 1 &&
+        row.task.excluded.join() !== before.task.excluded.join() &&
+        row.task.state === before.task.state &&
+        row.task.deleted === before.task.deleted
       )
         projected++;
     } else {
@@ -235,7 +297,11 @@ export function reviewMembers(
   if (last)
     for (const before of last.members.values()) {
       if (!members.has(before.id)) {
-        changes.push({ ...before, differences: ["removed"] });
+        changes.push({
+          ...before,
+          description: describe(before.task, before.location, labels.lang),
+          differences: ["removed"],
+        });
         removed++;
       }
     }
@@ -248,7 +314,7 @@ export function reviewMembers(
     projected,
     changed: changes.length - added - removed - projected,
     optionsChanged: !!last && key !== last.key,
-    comparison: { key, options, members },
+    comparison: { key, options, members, tagNames },
   };
 }
 export type Review = ReturnType<typeof reviewMembers>;
@@ -354,7 +420,10 @@ export function Members({
     excluded: t("本次排除", "Now excluded"),
     reason: t("排除原因已变化", "Exclusion reason changed"),
     location: t("归属已变化", "Location changed"),
+    tags: t("标签关联已变化", "Assigned tags changed"),
+    tagNames: t("标签名称已变化", "Tag names changed"),
     state: t("状态已变化", "Status changed"),
+    completionTime: t("完成时间已变化", "Completion time changed"),
     files: t("附件已变化", "Attachments changed"),
     rule: t("重复规则已变化", "Recurrence changed"),
     changed: t("内容已更新", "Updated"),

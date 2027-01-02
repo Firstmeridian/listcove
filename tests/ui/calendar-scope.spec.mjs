@@ -220,6 +220,7 @@ async function exportOne(app, row, query, automatic = false) {
     query,
   };
   expect.soft(counts).toEqual({
+    member_count: 1,
     tasks: 1,
     files: 1,
     revision,

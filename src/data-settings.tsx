@@ -1,3 +1,4 @@
+import { InvalidExportReport, previewRevision } from "./export-validation";
 import {
   ExportReview,
   ReviewError,
@@ -227,7 +228,15 @@ function ExportPanel({
       // after another workspace has been adopted.
       const changedOwner = message === "workspace_changed";
       if (!feedback.current() && !changedOwner) return;
-      if (destination && !isRefusal(e)) {
+      if (e instanceof InvalidExportReport) {
+        setPreview(null);
+        setError(
+          t(
+            "导出预览信息不完整或不一致，请重新预览。",
+            "The export preview is incomplete or inconsistent. Preview it again.",
+          ),
+        );
+      } else if (destination && !isRefusal(e)) {
         if (feedback.current()) setError(fileWriteMessage(e, destination, t));
       } else if (e instanceof ScopeClockChanged) {
         setPreview(null);
@@ -256,7 +265,9 @@ function ExportPanel({
           "changed",
         );
       } else if (message === "workspace changed since preview") {
-        setOutdated(data.revision);
+        // Only an explicit writer refusal proves the current revision
+        // stale. A mismatched preview may itself be incomplete.
+        if (isRefusal(e)) setOutdated(data.revision);
         refresh();
         setError(
           t(
@@ -470,7 +481,7 @@ function ExportPanel({
               const directory = await reviewDirectory(
                 data,
                 labels,
-                result.revision,
+                previewRevision(result),
                 directoryChoice,
               );
               ensureCurrent();
@@ -480,7 +491,6 @@ function ExportPanel({
                 key,
                 options,
                 lastReview.current,
-                scope === "selected" ? (selected ?? undefined) : undefined,
               );
               lastReview.current = review.comparison;
               setPreview({ binding, report: result, review });

@@ -2,6 +2,7 @@
 //! disclosure of omitted history, conflicts and shared presentation settings.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
 const TASK_FIELDS: &[&str] = &[
     "id",
     "list_id",
@@ -38,8 +39,23 @@ const MEMBER_FIELDS: &[&str] = &[
     "due_minute",
     "deleted",
     "state",
+    "completed_at",
+    "tag_ids",
     "attachments",
 ];
+
+// Compare the effective business values, not operation IDs or modification
+// times. Stream the projected values directly without cloning notes or steps.
+// These local comparison aids never authorize writing or enter portable JSON.
+fn preview_digest(value: impl serde::Serialize, notes: &str) -> Result<String> {
+    let mut hash = Sha256::new();
+    // The JSON object/array is self-delimiting. Append the final UTF-8
+    // field directly, without another escaping pass over large notes.
+    serde_json::to_writer(&mut hash, &value)?;
+    hash.update(notes.as_bytes());
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 const CATEGORY_FIELDS: &[&str] = &["id", "name", "group_id", "deleted"];
 const SOURCE_FIELDS: &[&str] = &[
     "id",
@@ -281,7 +297,8 @@ impl Workspace {
 
         // One scope query per command. Decide inclusion and file/rule policy
         // once, then project either review rows or portable task records.
-        let mut projected = Vec::with_capacity(rows.len());
+        let member_count = rows.len();
+        let mut projected = Vec::with_capacity(member_count);
         let mut included = 0usize;
         let mut list_ids = BTreeSet::new();
         let mut tag_ids = BTreeSet::new();
@@ -304,9 +321,32 @@ impl Workspace {
             }
             if preview {
                 let series_rule = keep && include_series && !row["recurrence"].is_null();
+                let rule_digest = series_rule
+                    .then(|| preview_digest(&row["recurrence"], ""))
+                    .transpose()?;
+                // Raw date/time intents only. A timezone change may change
+                // due_day or due_minute without changing the exported task.
+                let content_digest = preview_digest(
+                    [
+                        &row["title"],
+                        &row["priority"],
+                        &row["planned_date"],
+                        &row["due"],
+                        &row["reminder"],
+                        &row["steps"],
+                    ],
+                    string(&row, "notes")?,
+                )?;
                 row.as_object_mut()
                     .context("invalid task")?
                     .retain(|k, _| MEMBER_FIELDS.contains(&k.as_str()));
+                // Older rows may omit nullable properties. On the wire,
+                // explicit absence and a truncated receipt must differ.
+                for key in ["planned_date", "due", "completed_at"] {
+                    if row.get(key).is_none() {
+                        row[key] = Value::Null;
+                    }
+                }
                 let mut excluded = Vec::new();
                 if deleted {
                     excluded.push(Value::from("deleted"));
@@ -316,6 +356,8 @@ impl Workspace {
                 }
                 row["excluded"] = Value::Array(excluded);
                 row["series_rule"] = series_rule.into();
+                row["content_digest"] = content_digest.into();
+                row["rule_digest"] = rule_digest.into();
             } else {
                 row.as_object_mut().context("invalid task")?.retain(|k, _| {
                     TASK_FIELDS.contains(&k.as_str()) && (include_series || k != "recurrence")
@@ -354,7 +396,8 @@ impl Workspace {
         }
         if preview {
             let mut report = json!({
-                "tasks":included, "files":attachments.len(), "attachments":references,
+                "member_count":member_count, "tasks":included,
+                "files":attachments.len(), "attachments":references,
                 "revision":self.sync_heads()?
             });
             report["members"] = Value::Array(projected);

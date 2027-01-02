@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useCategoryLabels } from "./category-labels";
-import { Members, memberRows, type ExportReport } from "./export-members";
+import {
+  Members,
+  memberRows,
+  distinguish,
+  type ExportReport,
+} from "./export-members";
+import { previewRevision } from "./export-validation";
 import { scopeOwner } from "./filter-scope";
 import { call, errorMessage, useText, type WorkspaceMeta } from "./model";
 
@@ -105,28 +111,40 @@ function Reader({
     if (!current?.rows) return;
     if (current.ids === ids) return current.rows;
     const included = new Set(ids);
-    const members = current.rows.filter((m) => included.has(m.task.id));
+    const members = [];
+    for (const row of current.rows) {
+      if (included.has(row.task.id)) members.push({ ...row });
+    }
     if (members.length !== ids.length) return;
+    // Only the surviving captions can still collide. Preserve the original
+    // snapshot and reuse its task data without another host request.
+    distinguish(members);
     return members;
   }, [current, ids]);
   useEffect(() => {
     if (rows || error) return;
     let active = true;
-    void call<ExportReport>("preview_export", {
-      ...scopeOwner(data),
+    const options = {
       scope: "selected",
       ids,
       include_completed: true,
       include_deleted: true,
+      include_attachments: false,
+      include_series: false,
+    };
+    void call<ExportReport>("preview_export", {
+      ...scopeOwner(data),
+      ...options,
     })
       .then((report) => {
         if (!active) return;
-        if (report.revision !== data.revision) throw Error("stale_version");
+        if (previewRevision(report) !== data.revision)
+          throw Error("stale_version");
         setResult({
           data,
           ids,
           lang: labels.lang,
-          rows: memberRows(report, labels, ids),
+          rows: memberRows(report, labels, options),
         });
       })
       .catch((e) => {

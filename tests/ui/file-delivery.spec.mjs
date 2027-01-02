@@ -401,3 +401,63 @@ for (const shared of [true, false]) {
     },
   );
 }
+
+for (const restored of [false, true]) {
+  test(
+    "已落盘后旧窗口的异常回执不能泄露路径 · " +
+      (restored ? "原工作区换写入者" : "切换工作区"),
+    async ({ app }) => {
+      const { call, directory, files } = app;
+      const { id } = await call("save_task", { task: { title: "原有工作" } });
+      const backup = join(directory, "writer.lcb");
+      if (restored) await call("backup", { path: backup });
+      const owner = await app.owner();
+      const page = await app.openWindow();
+      try {
+        await jump(page, "data");
+        await preview(page);
+        const original = (files.save = join(directory, "原库私有路径.json"));
+        await page.evaluate(() => {
+          const transport = window.listcoveTestTransport;
+          window.listcoveTestTransport = async (cmd, args) => {
+            const reply = await transport(cmd, args);
+            if (cmd === "dispatch" && args.op === "file_export") {
+              window.listcoveTestTransport = transport;
+              reply.result = null;
+            }
+            return reply;
+          };
+        });
+        const late = app.holdNextReply("file_export", () => true, page);
+        try {
+          await save(page).click();
+          await late.received;
+          expect(await fileIds(original)).toEqual([id]);
+          await app.restart(true, { keepOtherWindows: true });
+          if (restored) await call("restore_backup", { path: backup });
+          const next = await app.owner();
+          expect(next.expected_writer_id).not.toBe(owner.expected_writer_id);
+          expect(
+            next.expected_workspace_id === owner.expected_workspace_id,
+          ).toBe(restored);
+          const read = app.observeReply("workspace_meta", () => true, page);
+          await app.notify(page);
+          await read;
+          await expect(save(page)).toHaveCount(0);
+        } finally {
+          late.release();
+        }
+        await late.delivered;
+        const newer = (files.save = join(directory, "本次写出.json"));
+        await preview(page);
+        await write(app, page);
+        await expect(status(page)).toContainText(newer);
+        await expect(box(page)).not.toContainText("原库私有路径");
+        expect(await fileIds(newer)).toEqual(restored ? [id] : []);
+        expect(app.requests("file_export", page)).toHaveLength(2);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+}

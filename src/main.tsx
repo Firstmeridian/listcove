@@ -1,3 +1,4 @@
+import { CategoryCreations } from "./category-creations";
 import {
   categoryLabels,
   CategoryLabels,
@@ -320,6 +321,8 @@ function Workspace({
   const key = JSON.stringify([workspace, query]);
   const currentIdentity = useRef(""),
     requested = useRef(0),
+    waitingGroup = useRef(0),
+    [groupRead, setGroupRead] = useState(0),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // A reload replaces the JS realm, not the native writer. The first
   // read follows a single barrier shared by concurrent startup refreshes.
@@ -355,6 +358,12 @@ function Workspace({
         result.revision,
       ]);
       if (n !== requested.current) return;
+      // A refused group choice needs a fresh directory even when the
+      // revision is unchanged. An older in-flight read cannot satisfy it.
+      if (waitingGroup.current && n >= waitingGroup.current) {
+        waitingGroup.current = 0;
+        setGroupRead(n);
+      }
       setLoadError("");
       // A notification may already have produced the matching revision.
       // A successful post-close read also settles an unchanged workspace.
@@ -407,6 +416,7 @@ function Workspace({
     page === "data" || !!operations.get("restore_backup").uncertain,
     data ? scopeOwner(data) : undefined,
   );
+  const categoryCreations = useMemo(() => new CategoryCreations(), [workspace]);
   const board = useBoardWrites(workspace, refresh);
   const taskRead = useTaskRead(
     taskPage && !unavailable ? query : null,
@@ -1156,8 +1166,19 @@ function Workspace({
                     write={board.run}
                     key={workspace}
                     data={data}
-                    updated={saved}
-                    refresh={refresh}
+                    groupRead={groupRead}
+                    awaitGroupRead={() =>
+                      sameWorkspace(latestMeta.current, data)
+                        ? (waitingGroup.current = requested.current + 1)
+                        : 0
+                    }
+                    creations={categoryCreations}
+                    updated={() => {
+                      if (sameWorkspace(latestMeta.current, data)) saved();
+                    }}
+                    refresh={() => {
+                      if (sameWorkspace(latestMeta.current, data)) refresh();
+                    }}
                   />
                 )}
                 {page === "settings" && (

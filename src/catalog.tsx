@@ -1,14 +1,20 @@
+import type { CategoryCreations, CategoryKind } from "./category-creations";
 import type { BoardWrite } from "./board-writes";
 import { DraftChoice, useDraftInput, useCategorySelect } from "./controls";
 import { useQueryRead } from "./query-read";
 import { scopeOwner } from "./filter-scope";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Pencil, Trash2, Tags, Folder, FolderTree } from "lucide-react";
 import {
   available,
-  call,
   errorMessage,
-  isRefusal,
   trimName,
   useText,
   type StoredCategory,
@@ -173,12 +179,15 @@ function ConflictChoice({
 // Only an explicit destination depends on the group label. Keep a separate
 // disabled option until the user selects again, even if the name changes back.
 const reselect = "review-group";
+const checkingGroup = "checking-group";
 function useDestination(
   targets: ReadonlyMap<string, string>,
   original?: string | null,
+  resumed?: { request: { group_id?: string }; destination?: string },
 ) {
   const [choice, setChoice] = useState<{ id: string; label?: string }>({
-    id: "",
+    id: resumed?.request.group_id ?? "",
+    label: resumed?.destination,
   });
   const id = choice.id;
   const stale =
@@ -231,10 +240,12 @@ function GroupSelect({
       <option value="">{t("无分组", "Ungrouped")}</option>
       {Array.from(ids, (id) => (
         <option key={id} disabled={!groups.has(id)} value={id}>
-          {id === reselect
-            ? t("分组已更改，请重新选择", "Group changed. Select again.")
-            : (groups.get(id) ??
-              t("分组已删除，请重新选择", "Group deleted. Choose another."))}
+          {id === checkingGroup
+            ? t("等待刷新分组", "Waiting for group refresh")
+            : id === reselect
+              ? t("分组已更改，请重新选择", "Group changed. Select again.")
+              : (groups.get(id) ??
+                t("分组已删除，请重新选择", "Group deleted. Choose another."))}
         </option>
       ))}
     </select>
@@ -242,11 +253,17 @@ function GroupSelect({
 }
 
 export function Catalog({
+  creations,
+  groupRead,
+  awaitGroupRead,
   write,
   data,
   updated,
   refresh,
 }: {
+  creations: CategoryCreations;
+  groupRead: number;
+  awaitGroupRead: () => number;
   data: WorkspaceMeta;
   write: BoardWrite;
   updated: () => void;
@@ -254,11 +271,34 @@ export function Catalog({
 }) {
   const t = useText(),
     labels = useCategoryLabels();
-  const [kind, setKind] = useState<"tag" | "list" | "group">("tag"),
+  const attempts = useSyncExternalStore(
+    creations.subscribe,
+    creations.snapshot,
+  );
+  const [kind, setKind] = useState<CategoryKind>(
+      () =>
+        (["tag", "list", "group"] as const).find(
+          (k) => attempts[k]?.phase === "retry",
+        ) ??
+        (["tag", "list", "group"] as const).find((k) => attempts[k]) ??
+        "tag",
+    ),
     [q, setQ] = useState(""),
     [names, setNames] = useState({ tag: "", list: "", group: "" }),
-    [listGroup, setGroup] = useDestination(labels.groupTargets);
-  const name = names[kind],
+    [listGroup, setGroup] = useDestination(
+      labels.groupTargets,
+      undefined,
+      attempts.list,
+    );
+  const attempt = attempts[kind];
+  const retry = attempt?.phase === "retry";
+  const sending = attempt?.phase === "sending";
+  const refused = attempt?.phase === "refused" ? attempt.message : undefined;
+  const waiting =
+    attempt?.phase === "refused" &&
+    attempt.after !== undefined &&
+    groupRead < attempt.after;
+  const name = attempt?.request.name ?? names[kind],
     group = kind === "list" ? listGroup : "";
   const setName = (text: string) =>
     setNames((previous) => ({ ...previous, [kind]: text }));
@@ -273,8 +313,7 @@ export function Catalog({
     ),
     [remove, setRemove] = useState<Reviewed>();
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [retry, setRetry] = useState<Record<string, unknown>>();
+    [error, setError] = useState("");
   const nameInput = useDraftInput(name);
   const searchInput = useDraftInput(q);
   const renameInput = useDraftInput(newName);
@@ -451,36 +490,38 @@ export function Catalog({
     "分类已更改，请核对后再试。",
     "This category changed. Review it before trying again.",
   );
+  // Block the refused choice immediately. Offer a new one only from a
+  // successful read issued after the refusal, even at the same revision.
+  useLayoutEffect(() => {
+    if (
+      !waiting &&
+      kind === "list" &&
+      group &&
+      labels.groups.has(group) &&
+      (refused === "stale_version" || refused === "not_found")
+    )
+      setGroup(reselect);
+  }, [kind, group, refused, labels, waiting]);
   const run = async (
-    op: CatalogWrite,
+    op: Exclude<CatalogWrite, `create_${string}`>,
     input: Record<string, unknown>,
     retire?: () => void,
   ) => {
     if (busy) return;
-    const creating =
-      op === "create_tag" || op === "create_list" || op === "create_group";
     setBusy(true);
     setError("");
     try {
-      const request = { ...input, ...scopeOwner(data) };
-      if (creating) await call(op, request);
-      else {
-        const result = await write(op, request);
-        if (result !== "saved") {
-          if (result === "checking") {
-            retire?.();
-            if (op.startsWith("delete_")) setRemove(undefined);
-            if (op.startsWith("rename_")) setRetired(true);
-          }
-          return;
+      const result = await write(op, { ...input, ...scopeOwner(data) });
+      if (result !== "saved") {
+        if (result === "checking") {
+          retire?.();
+          if (op.startsWith("delete_")) setRemove(undefined);
+          if (op.startsWith("rename_")) setRetired(true);
         }
+        return;
       }
       retire?.();
       updated();
-      if (creating) {
-        setRetry(undefined);
-        setName("");
-      }
       if (op.startsWith("rename_")) finishEdit();
       if (op.startsWith("delete_")) {
         focus.current = "search";
@@ -488,14 +529,6 @@ export function Catalog({
       }
     } catch (e) {
       const message = errorMessage(e);
-      if (creating) {
-        if (!isRefusal(e)) {
-          setRetry(input);
-          refresh();
-          return;
-        }
-        setRetry(undefined);
-      }
       if (message === "workspace_changed") {
         retire?.();
         refresh();
@@ -503,26 +536,6 @@ export function Catalog({
           t(
             "工作区已切换，本次操作未执行。",
             "Workspace changed. Nothing was applied.",
-          ),
-        );
-      } else if (creating && message.startsWith("invalid_field: name")) {
-        setError(
-          t(
-            "名称不能为空，且不能超过 2048 字节。",
-            "Enter a name up to 2048 bytes.",
-          ),
-        );
-      } else if (creating && message === "not_found") {
-        refresh();
-        setError(
-          t("分组已删除，请重新选择。", "Group deleted. Choose another."),
-        );
-      } else if (creating && message === "stale_version") {
-        refresh();
-        setError(
-          t(
-            "分类已更改，请核对分组后再试。",
-            "The category changed. Review the group and try again.",
           ),
         );
       } else if (/stale_version|not_found|category_conflict/.test(message)) {
@@ -537,6 +550,33 @@ export function Catalog({
     } finally {
       setBusy(false);
     }
+  };
+  const creationError = (message: string) => {
+    if (message.startsWith("invalid_field: name"))
+      return t(
+        "名称不能为空，且不能超过 2048 字节。",
+        "Enter a name up to 2048 bytes.",
+      );
+    if (message === "not_found")
+      return t("分组已删除，请重新选择。", "Group deleted. Choose another.");
+    if (message === "stale_version")
+      return t(
+        "分类已更改，请核对分组后再试。",
+        "The category changed. Review the group and try again.",
+      );
+    if (message === "workspace_changed")
+      return t(
+        "工作区已切换，本次操作未执行。",
+        "Workspace changed. Nothing was applied.",
+      );
+    return t(
+      "无法创建，请核对输入后再试。",
+      "Could not create. Check the input and try again.",
+    );
+  };
+  const revise = (text: string) => {
+    if (attempt?.phase === "refused") creations.dismiss(kind, attempt);
+    setName(text);
   };
   const selectKind = (k: typeof kind) => {
     if (k === kind) return;
@@ -580,6 +620,17 @@ export function Catalog({
     { view: "all" },
     data.revision,
   );
+  const pendingHint = (id: CategoryKind) => {
+    if (id === kind) return;
+    switch (attempts[id]?.phase) {
+      case "sending":
+        return t("正在创建…", "Creating…");
+      case "retry":
+        return t("创建结果尚未确认", "Creation is unconfirmed");
+      case "refused":
+        return t("未能创建，输入已保留", "Creation failed. Input retained.");
+    }
+  };
   return (
     <div className="page-stack">
       <div className="segmented help-anchor">
@@ -594,10 +645,12 @@ export function Catalog({
             key={id}
             type="button"
             aria-pressed={kind === id}
-            disabled={busy || !!retry}
+            title={pendingHint(id)}
+            disabled={busy}
             onClick={() => selectKind(id)}
           >
             {text}
+            {attempts[id] && kind !== id && <span aria-hidden="true"> ·</span>}
           </button>
         ))}
         <CategoryHelp />
@@ -606,31 +659,58 @@ export function Catalog({
         className="panel inline wrap category-create"
         onSubmit={(e) => {
           e.preventDefault();
-          if (retry) void run(`create_${kind}`, retry);
-          else if (trimName(name) && !missingGroup(group))
-            void run(`create_${kind}`, {
-              name,
-              idempotency_key: crypto.randomUUID(),
-              ...(kind === "list" && group
-                ? { group_id: group, ...labels.forLists([], group) }
-                : {}),
-            });
+          if (
+            busy ||
+            sending ||
+            waiting ||
+            (!retry && (!trimName(name) || missingGroup(group)))
+          )
+            return;
+          setError("");
+          void creations.submit(
+            kind,
+            attempt,
+            () => {
+              // The submitted name is now displayed from the request, including
+              // after a remount. Only a validated receipt or explicit discard
+              // removes it. Other tabs retain their local drafts.
+              setName("");
+              return {
+                request: {
+                  ...scopeOwner(data),
+                  name,
+                  idempotency_key: crypto.randomUUID(),
+                  ...(group && {
+                    group_id: group,
+                    ...labels.forLists([], group),
+                  }),
+                },
+                destination: group ? labels.groupTargets.get(group) : undefined,
+              };
+            },
+            updated,
+            refresh,
+            awaitGroupRead,
+          );
         }}
       >
         <input
           key={kind}
           {...nameInput}
-          disabled={busy || !!retry}
+          disabled={busy || sending || retry || waiting}
           placeholder={category.title}
           aria-label={category.title}
           required
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => revise(e.target.value)}
         />
         {kind === "list" && (
           <GroupSelect
-            value={group}
-            change={setGroup}
-            disabled={busy || !!retry}
+            value={waiting ? checkingGroup : group}
+            change={(id) => {
+              if (attempt?.phase === "refused") revise(name);
+              setGroup(id);
+            }}
+            disabled={busy || sending || retry || waiting}
           />
         )}
         <button
@@ -638,34 +718,51 @@ export function Catalog({
           className="primary"
           {...guard(() =>
             retry
-              ? [kind, "retry"]
+              ? [kind, "retry", attempt.request.idempotency_key]
               : [kind, name, group, labels.groupTargets.get(group)],
           )}
           disabled={
-            busy || (!retry && (missingGroup(group) || !trimName(name)))
+            busy ||
+            sending ||
+            waiting ||
+            (!retry && (missingGroup(group) || !trimName(name)))
           }
         >
-          {retry ? t("重试创建", "Retry creation") : t("创建", "Create")}
+          {sending
+            ? t("正在创建…", "Creating…")
+            : retry
+              ? t("重试创建", "Retry creation")
+              : t("创建", "Create")}
         </button>
         {retry && (
           <>
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                setRetry(undefined);
-                setName("");
-              }}
+              {...guard(
+                () => [kind, "discard", attempt.request.idempotency_key],
+                () => creations.dismiss(kind, attempt),
+              )}
             >
               {t("放弃重试", "Stop retrying")}
             </button>
             <p className="meta" role="alert">
               {t(
-                "创建结果尚未确认。可在此页安全重试。放弃重试或离开后，请先核对已有分类再新建。",
-                "Creation is unconfirmed. You can retry safely here. If you stop retrying or leave, check existing categories before creating another.",
+                "创建结果尚未确认。可安全重试原请求。放弃重试后，请先核对已有分类再新建。",
+                "Creation is unconfirmed. Retry the original request safely. If you stop retrying, check existing categories before creating another.",
               )}
             </p>
           </>
+        )}
+        {refused && (
+          <p className="error" role="alert">
+            {waiting
+              ? t(
+                  "分类已更改，请等待分组刷新。如刷新失败，请重试。",
+                  "The category changed. Wait for the groups to refresh. Retry if the refresh fails.",
+                )
+              : creationError(refused)}
+          </p>
         )}
       </form>
       <input

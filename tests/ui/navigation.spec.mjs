@@ -71,7 +71,15 @@ test("分类创建等待回执，后续编辑保留另一份创建草稿", async
   await delayed.received;
   try {
     await expect(input).toBeDisabled();
-    await expect(button(page, "分组")).toBeDisabled();
+    await expect(button(page, "正在创建…")).toBeDisabled();
+    await button(page, "分组").click();
+    await page.getByLabel("新分组名称").fill("独立的分组草稿");
+    await button(page, "标签").click();
+    await expect(input).toHaveValue("一次提交");
+    await expect(input).toBeDisabled();
+    await expect(button(page, "正在创建…")).toBeDisabled();
+    expect(app.requests("create_tag")).toHaveLength(1);
+    expect(app.requests("create_group")).toHaveLength(0);
   } finally {
     delayed.release();
   }
@@ -85,6 +93,8 @@ test("分类创建等待回执，后续编辑保留另一份创建草稿", async
   const search = page.getByRole("searchbox", { name: "搜索标签" });
   await search.fill("不存在");
   await expect(page.locator("section.rows")).toContainText("没有匹配的结果");
+  await button(page, "分组").click();
+  await expect(page.getByLabel("新分组名称")).toHaveValue("独立的分组草稿");
 });
 
 test("分类帮助可悬停阅读、按键关闭，窄窗触控可固定和收起", async ({

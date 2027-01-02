@@ -367,16 +367,19 @@ export function SaveFeedback({
           <ol className="page-stack">
             {items.map((item) => {
               const { state, number } = item;
+              const label = "save-result-" + number;
+              const description =
+                label + " " + label + "-where " + label + "-status";
               const input =
                 item.state !== "saved" ? item.draft.intent : undefined;
               return (
                 <li className="section-body" key={number}>
-                  <bdi>
+                  <bdi id={label}>
                     {item.state === "saved"
                       ? item.title
                       : item.draft.intent.title}
                   </bdi>
-                  <div className="meta">
+                  <div className="meta" id={label + "-where"}>
                     {[
                       item.destination,
                       item.planned_date &&
@@ -394,6 +397,7 @@ export function SaveFeedback({
                       .join(" · ")}
                   </div>
                   <p
+                    id={label + "-status"}
                     className="meta"
                     role={
                       state === "refused" || state === "unknown"
@@ -434,12 +438,16 @@ export function SaveFeedback({
                   {state !== "pending" && (
                     <div className="actions">
                       {item.state === "unknown" && (
-                        <button onClick={() => void inbox.retry(item, refresh)}>
+                        <button
+                          aria-describedby={description}
+                          onClick={() => void inbox.retry(item, refresh)}
+                        >
                           {t("重试上次保存", "Retry previous save")}
                         </button>
                       )}
                       {item.state === "refused" && (
                         <button
+                          aria-describedby={description}
                           aria-haspopup="dialog"
                           onClick={() => {
                             setOpen(false);
@@ -450,6 +458,7 @@ export function SaveFeedback({
                         </button>
                       )}
                       <button
+                        aria-describedby={description}
                         onClick={() => {
                           if (items.length === 1) setOpen(false);
                           inbox.dismiss(item);

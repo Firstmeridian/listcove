@@ -387,6 +387,9 @@ test("连续关闭三次，较早拒绝与两笔成功逐笔交付，不打断�
   await expect(rows.nth(0)).toContainText("标题过长");
   for (const [i, name] of ["后发甲", "后发乙"].entries()) {
     await expect(rows.nth(i + 1)).toContainText(name);
+    await expect(button(rows.nth(i + 1), "知道了")).toHaveAccessibleDescription(
+      new RegExp(name + ".*第 " + (i + 2) + " 笔"),
+    );
     await expect(rows.nth(i + 1)).toContainText("本机已保存");
     await expect(rows.nth(i + 1)).toContainText(
       app.requests("save_task")[i + 1].task.planned_date,

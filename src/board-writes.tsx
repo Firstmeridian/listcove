@@ -1,10 +1,11 @@
 import { X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { useId, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { checkedAction, Unconfirmed, type BoardAction } from "./checked-action";
 import { type WorkspaceOwner } from "./filter-scope";
 import { call, errorMessage, useText, type WorkspaceMeta } from "./model";
-import { readTaskState } from "./task-command";
+import { readTaskState, taskRow } from "./task-command";
+import { identityCodes, listLabel } from "./category-labels";
 
 type Kind = "task" | "view" | "list" | "tag" | "group";
 type Entry = {
@@ -13,7 +14,7 @@ type Entry = {
   owner: WorkspaceOwner;
   phase: "sending" | "checking" | "failed" | "read";
   uncertain?: Unconfirmed;
-  observed?: string;
+  observed?: Observation;
 };
 type Request = WorkspaceOwner & Record<string, unknown>;
 type Text = ReturnType<typeof useText>;
@@ -37,22 +38,31 @@ function kindOf(op: BoardAction, input: Request): Kind {
   return kind;
 }
 
+// Keep a small snapshot of the checked facts. Re-render it in the active
+// language without retaining a full task or re-querying a newer directory.
+type Observation =
+  | {
+      kind: "task";
+      title: string;
+      deleted: boolean;
+      completed: boolean;
+      important: boolean;
+    }
+  | { kind: "category"; labels: [string, string]; deleted: boolean }
+  | { kind: "view"; labels: [string, string]; sort?: string };
+
 // This read is a statement about current facts, never proof of who
 // changed them. It follows retirement even if a notification arrived.
-async function observe({ kind, id, owner }: Entry, t: Text) {
+async function observe({ kind, id, owner }: Entry): Promise<Observation> {
   if (kind === "task") {
     const task = await readTaskState({ id, ...owner });
-    return [
-      task.title,
-      task.deleted
-        ? t("在回收站", "In Trash")
-        : task.state === "completed"
-          ? t("已完成", "Completed")
-          : t("未完成", "Open"),
-      task.priority === "important"
-        ? t("重要", "Important")
-        : t("普通", "Normal"),
-    ].join(" · ");
+    return {
+      kind,
+      title: task.title,
+      deleted: task.deleted,
+      completed: task.state === "completed",
+      important: task.priority === "important",
+    };
   }
   const data = await call<WorkspaceMeta>("workspace_meta", owner);
   if (
@@ -63,21 +73,56 @@ async function observe({ kind, id, owner }: Entry, t: Text) {
   const categories =
     kind === "group" ? data.groups : kind === "tag" ? data.tags : data.lists;
   const item = categories.find((row) => row.id === id);
-  if (!item) throw Error("invalid_category_receipt");
-  if (item.deleted) return item.name + " · " + t("已删除", "Deleted");
-  if (kind !== "view")
-    return item.name + " · " + t("当前仍在分类中", "Currently in the catalog");
+  if (
+    !item ||
+    typeof item.name !== "string" ||
+    typeof item.deleted !== "boolean"
+  )
+    throw Error("invalid_category_receipt");
+  const label = (lang: "en" | "zh-CN") => {
+    if (item.deleted) return item.name;
+    if (kind === "tag") return data.category_labels?.tags[id] ?? item.name;
+    if (kind === "group")
+      return data.category_labels?.groups[lang][id] ?? item.name;
+    return listLabel(item, lang);
+  };
+  const labels: [string, string] = [label("zh-CN"), label("en")];
+  if (item.deleted || kind !== "view")
+    return { kind: "category", labels, deleted: item.deleted };
   const view = data.views.find((row) => row.id === id);
+  return { kind, labels, sort: view?.sort };
+}
+function describe(observed: Observation, t: Text) {
+  if (observed.kind === "task") {
+    return [
+      observed.title,
+      observed.deleted
+        ? t("在回收站", "In Trash")
+        : observed.completed
+          ? t("已完成", "Completed")
+          : t("未完成", "Open"),
+      observed.important ? t("重要", "Important") : t("普通", "Normal"),
+    ].join(" · ");
+  }
+  const label = t(...observed.labels);
+  if (observed.kind === "category")
+    return (
+      label +
+      " · " +
+      (observed.deleted
+        ? t("已删除", "Deleted")
+        : t("当前仍在分类中", "Currently in the catalog"))
+    );
   const sort =
-    view?.sort === "manual"
+    observed.sort === "manual"
       ? t("手动排序", "Manual order")
-      : view?.sort === "due"
+      : observed.sort === "due"
         ? t("按截止日期", "By due date")
-        : view?.sort === "created"
+        : observed.sort === "created"
           ? t("按创建时间", "By creation time")
           : t("默认排序", "Default order");
   return (
-    item.name +
+    label +
     " · " +
     sort +
     " · " +
@@ -89,6 +134,7 @@ async function observe({ kind, id, owner }: Entry, t: Text) {
 // independently across page navigation, only for this active workspace.
 export function useBoardWrites(workspace: string, refresh: () => void) {
   const t = useText();
+  const region = useId();
   const entries = useMemo(() => new Map<string, Entry>(), [workspace]);
   const active = useRef(entries);
   const [, render] = useReducer((n) => n + 1, 0);
@@ -112,7 +158,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
     try {
       await entry.uncertain.retire();
       if (active.current !== entries) return;
-      entry.observed = await observe(entry, t);
+      entry.observed = await observe(entry);
       entry.phase = "read";
     } catch {
       entry.phase = "failed";
@@ -141,6 +187,15 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
           ticket,
         });
         if (row?.id !== id || !row.version) throw Error("invalid_item_receipt");
+        if (
+          kind === "task" &&
+          (!taskRow(row) ||
+            row.deleted ||
+            (op === "update_task" && row.priority !== input.priority) ||
+            (op === "set_task_completed" &&
+              (row.state === "completed") !== input.completed))
+        )
+          throw Error("invalid_task_receipt");
       });
       if (active.current === entries && failures.delete(decision)) render();
       return "saved";
@@ -167,20 +222,28 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
     }
   };
   const notices = Array.from(entries).filter(([, entry]) => entry.uncertain);
+  const ids = Array.from(
+    new Set([
+      ...notices.map(([, entry]) => entry.id),
+      ...Array.from(failures.values(), (f) => f.id),
+    ]),
+  );
+  const short = identityCodes(ids);
+  const codes = new Map(ids.map((id, i) => [id, short[i]]));
   // The feedback area can grow below the scrollable page. Inserting it
   // above the list would move a different button under the next click.
   const notice = (notices.length > 0 || failures.size > 0) && (
-    <div className="board-results">
-      {notices.map(([key, entry]) => (
+    <>
+      {notices.map(([key, entry], i) => (
         <div key={key} className="error inline wrap" role="alert">
-          <span>
+          <span id={region + "-pending-" + i}>
             {entry.phase === "read"
               ? t(
                   "本次操作结果未确认。核对时",
                   "Action unconfirmed. At last check",
                 ) +
                 " · " +
-                entry.observed
+                describe(entry.observed!, t)
               : entry.phase === "failed"
                 ? t(
                     "操作结果尚未确认，请重新核对。",
@@ -190,15 +253,19 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
                     "尚未确认结果，正在核对。",
                     "Result unconfirmed. Checking now.",
                   )}{" "}
-            · #{entry.id.slice(-8)}
+            · {codes.get(entry.id)}
           </span>
           {entry.phase === "failed" && (
-            <button onClick={() => void check(entry)}>
+            <button
+              aria-describedby={region + "-pending-" + i}
+              onClick={() => void check(entry)}
+            >
               {t("重新核对", "Check again")}
             </button>
           )}
           {entry.phase === "read" && (
             <button
+              aria-describedby={region + "-pending-" + i}
               onClick={() => {
                 entries.delete(key);
                 render();
@@ -209,7 +276,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
           )}
         </div>
       ))}
-      {Array.from(failures, ([decision, { op, id, caption, stale }]) => {
+      {Array.from(failures, ([decision, { op, id, caption, stale }], i) => {
         const action =
           op === "update_task"
             ? t("重要标记", "Priority")
@@ -224,8 +291,8 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
         };
         return (
           <div className="error inline wrap" key={decision} role="alert">
-            <span>
-              {action} · <bdi>{caption}</bdi> #{id.slice(-8)} ·{" "}
+            <span id={region + "-failure-" + i}>
+              {action} · <bdi>{caption}</bdi> {codes.get(id)} ·{" "}
               {stale
                 ? t(
                     "内容已更新，请核对后重试。",
@@ -237,6 +304,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
                   )}
             </span>
             <button
+              aria-describedby={region + "-failure-" + i}
               onClick={() => {
                 dismiss();
                 refresh();
@@ -247,6 +315,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
             <button
               className="icon"
               aria-label={t("关闭错误", "Dismiss error")}
+              aria-describedby={region + "-failure-" + i}
               onClick={dismiss}
             >
               <X size={16} />
@@ -254,7 +323,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
           </div>
         );
       })}
-    </div>
+    </>
   );
   return { run, notice };
 }

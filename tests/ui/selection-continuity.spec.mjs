@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "./fixture.mjs";
+import { test, expect, jump } from "./fixture.mjs";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const boxes = (p) => p.locator(".task-row input");
@@ -260,3 +260,40 @@ for (const lost of [false, true])
       expect(kept[0]).toContain(a.id.slice(-8));
     },
   );
+
+test("旧详情的范围提示消失也不移动下一行的星标", async ({ app }) => {
+  const { page: p, call } = app;
+  await p.setViewportSize({ width: 1040, height: 1020 });
+  await call("create_tasks", {
+    tasks: Array.from({ length: 13 }, (_, i) => ({
+      title: "行 " + i,
+      planned_date: "2027-01-03",
+    })),
+  });
+  await p.reload();
+  await jump(p, "planned");
+  await expect(p.locator(".star")).toHaveCount(13);
+  const [{ id }] = await points(p, ".star");
+  await call("update_task", { id, planned_date: null });
+  await p.locator("#task-entry-" + id).click();
+  await expect(p.getByRole("alert")).toContainText("任务已移出当前范围");
+  await expect(p.locator(".star")).toHaveCount(12);
+  const [a, , c] = await points(p, ".star");
+  for (const point of [a, c]) {
+    const sent = app.observeReply("update_task"),
+      refreshed = app.observeReply("search_tasks");
+    await hit(p, point);
+    await sent;
+    await refreshed;
+    await expect(p.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+  }
+  const ids = app.requests("update_task").map((q) => q.id);
+  await app.restart();
+  expect(
+    (await call("snapshot")).tasks
+      .filter((t) => t.priority === "important")
+      .map((t) => t.id)
+      .sort(),
+  ).toEqual([a.id, c.id].sort());
+  expect(ids).toEqual([a.id, c.id]);
+});

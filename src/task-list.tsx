@@ -13,6 +13,7 @@ import {
   GripVertical,
 } from "lucide-react";
 import { taskTarget, useActivation } from "./activation";
+import { OrderReview, sortLabel } from "./order-review";
 import { useCategoryLabels } from "./category-labels";
 import { describeRows, endpoint, type RowIdentity } from "./row-decisions";
 import {
@@ -454,12 +455,7 @@ export function TaskList({
     choiceVersion !== undefined &&
     choiceVersion !== expectedVersion &&
     sort !== savedSort;
-  const savedLabel =
-    savedSort === "manual"
-      ? t("手动排序", "Manual order")
-      : savedSort === "due"
-        ? t("截止日期", "Due date")
-        : t("创建顺序", "Created order");
+  const savedLabel = sortLabel(savedSort, t);
   const listName = list ? targets.get(list) : undefined;
   // The same press decision protects both move buttons and native dragging.
   // The drop target is unknown at pointerdown. Compare it against the
@@ -629,11 +625,9 @@ export function TaskList({
             ref={sortSelect}
             onChange={(e) => setSort(e.target.value, displayed.current.version)}
           >
-            <option value="created">{t("创建顺序", "Created order")}</option>
-            <option value="due">{t("截止日期", "Due date")}</option>
-            {list && (
-              <option value="manual">{t("手动排序", "Manual order")}</option>
-            )}
+            <option value="created">{sortLabel("created", t)}</option>
+            <option value="due">{sortLabel("due", t)}</option>
+            {list && <option value="manual">{sortLabel("manual", t)}</option>}
           </select>
           {list && (
             <button
@@ -677,12 +671,12 @@ export function TaskList({
       {!unavailable &&
         shared &&
         Object.keys(shared.conflicts || {}).length > 0 && (
-          <details className="conflict">
-            <summary>
-              {t("共享排序有多个版本", "Multiple versions of the shared order")}
-            </summary>
-            <pre>{JSON.stringify(shared.conflicts, null, 2)}</pre>
-          </details>
+          <OrderReview
+            key={JSON.stringify([data.workspace_id, data.writer_id, list])}
+            view={shared}
+            rows={rows}
+            ready={ready}
+          />
         )}
       {!unavailable && sort === "manual" && ready && !canMove && (
         <p className="meta">

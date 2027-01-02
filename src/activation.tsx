@@ -87,6 +87,7 @@ export function useActivation(
   const [interrupted, setInterrupted] = useState(false);
   const held = useRef(new WeakMap<HTMLElement, Press>());
   const release = useRef<AbortController | null>(null);
+  const waiting = useRef<AbortSignal | null>(null);
   useEffect(() => () => release.current?.abort(), []);
   function interrupt() {
     onInterrupted?.();
@@ -123,6 +124,10 @@ export function useActivation(
       const monitor = new AbortController();
       release.current = monitor;
       const key = "key" in event ? event.key : undefined;
+      // Enter has already activated by the time a refresh starts. Only
+      // pointer and Space gestures still depend on the original row.
+      if (key !== "Enter" && region?.current?.contains(element))
+        waiting.current = monitor.signal;
       // The calendar can follow today while an add button is held. Keep the
       // original form defaults only until a native activation. Other actions
       // (especially writes) must still use the latest validated version.
@@ -250,6 +255,7 @@ export function useActivation(
   return {
     guard,
     checkbox,
+    pressing: () => waiting.current?.aborted === false,
     interruption,
     interrupt,
     clearInterruption: () => setInterrupted(false),

@@ -1,8 +1,19 @@
-import { useCategoryLabels, type EditorLists } from "./category-labels";
+import {
+  categoryCaption,
+  categoryKey,
+  conflictNames,
+  identityCodes,
+  rowHints,
+  useCategoryLabels,
+  type CategoryEvidence,
+  type EditorLists,
+} from "./category-labels";
+import "./history.css";
 import { scopeOwner } from "./filter-scope";
 import { useDraftSelect } from "./controls";
 import type { useActivation } from "./activation";
 import {
+  memo,
   useEffect,
   useState,
   useEffectEvent,
@@ -15,6 +26,7 @@ import {
   errorMessage,
   useDate,
   useClock,
+  useLanguage,
   useText,
   type Category,
   type Task,
@@ -33,6 +45,7 @@ type EventRecord = {
 type Categories = {
   listLabels: ReadonlyMap<string, string>;
   lists: Map<string, Category>;
+  tagLabels: ReadonlyMap<string, string>;
   tags: Map<string, Category>;
 };
 
@@ -58,19 +71,36 @@ export function displayValue(
       );
   }
   if (value === null) return t("未设置", "Unset");
+  if (field === "deleted" && typeof value === "boolean")
+    return value
+      ? t("已移至回收站", "In trash")
+      : t("不在回收站", "Outside trash");
   if (field === "list_id" && typeof value === "string" && categories) {
     const list = categories.lists.get(value);
-    if (list)
-      return (categories.listLabels.get(value) ?? list.name) + " · " + value;
+    if (list && !list.deleted)
+      return categories.listLabels.get(value) ?? list.name;
+    return [list?.name, t("清单不可用", "List unavailable"), value]
+      .filter(Boolean)
+      .join(" · ");
   }
   if (field === "tag_ids" && Array.isArray(value) && categories) {
+    const empty = t("无标签", "No tags");
     return (
       value
         .map((id) => {
           const tag = categories.tags.get(id);
-          return tag ? tag.name + " · " + id : id;
+          if (!tag || tag.deleted)
+            return [tag?.name, t("标签不可用", "Tag unavailable"), id]
+              .filter(Boolean)
+              .join(" · ");
+          const name = categories.tagLabels.get(id) ?? tag.name;
+          // Each tag gets its own line. Preserve literal line breaks and
+          // distinguish a real tag called "No tags" from the empty set.
+          return /[\r\n\u2028\u2029]/u.test(name)
+            ? JSON.stringify(name)
+            : categoryCaption(name, false, empty);
         })
-        .join("\n") || t("无标签", "No tags")
+        .join("\n") || empty
     );
   }
   if (field === "priority")
@@ -112,13 +142,15 @@ export function frequencyLabel(value: string, t: ReturnType<typeof useText>) {
 
 // Keep the saved intent distinct from the user's display zone. The exact
 // recorded value remains available even when two local minutes coincide.
-function scheduleLabel(
+export function scheduleLabel(
   field: string,
   value: unknown,
   format: ReturnType<typeof useDate>,
   zone: string,
   t: ReturnType<typeof useText>,
 ) {
+  if (field === "planned_date" && typeof value === "string")
+    return format(value);
   if (!value || typeof value !== "object") return;
   if (field === "due" && "date" in value && typeof value.date === "string")
     return format(value.date);
@@ -162,8 +194,6 @@ function scheduleLabel(
   }
 }
 
-// Mounted only for the expanded panel, keyed by the task version. Changing
-// that version invalidates both the request and the reviewed field selection.
 export function historyLabels(
   t: ReturnType<typeof useText>,
 ): Record<string, string> {
@@ -197,6 +227,74 @@ export function historyLabels(
   };
 }
 
+// Use the same summaries for the comparison and all concurrent candidates.
+// When the display minute repeats (e.g. a DST fold), keep the precise values
+// visible alongside it. Step choices already have their own shared labels.
+const ConflictValues = memo(function ConflictValues({
+  field,
+  values,
+  categories,
+  format,
+  zone,
+  step,
+}: {
+  field: string;
+  values: unknown[];
+  categories: Categories;
+  format: ReturnType<typeof useDate>;
+  zone: string;
+  step?: { context: string; labels: readonly string[] };
+}) {
+  const t = useText();
+  const text =
+    step?.labels ??
+    values.map(
+      (value) =>
+        scheduleLabel(field, value, format, zone, t) ??
+        displayValue(field, value, t, categories),
+    );
+  const distinct =
+    !step && (field === "title" || field === "notes")
+      ? conflictNames(text, t)
+      : undefined;
+  const labels = text.map((value) => distinct?.get(value) ?? value);
+  const exact = new Set(labels.map(categoryKey)).size !== labels.length;
+  const raw =
+    exact ||
+    field === "list_id" ||
+    field === "tag_ids" ||
+    !!distinct?.size ||
+    values.some((v) => v && typeof v === "object");
+  return (
+    <div className="conflict">
+      {t("冲突版本", "Conflicting versions")} ·{" "}
+      {field.startsWith("step.")
+        ? t("任务步骤", "Steps")
+        : historyLabels(t)[field] || field}
+      {step && " · " + step.context}
+      <ol>
+        {labels.map((label, i) => (
+          <li key={i}>
+            <bdi className={step ? undefined : "history-value"}>{label}</bdi>
+          </li>
+        ))}
+      </ol>
+      {raw && (
+        <details className="technical meta" open={exact}>
+          <summary>{t("候选原值", "Original candidates")}</summary>
+          {values.map((value, i) => (
+            <code key={i}>
+              {i + 1} · {JSON.stringify(value)}
+            </code>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+});
+
+// Mounted only for the expanded panel, keyed by the task version. Changing
+// that version invalidates both the request and the reviewed field selection.
 export function TaskHistory({
   guard,
   stepLabels,
@@ -225,11 +323,13 @@ export function TaskHistory({
     eventId: string,
     field: string,
     names?: Record<string, string>,
+    tags?: Record<string, CategoryEvidence>,
   ) => void;
 }) {
   const t = useText(),
     formatDate = useDate();
   const { zone } = useClock();
+  const lang = useLanguage();
   const [events, setEvents] = useState<EventRecord[]>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -243,7 +343,7 @@ export function TaskHistory({
   useEffect(() => {
     if (directory.detailAhead) updateTask();
   }, [directory.detailAhead]);
-  const { targets } = useCategoryLabels();
+  const { targets, tags: tagLabels, tagEvidence } = useCategoryLabels();
   const lists = useMemo(() => {
     const live = new Map(directory.lists.map((item) => [item.id, item]));
     // Keep the old name of a known tombstone solely for display.
@@ -255,21 +355,57 @@ export function TaskHistory({
     () => ({
       listLabels: directory.listLabels,
       lists,
+      tagLabels,
       tags: new Map(snapshot.tags.map((item) => [item.id, item])),
     }),
-    [lists, snapshot.tags, directory.listLabels],
+    [lists, tagLabels, snapshot.tags, directory.listLabels],
   );
   // Keystrokes in the surrounding editor should not reformat every event.
-  const activity = useMemo(
-    () =>
-      events?.map((ev) => ({
-        id: ev.id,
-        op: ev.op,
-        author: ev.author,
-        at: formatDate(ev.at),
-      })),
-    [events, formatDate],
-  );
+  const activity = useMemo(() => {
+    if (!events) return;
+    const authors = Array.from(new Set(events.map((e) => e.author)));
+    const codes = identityCodes(authors);
+    const authorLabels = new Map(authors.map((id, i) => [id, codes[i]]));
+    const rows = events.map((ev) => ({
+      id: ev.id,
+      op: ev.op,
+      at: formatDate(ev.at),
+      author: authors.length > 1 ? authorLabels.get(ev.author) : undefined,
+    }));
+    const hints = rowHints(rows, (ev) =>
+      JSON.stringify([ev.at, ev.op, ev.author]),
+    );
+    const labels = historyLabels(t);
+    return rows.map((ev) => (
+      <option key={ev.id} value={ev.id} data-op={ev.op}>
+        {[ev.at, labels[ev.op] || ev.op, ev.author, hints.get(ev.id)]
+          .filter(Boolean)
+          .join(" · ")}
+      </option>
+    ));
+  }, [events, formatDate, lang]);
+  // Project and encode the chosen comparison once per saved input.
+  // Rule, note and step drafts change independently of these facts.
+  const { selected, value, before, preview, exact, original, replacement } =
+    useMemo(() => {
+      const selected = events?.find((e) => e.id === eventId);
+      const value = selected?.fields[field];
+      const current =
+        field === "decision"
+          ? { state: task.state, completed_at: task.completed_at }
+          : (task[field as keyof Task] ?? null);
+      const describe = (v: unknown) =>
+        scheduleLabel(field, v, formatDate, zone, t) ??
+        displayValue(field, v, t, categories);
+      const before = field ? describe(current) : "";
+      const preview = selected && field ? describe(value) : "";
+      const original = field ? JSON.stringify(current) : "";
+      const replacement = field ? JSON.stringify(value) : "";
+      const exact =
+        original !== replacement &&
+        categoryKey(before) === categoryKey(preview);
+      return { selected, value, before, preview, exact, original, replacement };
+    }, [events, eventId, field, task, categories, formatDate, zone, lang]);
   const { id, version } = task;
   useEffect(() => {
     let active = true;
@@ -331,21 +467,6 @@ export function TaskHistory({
       </p>
     );
   const labels = historyLabels(t);
-  const selected = events.find((e) => e.id === eventId);
-  const value = selected?.fields[field];
-  const current =
-    field === "decision"
-      ? { state: task.state, completed_at: task.completed_at }
-      : (task[field as keyof Task] ?? null);
-  const describe = (v: unknown) =>
-    scheduleLabel(field, v, formatDate, zone, t) ??
-    displayValue(field, v, t, categories);
-  const before = field ? describe(current) : "";
-  const preview = selected && field ? describe(value) : "";
-  const exact =
-    field &&
-    before === preview &&
-    JSON.stringify(current) !== JSON.stringify(value);
   // Bind just the referenced names shown in this preview, on activation.
   // Only a group that qualifies the displayed list belongs to the gesture.
   const reviewedNames = () => {
@@ -356,6 +477,17 @@ export function TaskHistory({
         value.map((id) => [id, categories.tags.get(id)!.name]),
       );
   };
+  // Recovery replaces the entire effective set. Include tags that will
+  // disappear as well as the historical targets, binding the shown labels.
+  const involvedTags =
+    field === "tag_ids" && Array.isArray(value)
+      ? new Set<string>([...task.tag_ids, ...value])
+      : undefined;
+  const reviewedTags = () =>
+    involvedTags &&
+    Object.fromEntries(
+      Array.from(involvedTags, (id) => [id, tagEvidence(id)!]),
+    );
   const unavailable =
     field === "list_id" &&
     typeof value === "string" &&
@@ -364,12 +496,11 @@ export function TaskHistory({
           "原清单已不可用。请在详情中重新选择清单。",
           "The original list is unavailable. Choose a list in task details.",
         )
-      : field === "tag_ids" &&
-          Array.isArray(value) &&
-          value.some((id) => categories.tags.get(id)?.deleted !== false)
+      : involvedTags &&
+          Array.from(involvedTags).some((id) => !tagLabels.has(id))
         ? t(
-            "原标签已不可用。请在详情中重新选择标签。",
-            "An original tag is unavailable. Choose tags in task details.",
+            "有标签已不可用。请在详情中重新选择标签。",
+            "A tag is unavailable. Choose tags in task details.",
           )
         : "";
   return (
@@ -382,23 +513,17 @@ export function TaskHistory({
           )}
         </p>
       )}
-      {Object.entries(task.conflicts ?? {}).map(([k, v]) => {
-        const step = stepLabels.get(k);
-        return (
-          <div key={k} className="conflict">
-            {t("冲突版本", "Conflicting versions")} ·{" "}
-            {k.startsWith("step.") ? t("任务步骤", "Steps") : labels[k] || k}
-            {step && " · " + step.context}
-            <ul>
-              {v.map((val, i) => (
-                <li key={i}>
-                  {step?.labels[i] ?? displayValue(k, val, t, categories)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
+      {Object.entries(task.conflicts ?? {}).map(([k, v]) => (
+        <ConflictValues
+          key={k}
+          field={k}
+          values={v}
+          categories={categories}
+          format={formatDate}
+          zone={zone}
+          step={stepLabels.get(k)}
+        />
+      ))}
       <label>
         {t("变更记录", "Activity")}
         <select
@@ -409,11 +534,7 @@ export function TaskHistory({
           }}
         >
           <option value="">{t("选择变更", "Choose a change")}</option>
-          {activity.map((ev) => (
-            <option key={ev.id} value={ev.id} data-op={ev.op}>
-              {ev.at} · {labels[ev.op] || ev.op} · {ev.author}
-            </option>
-          ))}
+          {activity}
         </select>
       </label>
       {selected && (
@@ -453,38 +574,43 @@ export function TaskHistory({
             </select>
           </label>
           {field && (
-            <>
-              <div className="history-compare">
-                <div>
-                  <b>
-                    {stale
-                      ? t("上次读取", "Last read")
-                      : t("当前已保存", "Currently saved")}
-                  </b>
-                  <div className="history-current">{before}</div>
-                </div>
-                <div>
-                  <b>{t("恢复为", "Restore to")}</b>
-                  <pre>{preview}</pre>
-                </div>
+            <div className="history-compare">
+              <div>
+                <b>
+                  {stale
+                    ? t("上次读取", "Last read")
+                    : t("当前已保存", "Currently saved")}
+                </b>
+                <div className="history-current">{before}</div>
               </div>
-              <details
-                className="technical history-facts"
-                key={JSON.stringify([eventId, field])}
-                open={!!exact}
-              >
-                <summary>{t("原始记录", "Original record")}</summary>
+              <div>
+                <b>{t("恢复为", "Restore to")}</b>
+                <pre>{preview}</pre>
+              </div>
+            </div>
+          )}
+          <details
+            className="technical history-facts"
+            key={JSON.stringify([eventId, field])}
+            open={!!exact}
+          >
+            <summary>{t("原始记录", "Original record")}</summary>
+            <div>
+              {selected.at} · {selected.author} · {eventId}
+            </div>
+            {field && (
+              <>
                 <div>
-                  {selected.at} · {selected.author} · {eventId}
+                  {t("已保存", "Saved")} <code>{original}</code>
                 </div>
                 <div>
-                  {t("已保存", "Saved")} <code>{JSON.stringify(current)}</code>
+                  {t("恢复为", "Restore to")} <code>{replacement}</code>
                 </div>
-                <div>
-                  {t("恢复为", "Restore to")}{" "}
-                  <code>{JSON.stringify(value)}</code>
-                </div>
-              </details>
+              </>
+            )}
+          </details>
+          {field && (
+            <>
               {unavailable ? (
                 <p role="status" className="meta">
                   {unavailable}
@@ -503,6 +629,7 @@ export function TaskHistory({
                           field,
                           preview,
                           before,
+                          involvedTags && JSON.stringify(reviewedTags()),
                           field === "list_id" &&
                           typeof value === "string" &&
                           value !== task.list_id
@@ -510,7 +637,13 @@ export function TaskHistory({
                             : undefined,
                           !!discardWarning,
                         ],
-                        () => restore(eventId, field, reviewedNames()),
+                        () =>
+                          restore(
+                            eventId,
+                            field,
+                            reviewedNames(),
+                            reviewedTags(),
+                          ),
                       )}
                     >
                       <RotateCcw size={15} />

@@ -66,7 +66,12 @@ for (const mode of [
             : mode === "改清单名"
               ? "代办"
               : "个人 / 项目";
-        expect(await text.innerText()).toBe(wanted + " · " + a.list.id);
+        expect(await text.innerText()).toBe(wanted);
+        const originalValue = d.locator(".history-facts");
+        await originalValue.locator("summary").click();
+        await expect(originalValue.locator("code").last()).toHaveText(
+          JSON.stringify(a.list.id),
+        );
         const saved = app.observeReply("restore_field");
         await restore.click();
         await saved;
@@ -111,13 +116,27 @@ test("离线清单冲突在旧目录下按当前路径确认，确认前不丢�
   const current = merged.list_id === a.list.id ? "个人 / 项目" : "工作 / 项目";
   await expect(button(d, "所属清单")).toHaveText(current);
   const displayed = await text.innerText();
-  expect(displayed).toBe(current + " · " + merged.list_id);
+  expect(displayed).toBe(current);
+  const originalValue = d.locator(".history-facts");
+  await originalValue.locator("summary").click();
+  await expect(originalValue.locator("code").last()).toHaveText(
+    JSON.stringify(merged.list_id),
+  );
   const options = d.locator(".conflict li");
-  await expect
-    .poll(async () => (await options.allInnerTexts()).sort())
-    .toEqual(
-      ["个人 / 项目 · " + a.list.id, "工作 / 项目 · " + b.list.id].sort(),
-    );
+  const paths = new Map([
+    [a.list.id, "个人 / 项目"],
+    [b.list.id, "工作 / 项目"],
+  ]);
+  await expect(options).toHaveText(
+    merged.conflicts.list_id.map((id) => paths.get(id)),
+  );
+  const originals = d.locator(".conflict .technical");
+  await originals.locator("summary").click();
+  await expect(originals.locator("code")).toHaveText(
+    merged.conflicts.list_id.map(
+      (id, index) => index + 1 + " · " + JSON.stringify(id),
+    ),
+  );
   expect(await call("history", { id })).toEqual(history);
   const sent = app.observeReply("restore_field");
   await restore.click();

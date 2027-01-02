@@ -59,6 +59,7 @@ export type Task = {
   // Read-only query and detail projections from the core's time-zone rules.
   due_day?: string;
   due_minute?: string;
+  calendar_hint?: string | null;
   editor_times?: EditorTimes;
   reminder: TimeIntent | null;
   created_at: string;

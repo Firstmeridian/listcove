@@ -20,7 +20,7 @@ import {
   useCategoryLabels,
 } from "./category-labels";
 import { useTagDecisions } from "./tag-decisions";
-import { displayValue, historyLabels } from "./task-history";
+import { displayValue, historyLabels, scheduleLabel } from "./task-history";
 import {
   recoverDraft,
   refusalText,
@@ -1543,7 +1543,11 @@ export function Editor({
                     {key === "list_id"
                       ? (listLabels.get(task.list_id) ??
                         t("未归属清单", "Unassigned"))
-                      : displayValue(key, task[key], t)}
+                      : (scheduleLabel(key, task[key], formatDate, zone, t) ??
+                        displayValue(key, task[key] ?? null, t))}
+                    {(key === "due" || key === "reminder") &&
+                      task[key] &&
+                      "at" in task[key] && <small> · {task[key].at}</small>}
                   </p>
                 ))}
               {task.deleted ? (

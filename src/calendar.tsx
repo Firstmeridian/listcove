@@ -1,6 +1,7 @@
-import { useActivation } from "./activation";
+import { taskTarget, useActivation } from "./activation";
 import { useDraftSelect } from "./controls";
-import { rowHints, useCategoryLabels } from "./category-labels";
+import { useCategoryLabels } from "./category-labels";
+import "./calendar.css";
 import { useTaskRead, type DetailRefresh } from "./query-read";
 import { useEntryReturn } from "./entry-return";
 import { bounded, calendarScope, type FilterScope } from "./filter-scope";
@@ -13,7 +14,13 @@ import {
   useMemo,
   type RefObject,
 } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+} from "lucide-react";
 import {
   dueDay,
   useClock,
@@ -34,6 +41,11 @@ function taskEntry(id: string, query: Query) {
 
 type Props = {
   base: Query;
+  write: (
+    op: "set_task_completed",
+    input: Record<string, unknown>,
+    caption: string,
+  ) => Promise<void>;
   revision: number;
   dialog: { session: number; id?: string; openedFrom?: Query } | null;
   otherModal: boolean;
@@ -49,6 +61,7 @@ type Props = {
 };
 export function Calendar({
   base,
+  write,
   revision,
   open,
   create,
@@ -97,7 +110,8 @@ export function Calendar({
     localRead("calendar.dimension", "planned"),
   );
   const dimensionSelect = useDraftSelect(dim);
-  const { guard, interruption } = useActivation();
+  const region = useRef<HTMLDivElement>(null);
+  const { guard, interruption, pressing } = useActivation(undefined, region);
   // Month arithmetic also operates on pure dates, including skipped days.
   const origin = new Date(month + "-01T00:00:00Z"),
     offset = (origin.getUTCDay() - prefs.week + 7) % 7;
@@ -124,7 +138,7 @@ export function Calendar({
   // Choosing another day in this month reuses a single unpaginated query.
   const monthQuery = switching ? null : bounded(query, from, to);
   const monthRead = useTaskRead(
-    monthQuery,
+    monthQuery && { ...monthQuery, calendar_lang: lang },
     revision,
     refreshing,
     data,
@@ -132,7 +146,9 @@ export function Calendar({
   );
   const rows = monthQuery ? monthRead.value?.tasks : [];
   const undated = useTaskRead(
-    !switching && day === "undated" ? target : null,
+    !switching && day === "undated" && target
+      ? { ...target, calendar_lang: lang }
+      : null,
     revision,
     refreshing,
     data,
@@ -141,7 +157,7 @@ export function Calendar({
   useEffect(() => {
     localWrite("calendar.dimension", dim);
   }, [dim]);
-  const { lists } = useCategoryLabels();
+  const { review, targets } = useCategoryLabels();
   const { counts, matching } = useMemo(() => {
     const counts = new Map<string, number>(),
       matching: Task[] = [];
@@ -157,26 +173,27 @@ export function Calendar({
     : day === "undated"
       ? undated.value?.tasks
       : rows && matching;
-  const unassigned = t("未归属清单", "Unassigned");
-  const hints = useMemo(
-    () =>
-      rowHints(
-        daily ?? [],
-        (task) =>
-          task.title +
-          (dim === "due" && task.due_minute ? " · " + task.due_minute : ""),
-        (task) =>
-          task.unassigned ? unassigned : (lists.get(task.list_id) ?? ""),
-      ),
-    [daily, dim, unassigned, lists],
-  );
+  const dayQuery = JSON.stringify(target);
   const read = day === "undated" ? undated : monthRead;
   const awaiting = !!target && read.awaiting;
   const failed = (awaiting && workspaceError) || !!read.failure;
   const pending = !!target && (read.pending || (awaiting && !failed));
+  // Keep a held control connected, inert and invisible only on a read of
+  // this exact query by the same writer. A temporary focus on the day cell
+  // would cancel a held Space, even after an unrelated note-only refresh.
+  const holding = pressing();
+  const displayed =
+    daily ??
+    (pending && holding
+      ? read.previous?.tasks.filter(
+          (row) =>
+            day === "undated" ||
+            (dim === "planned" ? row.planned_date : dueDay(row)) === day,
+        )
+      : undefined);
   const keepFocusedEntry = useEntryReturn({
     scope: workspace + dim + day,
-    busy: otherModal || !!dialog,
+    busy: otherModal || !!dialog || holding,
     opener:
       !otherModal && dialog?.id && dialog.openedFrom
         ? taskEntry(dialog.id, dialog.openedFrom)
@@ -185,6 +202,22 @@ export function Calendar({
     fallback: () => document.getElementById("day-" + day),
     retry: awaiting && workspaceError ? workspaceRetry : read.retry,
   });
+  // Disconnect stale controls but keep the panel's scroll space while a
+  // notification refreshes the same day, including on short windows.
+  useLayoutEffect(() => {
+    const section = panel.current;
+    if (!section) return;
+    const rows = section.querySelector(".day-rows")!;
+    const observer = new ResizeObserver(([size]) => {
+      if (section.getAttribute("aria-busy") === "false")
+        section.style.setProperty(
+          "--day-rows-height",
+          size.contentRect.height + "px",
+        );
+    });
+    observer.observe(rows);
+    return () => observer.disconnect();
+  }, [switching]);
   // One explicit selection may require a new month read. Don't let a late
   // response scroll a user who has already moved on, or a background refresh.
   useLayoutEffect(() => {
@@ -369,28 +402,115 @@ export function Calendar({
           </button>
         </div>
         {interruption}
-        {daily?.map((task) => (
-          <button
-            className="calendar-task"
-            aria-haspopup="dialog"
-            ref={keepFocusedEntry}
-            key={task.id}
-            id={target ? taskEntry(task.id, target) : undefined}
-            onClick={() => {
-              if (!target) return;
-              pinDay();
-              open(task, target);
-            }}
-          >
-            {task.title}
-            {dim === "due" && task.due_minute && (
-              <span className="meta"> · {task.due_minute}</span>
-            )}
-            {hints.has(task.id) && (
-              <span className="meta"> · {hints.get(task.id)}</span>
-            )}
-          </button>
-        ))}
+        <div className="day-space">
+          <div className="day-rows" ref={region} inert={pending}>
+            {target &&
+              displayed?.map((task) => {
+                const entry = taskEntry(task.id, target);
+                const done = task.state === "completed";
+                const minute = dim === "due" ? (task.due_minute ?? null) : null;
+                const hint = task.calendar_hint;
+                const warning = task.conflicts?.decision?.length
+                  ? "conflict-" + entry
+                  : undefined;
+                const caption = [task.title, minute, hint]
+                  .filter(Boolean)
+                  .join(" · ");
+                const identity = () => [
+                  workspace,
+                  dayQuery,
+                  lang,
+                  !!dialog,
+                  otherModal,
+                  ...taskTarget(task, targets.get(task.list_id)),
+                  hint,
+                  minute,
+                ];
+                const unavailable = () =>
+                  !!dialog || otherModal || pending || failed;
+                const inspect = guard(
+                  identity,
+                  () => {
+                    pinDay();
+                    open(task, target);
+                  },
+                  unavailable,
+                );
+                const complete = guard(
+                  () => [
+                    ...identity(),
+                    done,
+                    task.completed_at,
+                    JSON.stringify(task.conflicts?.decision),
+                  ],
+                  () => {
+                    pinDay();
+                    void write(
+                      "set_task_completed",
+                      {
+                        id: task.id,
+                        completed: !done,
+                        expected_version: task.version,
+                        ...review(task.list_id),
+                        expected_query: target,
+                        expected_row: { calendar: lang, day, minute, hint },
+                      },
+                      caption,
+                    );
+                  },
+                  unavailable,
+                );
+                return (
+                  <div
+                    key={entry}
+                    className={"calendar-entry" + (done ? " done" : "")}
+                  >
+                    <button
+                      className={"toggle-complete" + (done ? " checked" : "")}
+                      aria-describedby={warning}
+                      aria-label={
+                        (done
+                          ? t("重新打开", "Reopen")
+                          : t("完成", "Complete")) +
+                        " " +
+                        caption
+                      }
+                      id={"complete-" + entry}
+                      {...complete}
+                      ref={(node) => {
+                        complete.ref(node);
+                        return keepFocusedEntry(node);
+                      }}
+                    >
+                      <span className="completion-mark">
+                        <Check size={13} strokeWidth={3} />
+                      </span>
+                    </button>
+                    <button
+                      className="calendar-task"
+                      aria-haspopup={pending ? undefined : "dialog"}
+                      aria-describedby={warning}
+                      id={entry}
+                      {...inspect}
+                      ref={(node) => {
+                        inspect.ref(node);
+                        return keepFocusedEntry(node);
+                      }}
+                    >
+                      {task.title}
+                      {minute && <span className="meta"> · {minute}</span>}
+                      {hint && <span className="meta"> · {hint}</span>}
+                    </button>
+                    {warning && (
+                      <span className="meta" id={warning}>
+                        {t("完成状态有冲突", "Completion conflict")}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        </div>
         {daily?.length === 0 && (
           <div className="empty">
             <CalendarDays size={22} />

@@ -100,7 +100,7 @@ let notify,
   holdRow = false,
   replaceAtRead = false,
   serial = 0,
-  dropSave = mode === "retry-name";
+  dropSave = mode === "retry-name" || mode === "calendar-save";
 let saveCalls = 0;
 let inFlight = 0,
   dispatched = 0;
@@ -176,6 +176,10 @@ window.__TAURI_INTERNALS__ = {
     if (args.op === "sync_invite") expires = result.ok.expires_at * 1000;
     if (dropSave && args.op === "save_task") {
       dropSave = false;
+      if (mode === "calendar-save") {
+        trace.committed = true;
+        await waitFor(() => !document.querySelector("dialog[open]"));
+      }
       throw Error("Reply lost after commit");
     }
     return result.ok;
@@ -834,6 +838,58 @@ async function exerciseAbout(title) {
   trace.draft = [title.value, field.value];
 }
 
+async function calendarSave() {
+  const native = window.webkit.messageHandlers;
+  const button = (text) =>
+    waitFor(() =>
+      [...document.querySelectorAll("button")].find(
+        (el) => el.textContent.trim() === text,
+      ),
+    );
+  (await find('[data-nav="calendar"]')).click();
+  (await button("添加任务")).click();
+  target = await find("#detail-title");
+  target.focus();
+  native.press.postMessage("x");
+  await waitFor(() => target.value === "x");
+  native.press.postMessage("both");
+  await waitFor(() => trace.committed);
+  target = await find("dialog[open] .dialog-title button");
+  target.focus();
+  native.escape.postMessage("press");
+  const result = await find(".save-inbox");
+  await waitFor(() => result.textContent.includes("保存结果未确认"));
+  result.click();
+  target = await button("重试上次保存");
+  target.focus();
+  native.press.postMessage("both");
+  await waitFor(() =>
+    document.querySelector("dialog[open]")?.textContent.includes("本机已保存"),
+  );
+}
+
+async function calendarToggle() {
+  (await find('[data-nav="calendar"]')).click();
+  (await find("#day-undated")).click();
+  const selector = ".calendar-entry .toggle-complete";
+  target = await find(selector);
+  target.focus();
+  const label = () => target.getAttribute("aria-label");
+  trace.states = [label()];
+  for (const [handler, done] of [
+    ["space", true],
+    ["press", false],
+  ]) {
+    window.webkit.messageHandlers[handler].postMessage("both");
+    target = await find(selector + (done ? ".checked" : ":not(.checked)"));
+    await waitFor(() => document.activeElement === target);
+    trace.states.push(label());
+  }
+  trace.focusKept =
+    document.querySelector("#day-undated").getAttribute("aria-pressed") ===
+      "true" && !document.querySelector("dialog[open]");
+}
+
 async function fixedTargets(title) {
   const native = window.webkit.messageHandlers;
   const center = (el) => {
@@ -925,6 +981,8 @@ async function fixedTargets(title) {
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode === "calendar-save") return await calendarSave();
+    if (mode === "calendar-toggle") return await calendarToggle();
     if (mode.startsWith("fixed-")) return await fixedTargets(title);
     if (mode.startsWith("held-")) {
       await exerciseHandoff();

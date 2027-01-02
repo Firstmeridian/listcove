@@ -118,6 +118,11 @@ def run_case(tmp, driver, mode):
         original = seed("create_tag", name="WK-A")
         other = seed("create_tag", name="WK-B")
         commands.add("rename_tag")
+    elif mode == "calendar-save":
+        pass
+    elif mode == "calendar-toggle":
+        seed("save_task", task={"title": "WK-Day"})
+        commands.add("set_task_completed")
     elif mode == "held-selection" or mode in FIXED:
         for label in "ABC":
             seed("save_task", task={"title": "WK-" + label})
@@ -171,7 +176,7 @@ def run_case(tmp, driver, mode):
                                          "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder")):
                 writes.append(request["op"])
             progress.update(command=request["op"], response="pending")
-            if mode in CHOICES and request["op"] == "save_task":
+            if (mode in CHOICES or mode == "calendar-save") and request["op"] == "save_task":
                 selections.append(request["input"])
             if invitation:
                 body = pairing.dispatch(request)
@@ -210,7 +215,7 @@ def run_case(tmp, driver, mode):
             worker = threading.Thread(target=server.serve_forever, args=(0.05,))
             worker.start()
             try:
-                focus = ["--focus"] if mode.startswith("row-") or mode in FIXED else []
+                focus = ["--focus"] if mode.startswith("row-") or mode in FIXED or mode.startswith("calendar-") else []
                 process = subprocess.run([tmp / "enter", script, origin, *focus], stdout=subprocess.PIPE, timeout=35)
                 if process.returncode == 3 and process.stdout:
                     trace = dict(json.loads(process.stdout), timeout=True, progress=progress, writes=writes)
@@ -239,6 +244,13 @@ def run_case(tmp, driver, mode):
     if mode == "held-draft":
         tags = {t["id"]: t["name"] for t in seed("workspace_meta")["tags"]}
         trace.update(writes=writes, persisted=tags == {original["id"]: "WK-X", other["id"]: "WK-B"})
+    elif mode == "calendar-save":
+        trace.update(writes=writes, same_request=(len(selections) == 2 and selections[0] == selections[1]
+                     and bool(selections[0].get("idempotency_key"))),
+                     persisted=len(tasks) == 1 and tasks[0]["title"] == "x" and bool(tasks[0]["planned_date"])
+                     and len(seed("history", id=tasks[0]["id"])["events"]) == 1)
+    elif mode == "calendar-toggle":
+        trace.update(writes=writes, persisted=[(t["title"], t["state"]) for t in tasks] == [("WK-Day", "open")])
     elif mode in FIXED:
         trace.update(writes=writes, selections=selections, persisted=(
             sorted(t["title"] for t in tasks) == ["WK-A", "WK-B", "WK-C"]
@@ -375,7 +387,19 @@ def verify_choice(mode, trace):
 def verify(mode, trace):
     if trace.get("timeout"):
         raise TimeoutError(f"WKWebView timed out at {mode}")
-    if mode in CASES:
+    if mode == "calendar-save":
+        if (trace["errors"] or trace["submits"] != 1 or not trace["persisted"] or not trace["same_request"]
+                or trace["writes"] != ["save_task"] * 2 or len(trace["keys"]) != 4
+                or [key[0] for key in trace["keys"]] != ["x", "Enter", "Escape", "Enter"]
+                or any(not same or not trusted for _, same, _, trusted in trace["keys"])):
+            raise AssertionError(trace)
+    elif mode == "calendar-toggle":
+        if (trace["errors"] or trace["submits"] or not trace.get("focusKept") or not trace["persisted"]
+                or trace["keys"] != [[" ", True, "submit", True], ["Enter", True, "submit", True]]
+                or trace["writes"] != ["set_task_completed"] * 2
+                or trace["states"] != ["完成 WK-Day", "重新打开 WK-Day", "完成 WK-Day"]):
+            raise AssertionError(trace)
+    elif mode in CASES:
         kind = CASES[mode]
         expected = int(mode == "title")
         if (trace["errors"] or trace["keys"] != [["Enter", True, kind, True]]
@@ -448,7 +472,7 @@ def verify(mode, trace):
 
 
 def main():
-    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES, *HANDOFF, *FIXED)
+    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES, *HANDOFF, *FIXED, "calendar-toggle", "calendar-save")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", type=Path, help="New JSON evidence file, also on failure")
     parser.add_argument("--case", choices=modes, help="Isolate a single case for diagnosis")

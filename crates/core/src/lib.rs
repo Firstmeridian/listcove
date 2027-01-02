@@ -620,6 +620,12 @@ impl Workspace {
                 let revision = v
                     .as_object_mut()
                     .and_then(|q| q.remove("expected_revision"));
+                let calendar = v.as_object_mut().and_then(|q| q.remove("calendar_lang"));
+                let lang = calendar.as_ref().and_then(Value::as_str);
+                ensure!(
+                    calendar.is_none() || (revision.is_some() && lang.is_some()),
+                    "invalid calendar query"
+                );
                 let lists = self.rows("list")?;
                 let tags = self.rows("tag")?;
                 let current = revision.as_ref().map(|_| self.sync_heads()).transpose()?;
@@ -627,10 +633,13 @@ impl Workspace {
                     let tasks = self.tasks_with(&lists, &tags)?;
                     let matches = query::matching(&tasks, &v)?;
                     if let Some(heads) = &current {
-                        self.remember_rows(&v, &matches.rows, heads)?;
+                        self.remember_rows(&v, &matches.rows, heads, lang)?;
                     }
                     matches.for_display()
                 };
+                if lang.is_some() {
+                    self.attach_calendar_hints(&mut rows)?;
+                }
                 let manual = (v["sort"] == "manual"
                     && v["list_ids"].as_array().is_some_and(|a| a.len() == 1))
                 .then(|| v["list_ids"][0].as_str().context("list_id"))

@@ -1,5 +1,7 @@
 //! The row the user saw is a property of its full query, including peers.
 //! Neither the proof nor this one-view index is part of the shared document.
+mod calendar;
+
 use crate::{
     Workspace,
     list_labels::key,
@@ -62,16 +64,37 @@ pub(crate) fn identify(
 pub(super) struct Index {
     revision: String,
     filter: Value,
+    calendar_lang: Option<String>,
     rows: HashMap<String, Value>,
 }
 
 impl Index {
-    fn build(revision: String, filter: &Value, rows: &[query::Matched<'_>]) -> Result<Self> {
+    fn build(
+        db: &Workspace,
+        revision: String,
+        filter: &Value,
+        rows: &[query::Matched<'_>],
+        calendar_lang: Option<&str>,
+    ) -> Result<Self> {
         #[cfg(test)]
         {
             tests::BUILDS.set(tests::BUILDS.get() + 1);
             tests::ROWS.set(tests::ROWS.get() + rows.len());
         }
+        let rows = if let Some(lang) = calendar_lang {
+            calendar::identify(db, filter, rows, lang)?
+        } else {
+            Self::list_rows(rows)?
+        };
+        Ok(Self {
+            revision,
+            filter: filter.clone(),
+            calendar_lang: calendar_lang.map(str::to_owned),
+            rows,
+        })
+    }
+
+    fn list_rows(rows: &[query::Matched<'_>]) -> Result<HashMap<String, Value>> {
         let mut groups = HashMap::<_, Vec<_>>::new();
         for entry @ (row, _, _) in rows {
             let list = if row["unassigned"] == true {
@@ -99,15 +122,11 @@ impl Index {
                 Ok(())
             })?;
         }
-        Ok(Self {
-            revision,
-            filter: filter.clone(),
-            rows: identities,
-        })
+        Ok(identities)
     }
 
-    fn matches(&self, revision: &str, filter: &Value) -> bool {
-        self.revision == revision && self.filter == *filter
+    fn matches(&self, revision: &str, filter: &Value, lang: Option<&str>) -> bool {
+        self.revision == revision && self.calendar_lang.as_deref() == lang && self.filter == *filter
     }
 
     fn check(&self, target: &str, expected: &Value) -> Result<()> {
@@ -130,16 +149,39 @@ impl Workspace {
         filter: &Value,
         rows: &[query::Matched<'_>],
         revision: &str,
+        calendar_lang: Option<&str>,
     ) -> Result<()> {
+        ensure!(
+            calendar_lang.is_none() || reusable(filter),
+            "invalid calendar query"
+        );
         if reusable(filter)
             && !self
                 .row_index
                 .borrow()
                 .as_ref()
-                .is_some_and(|i| i.matches(revision, filter))
+                .is_some_and(|i| i.matches(revision, filter, calendar_lang))
         {
-            self.row_index
-                .replace(Some(Index::build(revision.to_owned(), filter, rows)?));
+            self.row_index.replace(Some(Index::build(
+                self,
+                revision.to_owned(),
+                filter,
+                rows,
+                calendar_lang,
+            )?));
+        }
+        Ok(())
+    }
+
+    pub(super) fn attach_calendar_hints(&self, tasks: &mut [Value]) -> Result<()> {
+        let index = self.row_index.borrow();
+        let index = index.as_ref().context("missing calendar index")?;
+        for task in tasks {
+            let row = index
+                .rows
+                .get(id(task, "id")?)
+                .context("missing calendar row")?;
+            task["calendar_hint"] = row["hint"].clone();
         }
         Ok(())
     }
@@ -151,9 +193,17 @@ impl Workspace {
         let target = id(input, "id")?;
         let filter = &input["expected_query"];
         ensure!(filter.is_object(), "invalid_field: expected_query");
+        let calendar_lang = expected["calendar"].as_str();
+        if calendar_lang.is_some() {
+            calendar::check_day(filter, expected)?;
+        }
         let revision = self.sync_heads()?;
         if let Some(index) = self.row_index.borrow().as_ref()
-            && index.matches(&revision, filter)
+            && (index.matches(&revision, filter, calendar_lang)
+                || calendar_lang.is_some()
+                    && index.revision == revision
+                    && index.calendar_lang.as_deref() == calendar_lang
+                    && calendar::includes(&index.filter, filter))
         {
             return index.check(target, expected);
         }
@@ -161,7 +211,7 @@ impl Workspace {
         tests::RELOADS.set(tests::RELOADS.get() + 1);
         let tasks = self.tasks_with(&self.rows("list")?, &self.rows("tag")?)?;
         let matches = query::matching(&tasks, filter)?;
-        let index = Index::build(revision, filter, &matches.rows)?;
+        let index = Index::build(self, revision, filter, &matches.rows, calendar_lang)?;
         let result = index.check(target, expected);
         if reusable(filter) {
             self.row_index.replace(Some(index));
@@ -181,6 +231,64 @@ mod tests {
         pub(super) static ROWS: Cell<usize> = const { Cell::new(0) };
         pub(super) static RELOADS: Cell<usize> = const { Cell::new(0) };
         pub(super) static CHECKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn calendar_month_serves_every_day_once_but_never_another_filter() -> Result<()> {
+        for count in [10, 100, 500] {
+            let root = tempdir()?;
+            let mut db = Workspace::open(root.path())?;
+            // Namesakes share a day but never compete with another day's rows.
+            let tasks = (0..count)
+                .map(|n| json!({"title":"Trip","planned_date":format!("2027-01-{:02}",n%10 + 1)}))
+                .collect::<Vec<_>>();
+            for chunk in tasks.chunks(50) {
+                db.command("create_tasks", json!({"tasks":chunk}))?;
+            }
+            for counter in [&BUILDS, &ROWS, &RELOADS, &CHECKS] {
+                counter.set(0)
+            }
+            let base = json!({"view":"all","timezone":"UTC","dimension":"planned",
+                "from":"2027-01-01","to":"2027-01-31"});
+            let mut search = base.clone();
+            search["calendar_lang"] = json!("en");
+            search["expected_revision"] = json!(db.sync_heads()?);
+            let result = db.command("search_tasks", search.clone())?;
+            assert_eq!(db.command("search_tasks", search)?, result);
+            let mut request = Value::Null;
+            let mut evidence = Value::Null;
+            for row in result["tasks"].as_array().unwrap() {
+                let day = &row["planned_date"];
+                let mut filter = base.clone();
+                filter["from"] = day.clone();
+                filter["to"] = day.clone();
+                let hint = if count == 10 {
+                    Value::Null
+                } else {
+                    json!(format!("Inbox · #{}", suffix(id(row, "id")?)))
+                };
+                assert_eq!(row["calendar_hint"], hint);
+                request = json!({"id":row["id"],"expected_query":filter});
+                evidence = json!({"calendar":"en","day":day,"minute":null,"hint":hint});
+                db.check_row_identity(&request, &evidence)?;
+            }
+            assert_eq!(
+                (BUILDS.get(), ROWS.get(), RELOADS.get(), CHECKS.get()),
+                (1, count, 0, count)
+            );
+            request["expected_query"]["state"] = json!("completed");
+            assert_eq!(
+                db.check_row_identity(&request, &evidence)
+                    .unwrap_err()
+                    .to_string(),
+                "task_left_query"
+            );
+            assert_eq!((BUILDS.get(), RELOADS.get()), (2, 1));
+            println!(
+                "calendar month, tasks={count}, builds=1, lookups={count}, reloads=0; changed filter reloads=1"
+            );
+        }
+        Ok(())
     }
 
     #[test]

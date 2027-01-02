@@ -73,6 +73,14 @@ impl Evidence {
                     db.verify_tag_labels(tags)?;
                 }
             }
+        } else if op == "restore_field"
+            && input["field"] == "tag_ids"
+            && (self.desktop || self.tags.is_some())
+        {
+            db.verify_restore_tags(
+                input,
+                self.tags.as_ref().context("invalid_field: expected_tags")?,
+            )?;
         } else {
             ensure!(self.tags.is_none(), "invalid_field: expected_tags");
         }
@@ -102,6 +110,16 @@ impl Evidence {
             row_action == self.row.is_some(),
             "invalid_field: expected_row"
         );
+        if let Some(lang) = self.row.as_ref().and_then(|row| row.get("calendar")) {
+            ensure!(
+                op == "set_task_completed"
+                    && self
+                        .lists
+                        .as_ref()
+                        .is_some_and(|lists| &lists["lang"] == lang),
+                "invalid_field: expected_row"
+            );
+        }
         let needs_group = match op {
             "create_list" | "rename_list" => !input["group_id"].is_null(),
             "save_task" => !input["new_list"]["group_id"].is_null(),

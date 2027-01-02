@@ -18,6 +18,8 @@ import {
   listEvidence,
   rowHints,
   type EditorLists,
+  useCategoryLabels,
+  type CategoryEvidence,
 } from "./category-labels";
 import {
   attachmentHints,
@@ -63,6 +65,7 @@ import {
   isRefusal,
   actionMessage,
   useClock,
+  useDate,
   labelOf,
   trimName,
   useLanguage,
@@ -76,6 +79,7 @@ import {
   TaskHistory,
   displayValue,
   historyLabels,
+  scheduleLabel,
   frequencyLabel,
 } from "./task-history";
 
@@ -657,6 +661,7 @@ export function TaskExtras({
       event_id: string;
       field: string;
       expected_names?: Record<string, string>;
+      expected_tags?: Record<string, CategoryEvidence>;
     },
   ) => {
     try {
@@ -740,6 +745,8 @@ export function TaskExtras({
           task={task}
           directory={directory}
           snapshot={snapshot}
+          stepHints={stepHints}
+          fileHints={fileHints}
         />
       )}
       <button
@@ -1092,14 +1099,9 @@ export function TaskExtras({
                   {...frequencyInput}
                   onChange={(e) => editRule({ frequency: e.target.value })}
                 >
-                  {[
-                    ["daily", "每天", "Daily"],
-                    ["weekly", "每周", "Weekly"],
-                    ["monthly", "每月", "Monthly"],
-                    ["yearly", "每年", "Yearly"],
-                  ].map(([id, zh, en]) => (
+                  {["daily", "weekly", "monthly", "yearly"].map((id) => (
                     <option key={id} value={id}>
-                      {t(zh, en)}
+                      {frequencyLabel(id, t)}
                     </option>
                   ))}
                 </select>
@@ -1322,13 +1324,14 @@ export function TaskExtras({
               }
               discardWarning={discardWarning}
               refresh={refresh}
-              restore={(event_id, field, expected_names) =>
+              restore={(event_id, field, expected_names, expected_tags) =>
                 void run(
                   () =>
                     confirmChange("restore_field", task.version, {
                       event_id,
                       field,
                       expected_names,
+                      expected_tags,
                     }),
                   "close",
                   field,
@@ -1395,8 +1398,12 @@ function ObservedResult({
   task,
   directory,
   snapshot,
+  stepHints,
+  fileHints,
 }: {
   checkOnly: boolean;
+  stepHints: ReadonlyMap<string, string>;
+  fileHints: ReadonlyMap<string, string>;
   state: Verification;
   task: Detail;
   directory: EditorLists;
@@ -1404,6 +1411,9 @@ function ObservedResult({
 }) {
   const t = useText();
   const labels = historyLabels(t);
+  const format = useDate(),
+    { zone } = useClock(),
+    { tags: tagLabels } = useCategoryLabels();
   const checks = [state, ...(state.also ?? [])];
   const actions = new Set(checks.map((c) => c.result.action));
   const fields = new Set(checks.flatMap((c) => (c.field ? [c.field] : [])));
@@ -1414,10 +1424,17 @@ function ObservedResult({
         ? {
             lists: new Map(directory.lists.map((l) => [l.id, l])),
             listLabels: directory.listLabels,
+            tagLabels,
             tags: new Map(snapshot.tags.map((tag) => [tag.id, tag])),
           }
         : undefined,
-    [hasCategories, directory.lists, directory.listLabels, snapshot.tags],
+    [
+      hasCategories,
+      directory.lists,
+      directory.listLabels,
+      tagLabels,
+      snapshot.tags,
+    ],
   );
   const value = (field: string) =>
     field === "decision"
@@ -1425,40 +1442,64 @@ function ObservedResult({
       : field
         ? task[field as keyof Task]
         : null;
+  const steps = checks.some(({ result }) => result.action.endsWith("_step"));
+  const attachments = checks.some(({ result }) =>
+    result.action.endsWith("_attachment"),
+  );
+  const rule =
+    actions.has("set_recurrence") || actions.has("generate_occurrences");
+  const describe = (k: string) =>
+    scheduleLabel(k, value(k), format, zone, t) ??
+    displayValue(k, value(k) ?? null, t, categories);
+  const raw = [...fields].filter((k) =>
+    [
+      "list_id",
+      "tag_ids",
+      "due",
+      "reminder",
+      "decision",
+      "recurrence",
+    ].includes(k),
+  );
+  if (rule && !fields.has("recurrence")) raw.push("recurrence");
   return (
     <>
-      <p>
-        {task.deleted
-          ? t("任务当前在回收站。", "The task is currently in the trash.")
-          : t(
-              "任务当前不在回收站。",
-              "The task is currently outside the trash.",
-            )}
-      </p>
+      {(task.deleted || checkOnly || actions.has("delete_task")) && (
+        <p>
+          {task.deleted
+            ? t("任务当前在回收站。", "The task is currently in the trash.")
+            : t(
+                "任务当前不在回收站。",
+                "The task is currently outside the trash.",
+              )}
+        </p>
+      )}
       {[...fields].map((field) => (
         <p key={field}>
           {labels[field]} · {t("当前字段值", "Current field value")} ·{" "}
-          {displayValue(field, value(field) ?? null, t, categories)}
+          <bdi className="history-value">{describe(field)}</bdi>
         </p>
       ))}
-      {checks.some(({ result }) => result.action.endsWith("_step")) && (
+      {steps && (
         <div>
           {t("当前步骤", "Current steps")} · {task.steps.length}
           {task.steps.map((item) => (
             <p key={item.id}>
-              {item.title} ·{" "}
-              {item.completed ? t("已完成", "Completed") : t("未完成", "Open")}{" "}
-              · {item.id}
+              <bdi>{item.title}</bdi>
+              {stepHints.has(item.id) && " · " + stepHints.get(item.id)} ·{" "}
+              {item.completed ? t("已完成", "Completed") : t("未完成", "Open")}
             </p>
           ))}
         </div>
       )}
-      {checks.some(({ result }) => result.action.endsWith("_attachment")) && (
+      {attachments && (
         <div>
           {t("当前附件", "Current attachments")} · {task.attachments.length}
           {task.attachments.map((item) => (
             <p key={item.id}>
-              {item.name} · {item.sha256} · {item.id}
+              <bdi className="history-value">{item.name}</bdi> ·{" "}
+              {fileSize(item.size)}
+              {fileHints.has(item.id) && " · " + fileHints.get(item.id)}
             </p>
           ))}
         </div>
@@ -1469,12 +1510,33 @@ function ObservedResult({
           {task.generated_through ?? t("没有记录", "Not recorded")}
         </p>
       )}
-      {(actions.has("set_recurrence") ||
-        actions.has("generate_occurrences")) && (
+      {rule && !fields.has("recurrence") && (
         <p>
-          {t("当前规则", "Current rule")} ·{" "}
-          {displayValue("recurrence", task.recurrence ?? null, t)}
+          {t("当前规则", "Current rule")} · {describe("recurrence")}
         </p>
+      )}
+      {(steps || attachments || raw.length > 0) && (
+        <details className="technical meta">
+          <summary>{t("核对详情", "Verification details")}</summary>
+          {raw.map((k) => (
+            <code key={k}>
+              {labels[k]} · {JSON.stringify(value(k) ?? null)}
+            </code>
+          ))}
+          {steps &&
+            task.steps.map((item) => (
+              <code key={item.id}>
+                {item.title} · ID {item.id}
+              </code>
+            ))}
+          {attachments &&
+            task.attachments.map((item) => (
+              <code key={item.id}>
+                {item.name} · {item.size} B · SHA-256 {item.sha256} · ID{" "}
+                {item.id}
+              </code>
+            ))}
+        </details>
       )}
       <p>
         {t(

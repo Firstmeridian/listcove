@@ -233,7 +233,11 @@ for (const tag of [false, true]) {
       const d = page.getByRole("dialog");
       await panel(d).click();
       await selectField(d, initial.id, tag ? "tag_ids" : "list_id");
-      await expect(d.locator("pre")).toContainText(old.id);
+      await expect(d.locator("pre")).toHaveText(old.name);
+      await d.locator(".history-facts summary").click();
+      await expect(d.locator(".history-facts code").last()).toHaveText(
+        JSON.stringify(tag ? [old.id] : old.id),
+      );
       await call(tag ? "delete_tag" : "delete_list", { id: old.id });
       const before = await call("workspace_meta");
       await button(d, "恢复此字段").click();
@@ -354,9 +358,12 @@ for (const which of [
           initial.id,
           tags ? "tag_ids" : list ? "list_id" : "title",
         );
-        await expect(d.locator("pre")).toContainText(
-          tags || list ? target.id : "原始标题",
-        );
+        if (tags || list) {
+          await d.locator(".history-facts summary").click();
+          await expect(d.locator(".history-facts code").last()).toHaveText(
+            JSON.stringify(tags ? [target.id] : target.id),
+          );
+        } else await expect(d.locator("pre")).toHaveText("原始标题");
       }
     };
     const action = button(d, deleteTask ? "移至回收站" : "恢复此字段");

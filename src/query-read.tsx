@@ -4,6 +4,7 @@ import {
   call,
   errorMessage,
   useText,
+  type Lang,
   type Query,
   type Task,
   type WorkspaceMeta,
@@ -176,7 +177,7 @@ export type DetailRefresh = {
 // It is not part of the read key: a notification may already have delivered
 // the saved row, and an unchanged workspace does not need a second query.
 export function useTaskRead(
-  query: Query | null,
+  query: (Query & { calendar_lang?: Lang }) | null,
   revision: number,
   refresh: DetailRefresh | undefined,
   data: WorkspaceMeta | null,
@@ -184,9 +185,27 @@ export function useTaskRead(
   delay = 0,
 ) {
   const after = refresh?.session;
+  const t = useText();
   const read = useQueryRead(
     {
-      projectTasks: (tasks) => ({ tasks, after }),
+      projectTasks: (tasks) => {
+        if (
+          query?.calendar_lang &&
+          tasks.some(
+            (task) =>
+              task.calendar_hint !== null &&
+              (typeof task.calendar_hint !== "string" ||
+                !task.calendar_hint.trim()),
+          )
+        )
+          throw Error(
+            t(
+              "日历任务未能核实，请重试。",
+              "Could not verify calendar tasks. Try again.",
+            ),
+          );
+        return { tasks, after };
+      },
       data,
       refresh: refreshDirectory,
     },

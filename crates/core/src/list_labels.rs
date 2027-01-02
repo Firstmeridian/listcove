@@ -219,6 +219,23 @@ impl Directory {
         }
         Ok(directory)
     }
+    pub(super) fn list_label(&self, id: &str, lang: &str) -> Result<&str> {
+        if let Some(label) = self
+            .qualifiers
+            .get(id)
+            .and_then(|q| q[lang]["label"].as_str())
+        {
+            return Ok(label);
+        }
+        if id == "inbox" {
+            return Ok(if lang == "en" { "Inbox" } else { "收集箱" });
+        }
+        self.names
+            .get(id)
+            .map(String::as_str)
+            .context("missing list")
+    }
+
     pub(super) fn annotate(&self, row: &mut Value) {
         #[cfg(test)]
         tests::ANNOTATIONS.set(tests::ANNOTATIONS.get() + 1);
@@ -264,6 +281,40 @@ impl Workspace {
             return Ok(());
         }
         let tags = self.tag_directory(None)?;
+        verify_names(items, &tags.names, &tags.labels)
+    }
+
+    /// Restoring a tag set can also remove later memberships. Check both
+    /// sides of the comparison, even if a namesake alone changed a label.
+    /// The domain command checks the event against expected_names separately.
+    pub fn verify_restore_tags(&self, input: &Value, expected: &Value) -> Result<()> {
+        let items = expected
+            .as_object()
+            .context("invalid_field: expected_tags")?;
+        let desired = input["expected_names"]
+            .as_object()
+            .context("invalid_field: expected_names")?;
+        let tags = self.tag_directory(None)?;
+        for key in desired.keys() {
+            ensure!(tags.names.contains_key(key), "restore_tag_unavailable");
+            ensure!(items.contains_key(key), "invalid_field: expected_tags");
+        }
+        // Read only this task's membership. Deleted tags remain in the
+        // native record but were not shown in the current effective set.
+        let mut query = self.conn.prepare_cached(
+            "SELECT j.value FROM object t CROSS JOIN json_each(t.body, '$.tag_ids') j
+             WHERE t.kind='task' AND t.id=?",
+        )?;
+        let mut count = desired.len();
+        let mut current = query.query([id(input, "id")?])?;
+        while let Some(row) = current.next()? {
+            let key = row.get_ref(0)?.as_str()?;
+            if tags.names.contains_key(key) && !desired.contains_key(key) {
+                ensure!(items.contains_key(key), "stale_version");
+                count += 1;
+            }
+        }
+        ensure!(items.len() == count, "stale_version");
         verify_names(items, &tags.names, &tags.labels)
     }
 

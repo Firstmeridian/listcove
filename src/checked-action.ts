@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { CategoryEvidence } from "./category-labels";
 import type { WorkspaceOwner } from "./filter-scope";
 import {
   isRefusal,
@@ -128,6 +129,7 @@ export function changeTask(
     event_id?: string;
     field?: string;
     expected_names?: Record<string, string>;
+    expected_tags?: Record<string, CategoryEvidence>;
   },
 ) {
   return checkedAction(op, input, async (ticket) => {

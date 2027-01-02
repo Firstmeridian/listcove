@@ -307,3 +307,81 @@ fn group_candidates_require_the_reviewed_version_even_when_the_name_returns() ->
     );
     Ok(())
 }
+
+#[test]
+fn desktop_tag_restore_checks_both_columns_and_only_active_memberships() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut db = Workspace::open(root.path())?;
+    let list = db.command("create_list", json!({"name":"Desk"}))?;
+    let a = db.command("create_tag", json!({"name":"A"}))?;
+    let b = db.command("create_tag", json!({"name":"B"}))?;
+    let hidden = db.command("create_tag", json!({"name":"Deleted"}))?;
+    let a = a["id"].as_str().unwrap();
+    let b = b["id"].as_str().unwrap();
+    let task = db.command(
+        "save_task",
+        json!({"task":{"title":"History","list_id":list["id"],"tag_ids":[a]}}),
+    )?;
+    let target = json!({"id":task["id"]});
+    let history = db.command("history", target.clone())?;
+    let now = db.command(
+        "update_task",
+        json!({"id":task["id"],"remove_tags":[a],"add_tags":[b,hidden["id"]],"notes":"keep"}),
+    )?;
+    db.command("delete_tag", json!({"id":hidden["id"]}))?;
+    let mut request = json!({
+        "expected_workspace_id":db.workspace_id()?, "expected_writer_id":db.writer_id(),
+        "id":task["id"], "event_id":history["events"][0]["id"], "field":"tag_ids",
+        "expected_version":now["version"], "expected_list_name":"Desk",
+        "expected_lists":{"lang":"en","items":{list["id"].as_str().unwrap():{"name":"Desk"}}},
+        "expected_names":{a:"A"},
+        "expected_tags":{a:{"name":"A","label":"A"},b:{"name":"B","label":"B"}}
+    });
+    let submit = |db: &mut Workspace, req| desktop_command(db, root.path(), "restore_field", req);
+    let heads = db.sync_heads()?;
+    let mut missing = request.clone();
+    missing.as_object_mut().unwrap().remove("expected_tags");
+    assert!(submit(&mut db, missing).is_err());
+    for id in [a, b] {
+        let mut incomplete = request.clone();
+        incomplete["expected_tags"]
+            .as_object_mut()
+            .unwrap()
+            .remove(id);
+        assert!(submit(&mut db, incomplete).is_err());
+        let mut forged = request.clone();
+        forged["expected_tags"][id]["label"] = json!("unseen");
+        assert_eq!(
+            submit(&mut db, forged).unwrap_err().to_string(),
+            "stale_version"
+        );
+    }
+    let mut extra = request.clone();
+    extra["expected_tags"]["another"] = json!({"name":"A","label":"A"});
+    assert!(submit(&mut db, extra).is_err());
+    assert_eq!(db.sync_heads()?, heads);
+    db.command("create_tag", json!({"name":"B"}))?;
+    let heads = db.sync_heads()?;
+    assert_eq!(
+        submit(&mut db, request.clone()).unwrap_err().to_string(),
+        "stale_version"
+    );
+    assert_eq!(db.sync_heads()?, heads);
+    let meta = db.command("workspace_meta", json!({}))?;
+    request["expected_tags"][b]["label"] = meta["category_labels"]["tags"][b].clone();
+    db.command("create_tag", json!({"name":"Unrelated"}))?;
+    submit(&mut db, request)?;
+    drop(db);
+    let mut db = Workspace::open(root.path())?;
+    let after = db.command("get_task", target.clone())?;
+    assert_eq!(after["tag_ids"], json!([a]));
+    assert_eq!(after["notes"], "keep");
+    assert_eq!(
+        db.command("history", target)?["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    Ok(())
+}

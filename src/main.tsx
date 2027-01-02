@@ -1122,28 +1122,6 @@ function Workspace({
                 open={(id) => openDetail({ id, checkOnly: true })}
               />
             )}
-            {error && (
-              <div role="alert" className="error line">
-                <span>{error}</span>
-                <div className="inline">
-                  <button
-                    onClick={() => {
-                      setError("");
-                      refresh();
-                    }}
-                  >
-                    {t("刷新工作区", "Refresh workspace")}
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label={t("关闭错误", "Dismiss error")}
-                    onClick={() => setError("")}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-            )}
             {!data && !loadError && (
               <p role="status">{t("正在打开工作区…", "Opening workspace…")}</p>
             )}
@@ -1260,6 +1238,7 @@ function Workspace({
                 {calendar && (
                   <Calendar
                     base={query}
+                    write={write}
                     revision={revision}
                     dialog={detail}
                     otherModal={drawer}
@@ -1419,7 +1398,33 @@ function Workspace({
             )}
           </div>
         </main>
-        {board.notice}
+        {(error || board.notice) && (
+          <div className="board-results">
+            {error && (
+              <div role="alert" className="error line">
+                <span>{error}</span>
+                <div className="inline">
+                  <button
+                    onClick={() => {
+                      setError("");
+                      refresh();
+                    }}
+                  >
+                    {t("刷新工作区", "Refresh workspace")}
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label={t("关闭错误", "Dismiss error")}
+                    onClick={() => setError("")}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+            {board.notice}
+          </div>
+        )}
       </div>
     </WorkspaceShell>
   );

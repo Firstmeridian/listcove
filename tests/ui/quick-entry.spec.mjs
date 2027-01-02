@@ -371,21 +371,39 @@ test("从新增回执按 ID 重新进入，保留筛选外的活动任务，拒�
   const { id } = await saved;
   const show = button(page, "查看任务");
   await expect(show).toBeVisible();
+  // Only the read that opens a session is bound to its originating view.
+  // A later workspace notification can trigger a draft-preserving refresh.
+  const open = async () => {
+    const index = app.requests("get_task").length;
+    await show.press("Enter");
+    await expect
+      .poll(() => app.requests("get_task")[index])
+      .toMatchObject({
+        id,
+        expected_query: { view: "all" },
+      });
+  };
   await call("delete_task", { id });
-  await show.press("Enter");
+  await open();
   await expect(page.getByRole("alert")).toContainText("任务已移出");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(app.requests("save_task")).toHaveLength(1);
   expect((await call("get_task", { id })).deleted).toBe(true);
   await call("restore_task", { id });
-  await show.press("Enter");
-  await expect(page.locator("#detail-title")).toHaveValue("筛选之外");
+  await open();
+  const detail = page.locator("#detail-title");
+  await expect(detail).toHaveValue("筛选之外");
+  await detail.fill("保留输入");
+  await call("save_task", { task: { title: "另一项" } });
+  const refresh = app.observeReply("get_task", (q) => q.id === id);
+  await app.notify();
+  expect(await refresh).toMatchObject({ id, title: "筛选之外" });
+  expect(app.requests("get_task").at(-1)).not.toHaveProperty("expected_query");
+  await expect(detail).toHaveValue("保留输入");
+  await detail.fill("筛选之外");
   await page.keyboard.press("Escape");
   await expect(show).toBeFocused();
-  expect(app.requests("get_task").at(-1)).toMatchObject({
-    id,
-    expected_query: { view: "all" },
-  });
+  expect(app.requests("save_task")).toHaveLength(1);
 });
 
 test("清单改名和任务移位不改写新增时的归属，查看打开原 ID 的最新详情", async ({

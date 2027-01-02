@@ -26,13 +26,16 @@
           !input?.getClientRects().length || input.closest("[inert]")) return;
       return input;
     });
+    // Keep the same desktop identity through both reads and the second caller.
+    const meta = await invoke("dispatch", {op:"workspace_meta",input:{}});
+    const owner = {expected_workspace_id:meta.workspace_id, expected_writer_id:meta.writer_id};
     field.focus();
     if (document.activeElement !== field) throw Error("Quick add did not take focus");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, title);
     field.dispatchEvent(new Event("input", { bubbles: true }));
     (await wait(() => document.querySelector('.composer button[type="submit"]'))).click();
     await wait(() => findTask(title));
-    const snapshot = await invoke("dispatch", {op:"snapshot",input:{}});
+    const snapshot = await invoke("dispatch", {op:"snapshot",input:owner});
     const task = snapshot.tasks.find(t => t.title === title);
     if (!task) throw Error("Form result absent in the native workspace");
     await emit("qc-form-created",task.id);
@@ -43,7 +46,7 @@
     const area = form.querySelector("textarea");
     const notes = area.value;
     if (notes !== "MCP read native task " + task.id) throw Error("Detail form does not contain MCP-written notes");
-    const updated = await invoke("dispatch", {op:"snapshot",input:{}});
+    const updated = await invoke("dispatch", {op:"snapshot",input:owner});
     const mcpRows = updated.tasks.filter(t => t.title === detail.value && t.notes === notes);
     if (mcpRows.length !== 1) throw Error("Expected one MCP-created task");
     const times = [...form.querySelectorAll('input[type="datetime-local"]')].map(node => node.value);
@@ -78,19 +81,18 @@
     const client = (name) => [...document.querySelectorAll("details.client summary")].find(node => node.textContent.includes(name));
     await wait(() => client("native-window-acceptance"));
     const origin = crypto.randomUUID();
-    const {workspace_id: expected_workspace_id} = await invoke("dispatch", {op:"workspace_meta", input:{}});
     const {id} = await invoke("dispatch", {op:"ai_create", origin, input:{
-      name:"native-event-client", expected_workspace_id, request_id:crypto.randomUUID()
+      name:"native-event-client", ...owner, request_id:crypto.randomUUID()
     }});
     // Unique names keep the exact ID in the expandable client details.
     const issued = () => [...document.querySelectorAll("details.client")].find(node =>
       node.querySelector("summary")?.textContent.includes("native-event-client") && node.textContent.includes(id));
     await wait(issued);
-    await invoke("dispatch", {op:"ai_revoke", origin, input:{id, expected_workspace_id}});
+    await invoke("dispatch", {op:"ai_revoke", origin, input:{id, ...owner}});
     await wait(() => !issued() && !client("native-event-client") && client("native-window-acceptance"));
     await emit("qc-native-result", {passed:true, accessEvents:true, entryVersion, aboutMenu, aboutSettings, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {
-    await emit("qc-native-result", {passed:false,error:String(error),visible_text:document.body.innerText.slice(0,320)});
+    await emit("qc-native-result", {passed:false,error:String(error?.message ?? error),visible_text:document.body.innerText.slice(0,320)});
   }
 })();

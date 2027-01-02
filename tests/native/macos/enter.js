@@ -102,6 +102,20 @@ let notify,
   serial = 0,
   dropSave = mode === "retry-name";
 let saveCalls = 0;
+let inFlight = 0;
+async function sendToHost(args, control) {
+  inFlight++;
+  try {
+    const response = await fetch("/form", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...args, desktop: control !== true }),
+    });
+    return await response.json();
+  } finally {
+    inFlight--;
+  }
+}
 const callbacks = new Map();
 window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args, control = false) => {
@@ -137,12 +151,7 @@ window.__TAURI_INTERNALS__ = {
       args = { ...args, replace: true };
       replaceAtRead = false;
     }
-    const response = await fetch("/form", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...args, desktop: control !== true }),
-    });
-    const result = await response.json();
+    const result = await sendToHost(args, control);
     if (result.error) throw { kind: "refused", message: result.error };
     if (
       mode.startsWith("drag-") &&
@@ -967,6 +976,13 @@ async function fixedTargets(title) {
   } catch (error) {
     trace.errors.push(String(error));
   } finally {
+    // Do not close WebKit mid-request when the last action refreshes a view.
+    // Leave the host and the page error listeners live through the drain.
+    try {
+      await waitFor(() => !inFlight);
+    } catch {
+      trace.errors.push("Native host requests still pending at teardown");
+    }
     window.webkit.messageHandlers.done.postMessage(trace);
   }
 })();

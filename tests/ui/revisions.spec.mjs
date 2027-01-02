@@ -678,10 +678,11 @@ test("已删清单旧行无法编辑，原任务可从未归属清单明确打�
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await jump(page, "unassigned");
+  const entryIndex = app.requests("get_task").length;
   await row.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("任务标题")).toHaveValue(task.title);
-  expect(app.requests("get_task").at(-1)).toMatchObject({
+  expect(app.requests("get_task")[entryIndex]).toMatchObject({
     id: task.id,
     expected_query: { view: "unassigned" },
   });

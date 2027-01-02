@@ -19,10 +19,15 @@ async function fit(page, width, anchor) {
       right = Math.min(innerWidth, bounds.right);
     const outside = [
       ...root.querySelectorAll(
-        "button,input,select,textarea,.pick-option,.popover",
+        "button,input,select,textarea,.pick-option,.popover,.extras > details > summary",
       ),
     ]
       .filter((el) => {
+        // A forced layout of a closed details subtree can mix a stale
+        // DOMRect with a newly computed clientWidth. Measure its summary
+        // here and the actual controls after keyboard expansion below.
+        if (el.closest(".extras > details:not([open]) > :not(summary)"))
+          return false;
         const box = el.getBoundingClientRect();
         return (
           el.clientWidth > 0 && (box.left < left - 1 || box.right > right + 1)
@@ -93,6 +98,23 @@ for (const lang of ["zh-CN", "en"]) {
       await measure("picker", option.locator(".."));
       await option.press("Escape");
       await expect(trigger).toBeFocused();
+      const extras = dialog.locator(".extras");
+      const fields = [
+        extras.getByLabel(t("步骤名称", "Step title")),
+        button(extras, t("选择文件…", "Choose file…")),
+        extras.getByLabel(t("频率", "Frequency")),
+      ];
+      for (const [i, field] of fields.entries()) {
+        await expect(field).toBeHidden();
+        await extras
+          .locator(":scope > details > summary")
+          .nth(i)
+          .press("Enter");
+        await expect(field).toBeVisible();
+      }
+      await measure("expanded", fields[0]);
+      for (const field of fields) await expect(field).toBeVisible();
+      await trigger.focus();
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(entry).toBeFocused();
@@ -154,7 +176,7 @@ for (const lang of ["zh-CN", "en"]) {
         await page.setViewportSize({ width: 1040, height: 760 });
       }
       expect(app.requests("file_export")).toHaveLength(rows.length);
-      expect(samples).toHaveLength(widths.length * (4 + rows.length));
+      expect(samples).toHaveLength(widths.length * (5 + rows.length));
       expect(samples.filter((x) => x.overflow > 1 || x.outside.length)).toEqual(
         [],
       );

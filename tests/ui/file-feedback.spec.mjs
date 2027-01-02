@@ -13,8 +13,11 @@ async function onscreen(message) {
   await expect
     .poll(() =>
       message.evaluate((node) => {
-        const m = node.closest("main"),
-          a = m.getBoundingClientRect(),
+        const m = node.closest("main");
+        // A restore replaces the panel between locator resolution and
+        // measurement. A detached result cannot satisfy visibility.
+        if (!node.isConnected || !m) return false;
+        const a = m.getBoundingClientRect(),
           b = node.getBoundingClientRect();
         return (
           b.left >= a.left - 1 &&
@@ -184,7 +187,23 @@ for (const [width, height] of [
       expect((await call("snapshot")).tasks).toHaveLength(0);
       await writeFile(file, bytes);
       await choose.click();
-      await apply.click();
+      await expect(apply).toBeEnabled();
+      const previous = await box.elementHandle();
+      const meta = width === 340 ? app.holdNextReply("workspace_meta") : null;
+      try {
+        await apply.click();
+        if (meta) {
+          await meta.received;
+          await expect(box.getByRole("status")).toContainText("恢复完成");
+          await onscreen(box.getByRole("status"));
+        }
+      } finally {
+        meta?.release();
+      }
+      // Require delivery again on the new owner's actual panel.
+      await expect
+        .poll(() => previous.evaluate((p) => p.isConnected))
+        .toBe(false);
       await expect(box.getByRole("status")).toContainText("恢复完成");
       await onscreen(box.getByRole("status"));
       await expect(box.getByRole("alert")).toHaveCount(0);

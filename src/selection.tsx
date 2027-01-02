@@ -36,7 +36,6 @@ export function Selection({
     <div className="selection-strip">
       <details
         className={count ? "chosen-tasks" : "empty-choice"}
-        key={count ? "active" : "empty"}
         onToggle={(e) => setOpen(e.currentTarget.open)}
       >
         <summary

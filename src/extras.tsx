@@ -36,6 +36,7 @@ import {
   ActionCheckbox,
   pendingSelection,
   useDraftInput,
+  DateInput,
   useDraftSelect,
 } from "./controls";
 import { taskTarget, useActivation } from "./activation";
@@ -71,7 +72,12 @@ import {
   type Task,
 } from "./model";
 
-import { TaskHistory, displayValue, historyLabels } from "./task-history";
+import {
+  TaskHistory,
+  displayValue,
+  historyLabels,
+  frequencyLabel,
+} from "./task-history";
 
 type Rule = NonNullable<Task["recurrence"]>;
 // Normalize numbers only for the command. Rewriting "1e0" to "1" while
@@ -846,7 +852,15 @@ export function TaskExtras({
       <details>
         <summary>
           <ListChecks size={17} />
-          {t("任务步骤", "Steps")} <small>{task.steps?.length || 0}</small>
+          <span>{t("任务步骤", "Steps")}</span>{" "}
+          <small>
+            {task.steps?.length
+              ? t("已完成 ", "Done ") +
+                task.steps.filter((step) => step.completed).length +
+                "/" +
+                task.steps.length
+              : 0}
+          </small>
           {stepConflicts.size > 0 && (
             <small>{t("有冲突待处理", "Review conflicts")}</small>
           )}
@@ -1055,7 +1069,16 @@ export function TaskExtras({
         <details>
           <summary>
             <Repeat size={17} />
-            {t("重复任务", "Recurrence")}
+            <span>{t("重复任务", "Recurrence")}</span>
+            {task.recurrence && (
+              <small>
+                {frequencyLabel(task.recurrence.frequency, t)}
+                {task.recurrence.interval > 1 &&
+                  t(" · 间隔 ", " · Interval ") + task.recurrence.interval}
+                {task.recurrence.timezone !== zone &&
+                  " · " + task.recurrence.timezone}
+              </small>
+            )}
           </summary>
           <fieldset
             ref={ruleFields}
@@ -1083,7 +1106,8 @@ export function TaskExtras({
               </label>
               <label>
                 {t("起始日期", "Starts on")}
-                <input
+                <DateInput
+                  emptyText={t("请选择日期", "Choose a date")}
                   type="date"
                   {...startInput}
                   aria-invalid={!rule.start}
@@ -1113,7 +1137,8 @@ export function TaskExtras({
               </label>
               <label>
                 {t("结束日期（可选）", "End date (optional)")}
-                <input
+                <DateInput
+                  emptyText={t("不限", "No end date")}
                   type="date"
                   // Discard native date segments even if both rules end in a blank.
                   key={draft?.basis ?? shown.basis}
@@ -1203,7 +1228,8 @@ export function TaskExtras({
             )}
             <label>
               {t("生成实例至", "Generate occurrences through")}
-              <input
+              <DateInput
+                emptyText={t("请选择日期", "Choose a date")}
                 type="date"
                 {...throughInput}
                 aria-invalid={!through}

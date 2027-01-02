@@ -76,6 +76,7 @@ test("快速新增在切页时保留手选清单、草稿字段以及草稿中�
   await expect(q.getByLabel("标记重要")).toBeChecked();
   await q.getByLabel("计划日期").fill("2027-01-05");
   await title.fill("有字段的草稿");
+  await q.getByRole("button", { name: "更多", exact: true }).click();
   await q.locator("textarea").fill("草稿备注");
   await draftCategory(q, "标签", "草稿标签");
   await jump(page, "calendar");
@@ -1155,6 +1156,7 @@ test("快速新增提交至收到回执期间锁定草稿，随后可继续新�
   const title = composer.getByRole("textbox", { name: "添加待办" });
   const notes = composer.getByLabel("备注");
   await title.fill("第一项");
+  await composer.getByRole("button", { name: "更多", exact: true }).click();
   await notes.fill("先提交的备注");
   const saved = app.holdNextReply("save_task");
   try {
@@ -1182,6 +1184,7 @@ test("快速新增提交至收到回执期间锁定草稿，随后可继续新�
   await expect(title).toBeEnabled();
   await expect(title).toHaveValue("");
   await title.fill("第二项");
+  await composer.getByRole("button", { name: "更多", exact: true }).click();
   await notes.fill("后提交的备注");
   await title.press("Enter");
   await expect(page.locator(".task-row")).toHaveCount(2);

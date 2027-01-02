@@ -1613,3 +1613,120 @@ dialog.about {
     justify-items: start;
   }
 }
+
+/* Preserve a single header line as quick-entry receipts arrive. */
+.top-bar {
+  min-height: 3rem;
+  padding-block: 0.34rem;
+}
+.top-bar .eyeline {
+  margin: 0;
+}
+.top-bar .inline {
+  overflow: hidden;
+}
+@media (max-width: 720px) {
+  .top-bar:has(.created-result) .eyeline {
+    display: none;
+  }
+}
+.workspace-status,
+.created-result {
+  min-width: 0;
+}
+.created-result span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.created-result button {
+  flex: none;
+  min-height: 1.9rem;
+  padding: 0.25rem;
+}
+.page {
+  padding-top: 1.15rem;
+}
+.page-heading {
+  margin-bottom: 1rem;
+}
+.filters {
+  margin-block: 0.78rem;
+}
+.list-tools {
+  margin-top: 0.7rem;
+}
+@media (max-height: 820px) {
+  .nav-scroll section {
+    margin-bottom: 0.52rem;
+  }
+  .nav-scroll button {
+    padding-block: 0.33rem;
+  }
+}
+.day.today b {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.back-to-month {
+  display: none;
+}
+@media (max-width: 720px), (max-height: 720px) {
+  .back-to-month {
+    display: inline-flex;
+    margin-top: 0.5rem;
+  }
+  .day {
+    min-height: 2.45rem;
+    flex-direction: row;
+    align-items: center;
+    padding: 0.15rem;
+  }
+}
+.history-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.7rem;
+}
+.history-compare > div {
+  min-width: 0;
+}
+.history-compare b {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.history-current,
+.history-compare pre,
+.history-facts code {
+  margin: 0.3rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.history-facts {
+  overflow-wrap: anywhere;
+}
+.selection-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--error);
+  font-weight: 600;
+}
+.selection-alert bdi {
+  max-width: 25vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selection-alert button {
+  min-height: 1.9rem;
+  padding: 0.25rem;
+}
+.workspace-status:has(.selection-alert) > :not(.selection-alert) {
+  display: none;
+}
+@media (max-width: 720px) {
+  .selection-alert bdi,
+  .top-bar:has(.selection-alert) .eyeline {
+    display: none;
+  }
+}

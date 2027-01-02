@@ -91,3 +91,90 @@ test("从重要视图解除冲突只移除完成状态，重开后搜索仍然�
   await button(page, "筛选").click();
   await expect(page.getByLabel("完成状态")).toHaveValue("all");
 });
+
+test("展开后清空再选，不在折叠时读取旧选择，重新展开只读新清单", async ({
+  app,
+}) => {
+  const { page } = app;
+  await setup(app, 2);
+  const [a, b] = await page
+    .locator(".task-content")
+    .evaluateAll((els) =>
+      els.map((el) => ({ id: el.id.slice("task-entry-".length) })),
+    );
+  await button(page, "选择").click();
+  const choices = page.locator(".task-row input");
+  const summary = page.locator(".selection-strip summary");
+  await choices.first().check();
+  await expect(summary).toContainText("查看选择");
+  const first = app.observeReply("preview_export");
+  await summary.click();
+  await first;
+  await button(page, "清空选择").click();
+  await expect(summary).toHaveAttribute("aria-disabled", "true");
+  await choices.last().check();
+  await expect(summary).toContainText("查看选择");
+  await expect(page.locator(".selection-strip details")).toHaveJSProperty(
+    "open",
+    false,
+  );
+  await expect(page.locator(".selection-strip .section-body")).toHaveCount(0);
+  expect(app.requests("preview_export").map((r) => r.ids)).toEqual([[a.id]]);
+  const next = app.observeReply("preview_export");
+  await summary.click();
+  await next;
+  expect(app.requests("preview_export").map((r) => r.ids)).toEqual([
+    [a.id],
+    [b.id],
+  ]);
+});
+
+for (const [width, height] of [
+  [1040, 760],
+  [340, 360],
+])
+  test("勾选被拒也不挤动下一项 · " + width, async ({ app }) => {
+    const { page, call } = app;
+    await setup(app, 8);
+    await page.setViewportSize({ width, height });
+    await button(page, "选择").click();
+    const choices = page.locator(".task-row input");
+    await choices.nth(3).scrollIntoViewIfNeeded();
+    const points = () =>
+      choices.evaluateAll((elements) =>
+        elements
+          .map((e) => {
+            const rect = e.getBoundingClientRect();
+            return {
+              x: rect.x + rect.width / 2,
+              y: rect.y + rect.height / 2,
+              id: e
+                .closest(".task-row")
+                .querySelector(".task-content")
+                .id.slice("task-entry-".length),
+            };
+          })
+          .filter((e) => e.y > 70 && e.y < innerHeight - 15),
+      );
+    const [a, b] = await points();
+    expect(b).toBeDefined();
+    await call("update_task", { id: a.id, notes: "仅备注" });
+    const refreshed = app.observeReply("search_tasks");
+    await page.mouse.click(a.x, a.y);
+    await expect(page.getByRole("alert")).toContainText("未选中该任务");
+    await refreshed;
+    await expect(page.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+    const accepted = app.observeReply("check_task_selection");
+    await page.mouse.click(b.x, b.y);
+    await accepted;
+    expect(app.requests("check_task_selection").map((r) => r.id)).toEqual([
+      a.id,
+      b.id,
+    ]);
+    await expect(page.locator(".task-row input:checked")).toHaveCount(1);
+    const repeat = app.observeReply("check_task_selection");
+    await page.mouse.click(a.x, a.y);
+    await repeat;
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".task-row input:checked")).toHaveCount(2);
+  });

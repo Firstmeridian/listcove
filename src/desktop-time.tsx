@@ -8,6 +8,7 @@ import {
   systemTimezone,
   useClock,
   useText,
+  validCivilDay,
 } from "./model";
 
 // A native picker can stay open past midnight. The window's refresh on
@@ -40,7 +41,7 @@ export function useScopeClock() {
 export function ClockNotice() {
   const t = useText();
   const { switching, failure, retry } = useClock();
-  if (failure)
+  if (failure && retry)
     return (
       <p className="error" role="alert">
         {switching
@@ -52,7 +53,12 @@ export function ClockNotice() {
         </button>
       </p>
     );
-  if (!switching) return null;
+  if (!switching)
+    return failure ? (
+      <p className="meta" role="status">
+        {t("正在重新核对本机日期…", "Checking the date again…")}
+      </p>
+    ) : null;
   return (
     <p className="meta" role="status">
       {t(
@@ -74,7 +80,10 @@ export function DesktopTime({
 }) {
   const [clock, setClock] = useState<Clock>();
   const [system, setSystem] = useState(systemTimezone);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{
+    message: string;
+    retrying: boolean;
+  }>();
   const [attempt, retry] = useState(0);
   // Compare the requested zone during render, before the effect starts.
   // Keep the previous clock mounted for existing drafts, but never let a
@@ -87,7 +96,11 @@ export function DesktopTime({
       const request = ++generation;
       const system = systemTimezone();
       setSystem(system);
-      setError("");
+      // A retry does not make the previous day safe to use again. Keep
+      // automatic task defaults unverified until the newest read succeeds.
+      setFailure((prior) =>
+        prior && !prior.retrying ? { ...prior, retrying: true } : prior,
+      );
       const requested = preference || system;
       const at = new Date().toISOString();
       const read = (timezone: string) =>
@@ -109,6 +122,8 @@ export function DesktopTime({
           day = (await read(zone)).day;
         }
         if (request !== generation) return;
+        if (!validCivilDay(day)) throw Error("invalid_clock_day");
+        setFailure(undefined);
         const unsupported = zone === requested ? undefined : requested;
         setClock((prev) =>
           prev?.zone === zone &&
@@ -118,7 +133,11 @@ export function DesktopTime({
             : { zone, day, unsupported },
         );
       } catch (e) {
-        if (request === generation) setError(errorMessage(e));
+        if (request === generation)
+          setFailure({
+            message: errorMessage(e) || "unknown_error",
+            retrying: false,
+          });
       }
     }
     void update();
@@ -136,8 +155,8 @@ export function DesktopTime({
         ...(clock ?? { zone: "UTC", day: "" }),
         system,
         switching,
-        failure: error,
-        retry: () => retry((x) => x + 1),
+        failure: failure?.message,
+        retry: failure?.retrying ? undefined : () => retry((x) => x + 1),
       }}
     >
       {clock ? children : <ClockNotice />}

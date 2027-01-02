@@ -40,6 +40,44 @@ export function useDraftInput<
 
 export const useDraftSelect = useDraftInput<HTMLSelectElement>;
 
+// A native date editor can display a sample instant while its value is empty.
+// Leave the live input (including its picker and partially entered segments)
+// intact. Only cover the browser's example while the field is truly blank.
+export function DateInput({
+  emptyText,
+  onInput,
+  onKeyUp,
+  onBlur,
+  ...props
+}: ComponentPropsWithoutRef<"input"> & {
+  emptyText: string;
+  ref: RefObject<HTMLInputElement | null>;
+}) {
+  const [partial, setPartial] = useState(false);
+  const empty = !props.defaultValue && !partial;
+  return (
+    <span className="date-input">
+      <input
+        aria-description={empty ? emptyText : undefined}
+        {...props}
+        onInput={(e) => {
+          setPartial(e.currentTarget.validity.badInput);
+          onInput?.(e);
+        }}
+        onKeyUp={(e) => {
+          setPartial(e.currentTarget.validity.badInput);
+          onKeyUp?.(e);
+        }}
+        onBlur={(e) => {
+          setPartial(e.currentTarget.validity.badInput);
+          onBlur?.(e);
+        }}
+      />
+      {empty && <span aria-hidden="true" data-empty={emptyText} />}
+    </span>
+  );
+}
+
 // A directory refresh can commit after a native selection but before
 // React receives change. Check the option the browser actually selected,
 // including another attempt while the draft already says "select again".

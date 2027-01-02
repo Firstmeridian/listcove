@@ -16,6 +16,7 @@ for (const detail of [false, true]) {
         await page.locator("#quick-title").fill("草稿");
       }
       const form = detail ? page.getByRole("dialog") : quick(page);
+      if (!detail) await button(form, "更多").click();
       const tags = button(form, "标签");
       await tags.click();
       await button(form, "新增标签").click();
@@ -41,7 +42,8 @@ for (const detail of [false, true]) {
 
       // Pointer events in the same layer still dismiss the appropriate UI.
       await tags.click();
-      await form.getByLabel("备注").click();
+      // The right-hand tags picker overlaps the centre at compact widths.
+      await form.getByLabel("备注").click({ position: { x: 12, y: 12 } });
       await expect(tags).toHaveAttribute("aria-expanded", "false");
       if (!detail) {
         await page.locator("main h1").click();

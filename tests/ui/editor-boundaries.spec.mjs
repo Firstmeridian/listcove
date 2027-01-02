@@ -86,6 +86,7 @@ for (const field of ["due", "reminder"]) {
       const title = form.getByLabel("添加待办");
       const input = form.locator("#quick-" + field);
       await title.fill("时区核对");
+      if (field === "reminder") await button(form, "更多").click();
       if (field === "due")
         await form.getByLabel("截止类型").selectOption("time");
       if (edit === "最初半填") await input.press("ArrowUp");
@@ -192,6 +193,7 @@ for (const field of ["备注", "搜索选项", "新建清单", "新增标签"]) 
     const form = editing ? page.getByRole("dialog") : quick(page);
     const title = form.getByLabel(editing ? "任务标题" : "添加待办");
     await title.fill("组合输入");
+    if (field === "备注") await button(form, "更多").click();
     if (field === "搜索选项") await button(form, "标签").click();
     const input = editing
       ? await candidate(form, field === "新建清单")
@@ -256,6 +258,8 @@ test("同一标题框失焦后重获焦点，缺失 compositionend 不再拦截 
   const form = quick(app.page);
   const title = form.getByLabel("添加待办");
   await title.fill("重新聚焦");
+  await button(form, "更多").click();
+  await title.focus();
   await title.dispatchEvent("compositionstart");
   await title.press("Enter");
   expect(app.requests("save_task")).toHaveLength(0);
@@ -351,6 +355,7 @@ for (const field of ["planned_date", "due", "reminder"]) {
     const title = form.getByLabel("添加待办");
     const input = form.locator(`[data-time-field="${field}"]`);
     await title.focus();
+    if (field === "reminder") await button(form, "更多").click();
     await input.press("ArrowUp");
     expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
     await app.call("restore_backup", { path: backup });

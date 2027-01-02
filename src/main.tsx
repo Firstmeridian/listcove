@@ -192,6 +192,7 @@ type Draft = {
   detached?: EditorSnapshot;
   id?: string;
   openedFrom?: Query;
+  fromCreation?: boolean;
   task?: Detail;
   planned?: string;
   due?: string;
@@ -232,11 +233,23 @@ function Workspace({
       Record<string, { sort: string; version: string | null }>
     >({});
   const [fromSelection, setFromSelection] = useState(false);
+  const checkQuick = useRef<(() => void) | null>(null);
+  const resumeQuick = useRef<(() => boolean) | undefined>(undefined);
+  const [created, setCreated] = useState<{
+    id: string;
+    title: string;
+    destination?: string;
+  }>();
   const returnFromSelection = useRef(false);
   const [selection, setSelection] = useState(
     () => new Map<string, "checking" | "selected">(),
   );
   const [selecting, setSelecting] = useState(false);
+  const [selectionFault, setSelectionFault] = useState<{
+    id: string;
+    title: string;
+    stale: boolean;
+  }>();
   const pendingSelection = useRef(new Map<string, symbol>());
   const selected = useMemo(
     () =>
@@ -321,6 +334,12 @@ function Workspace({
     setQuickOwner(undefined);
     setQuickId((x) => x + 1);
   };
+  useLayoutEffect(() => {
+    const resume = resumeQuick.current;
+    resumeQuick.current = undefined;
+    if (resume?.())
+      document.getElementById("quick-title")?.focus({ preventScroll: true });
+  }, [quickId]);
   const key = JSON.stringify([workspace, query]);
   const currentIdentity = useRef(""),
     requested = useRef(0),
@@ -375,6 +394,7 @@ function Workspace({
         const snapshot = { ...result, catalog: tagCatalog(result.tags) };
         const previous = latestMeta.current;
         if (previous && !sameWorkspace(previous, result)) {
+          checkQuick.current?.();
           // A fresh workspace can still have a calendar creation dialog.
           // Keep its native inputs mounted against the old directory.
           setDetail((d) =>
@@ -382,7 +402,9 @@ function Workspace({
           );
           setSort({});
           pendingSelection.current.clear();
+          setSelectionFault(undefined);
           setSelection(new Map());
+          setCreated(undefined);
           setMessage("");
           setError("");
           setDetailRefresh(undefined);
@@ -435,7 +457,12 @@ function Workspace({
     scope: workspace + page,
     busy: !taskPage || drawer || !!detail,
     opener:
-      taskPage && !drawer && !detail?.checkOnly && detail?.id
+      taskPage &&
+      !drawer &&
+      detail?.openedFrom &&
+      !detail.fromCreation &&
+      !detail?.checkOnly &&
+      detail?.id
         ? "task-entry-" + detail.id
         : undefined,
     ready,
@@ -499,6 +526,7 @@ function Workspace({
       main.current,
       () => {
         if (next !== page) {
+          setCreated(undefined);
           restoreScroll.current = !toSelection;
           if (!isTaskPage(next)) setSelecting(false);
           setFromSelection(toSelection);
@@ -512,6 +540,7 @@ function Workspace({
     );
   }
   const saved = () => {
+    setCreated(undefined);
     refresh();
     setMessage(t("本机已保存", "Saved on this device"));
   };
@@ -817,19 +846,23 @@ function Workspace({
       });
       // A switch resets selection. A delayed check from the old UI must
       // neither reselect its row nor undo a newer choice of the same ID.
-      if (valid()) mark("selected");
+      if (valid()) {
+        mark("selected");
+        setSelectionFault((f) => (f?.id === task.id ? undefined : f));
+      }
     } catch (e) {
       if (!valid()) return;
       mark();
       refresh();
-      setError(
-        /task_left_query|stale_version|workspace_changed/.test(errorMessage(e))
-          ? t(
-              "任务已更新，未选中该任务。请核对后重新选择。",
-              "This task changed and was not selected. Review it and select again.",
-            )
-          : errorMessage(e),
-      );
+      // A normal page error above the list moves the next checkbox under
+      // the pointer. Use the fixed status slot, including on short windows.
+      setSelectionFault({
+        id: task.id,
+        title: task.title,
+        stale: /task_left_query|stale_version|workspace_changed/.test(
+          errorMessage(e),
+        ),
+      });
     } finally {
       if (valid()) pendingSelection.current.delete(task.id);
     }
@@ -934,11 +967,63 @@ function Workspace({
                 <Menu size={18} />
               </button>
             )}
-            <span>{t("个人工作区", "Personal workspace")}</span>
-            <i>/</i>
-            <b>{name}</b>
+            {(taskPage ||
+              calendar ||
+              ["settings", "stats", "data"].includes(page)) && (
+              <span className="eyeline">{formatDate(day)}</span>
+            )}
           </div>
           <div className="workspace-status">
+            {selectionFault && (
+              <div role="alert" className="selection-alert">
+                <bdi title={selectionFault.title}>{selectionFault.title}</bdi>
+                {selectionFault.stale
+                  ? t(
+                      "已更新，未选中该任务。请重选。",
+                      "Task changed. Select it again.",
+                    )
+                  : t("未选中该任务。请重试。", "Not selected. Try again.")}
+                <button
+                  className="icon"
+                  aria-label={t("关闭错误", "Dismiss error")}
+                  onClick={() => setSelectionFault(undefined)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+            {created && !message && (
+              <div className="save-feedback created-result" role="status">
+                <Check size={15} />
+                <span title={created.title}>
+                  {created.destination
+                    ? t("已保存到", "Saved to ") + created.destination
+                    : t("本机已保存", "Saved on this device")}
+                </span>
+                <button
+                  key={created.id}
+                  className="link"
+                  aria-haspopup="dialog"
+                  aria-description={created.title}
+                  onClick={() =>
+                    openDetail({
+                      id: created.id,
+                      fromCreation: true,
+                      openedFrom: { view: "all" },
+                    })
+                  }
+                >
+                  {t("查看任务", "View task")}
+                </button>
+                <button
+                  className="icon"
+                  aria-label={t("关闭保存提示", "Dismiss saved notice")}
+                  onClick={() => setCreated(undefined)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {message && (
               <div className="save-feedback" role="status">
                 <Check size={15} />
@@ -955,7 +1040,6 @@ function Workspace({
           <div className="page">
             <header className="page-heading help-anchor">
               <div>
-                <div className="eyeline">{formatDate(day)}</div>
                 <div className="page-title" key={page}>
                   <h1 tabIndex={-1} title={name}>
                     {name}
@@ -1059,7 +1143,7 @@ function Workspace({
               <>
                 {(selection.size > 0 || (taskPage && selecting)) && (
                   <Selection
-                    key={workspace + page}
+                    key={JSON.stringify([workspace, page, selection.size > 0])}
                     data={data}
                     ids={selected}
                     count={selection.size}
@@ -1101,6 +1185,8 @@ function Workspace({
                       snapshot={previous?.data ?? data}
                       defaultList={previous ? previous.list : list}
                       quick
+                      quickView={page}
+                      checkQuick={checkQuick}
                       detached={!!previous}
                       onDraft={trackDraft}
                       close={clearQuick}
@@ -1108,10 +1194,19 @@ function Workspace({
                         refresh();
                         return undefined;
                       }}
-                      saved={() => {
+                      saved={(_version, _ordinary, receipt, resume) => {
                         if (!sameWorkspace(latestMeta.current, data)) return;
+                        resumeQuick.current = resume;
                         clearQuick();
-                        saved();
+                        if (receipt) {
+                          refresh();
+                          setMessage("");
+                          setCreated({
+                            id: receipt.id,
+                            destination: labels.lists.get(receipt.list_id),
+                            title: receipt.title,
+                          });
+                        } else saved();
                       }}
                     />
                   </CategoryLabels.Provider>
@@ -1235,7 +1330,9 @@ function Workspace({
                           : t("新增任务", "New task")
                     }
                     close={closeDetail}
-                    restoreFocus={!!detail.checkOnly || !detail.id}
+                    restoreFocus={
+                      !!detail.checkOnly || !!detail.fromCreation || !detail.id
+                    }
                     fallback={() => {
                       // Acknowledging a result removes its opener.
                       if (detail.checkOnly) {

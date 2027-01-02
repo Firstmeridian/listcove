@@ -127,8 +127,8 @@ test.describe("America/New_York", () => {
     );
     await alarm.fill("2026-11-01T01:45");
     await expect(dialog(page).getByRole("alert")).toHaveCount(0);
-    await expect(deadline.locator("..")).toContainText("UTC-05:00");
-    await expect(alarm.locator("..")).toContainText("UTC-04:00");
+    await expect(deadline.locator("../..")).toContainText("UTC-05:00");
+    await expect(alarm.locator("../..")).toContainText("UTC-04:00");
     await save(page);
     await expect(dialog(page)).toHaveCount(0);
     await app.restart();
@@ -304,6 +304,7 @@ test("快速新增和日历均可指定具体截止与提醒，切换设置保�
   await setZone(page, "New York", "纽约");
   await jump(page, "all");
   await q.locator("#quick-title").fill("快速时刻");
+  await q.getByRole("button", { name: "更多", exact: true }).click();
   await q.getByLabel("截止类型").selectOption("time");
   await q.locator("#quick-due").fill("2026-12-10T15:00");
   await q.getByLabel("提醒时间", { exact: true }).fill("2026-12-10T14:30");
@@ -570,6 +571,7 @@ test("切换时区在途时保留新标题，收到回执后才可输入截止�
     await jump(page, "all");
     await expect(page.locator(".tasks")).toHaveAttribute("inert", "");
     await title.fill("切换时区中的任务");
+    await q.getByRole("button", { name: "更多", exact: true }).click();
     await expect(alarm).toBeDisabled();
     await expect(mode).toBeDisabled();
     await expect(submit).toBeDisabled();
@@ -597,6 +599,7 @@ test("切换时区失败可重试，保留原有草稿的值和输入时区", as
   const title = q.locator("#quick-title");
   const alarm = q.locator("#quick-reminder");
   await title.fill("已有提醒草稿");
+  await q.getByRole("button", { name: "更多", exact: true }).click();
   await alarm.fill("2027-01-19T16:30");
   await page.evaluate(() => {
     const invoke = window.__TAURI_INTERNALS__.invoke;
@@ -662,6 +665,10 @@ test("连续切换时区时迟到的旧回执不会解锁新输入", async ({ ap
     first.release();
     await jump(page, "all");
     await page.locator("#quick-title").fill("东京任务");
+    await page
+      .locator(".composer")
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
     await expect(page.locator("#quick-reminder")).toBeDisabled();
   } finally {
     first.release();
@@ -775,6 +782,7 @@ test("截止和提醒换算失败可分别原位重试，不重放写入或沿�
     reminder = q.locator("#quick-reminder");
   const submit = q.getByRole("button", { name: "保存", exact: true });
   await title.fill("换算重试");
+  await q.getByRole("button", { name: "更多", exact: true }).click();
   await q.getByLabel("截止类型").selectOption("time");
   await page.evaluate(() => {
     const invoke = window.__TAURI_INTERNALS__.invoke;
@@ -790,7 +798,7 @@ test("截止和提醒换算失败可分别原位重试，不重放写入或沿�
   const dueTime = "2027-01-19T17:30",
     reminderTime = "2027-01-19T16:30";
   const retry = (input) =>
-    input.locator("..").getByRole("button", { name: "重试", exact: true });
+    input.locator("../..").getByRole("button", { name: "重试", exact: true });
   app.failNextRead("resolve_editor_time");
   await due.fill(dueTime);
   await expect(retry(due)).toBeVisible();
@@ -985,3 +993,105 @@ for (const existing of [true, false]) {
     await expect(entry).toBeFocused();
   });
 }
+
+for (const local of [true, false]) {
+  test(
+    "跨日读时钟失败再" + (local ? "原位重试" : "窗口刷新") + "时不回填旧日期",
+    async ({ app }) => {
+      const { page, call } = app;
+      const title = page.locator("#quick-title");
+      const plan = page.locator(".composer").getByLabel("计划日期");
+      const focus = () =>
+        page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.clock.setFixedTime(new Date("2027-01-02T04:00:00Z"));
+      await page.reload();
+      await jump(page, "today");
+      await title.focus();
+      await expect(plan).toHaveValue("2027-01-02");
+      await page.clock.setFixedTime(new Date("2027-01-03T04:00:00Z"));
+      app.failNextRead("desktop_clock");
+      await focus();
+      const error = page
+        .getByRole("alert")
+        .filter({ hasText: "无法更新本机日期" });
+      await expect(error).toBeVisible();
+      await expect(plan).toHaveValue("");
+      const held = app.holdNextReply("desktop_clock");
+      try {
+        if (local) await error.getByRole("button", { name: "重试" }).click();
+        else await focus();
+        await held.received;
+        await title.fill("核对中录入");
+        expect.soft(await plan.inputValue()).toBe("");
+        expect(app.requests("save_task")).toEqual([]);
+      } finally {
+        held.release();
+      }
+      await expect(page.locator(".eyeline")).toHaveText("2027年1月3日");
+      await expect(error).toHaveCount(0);
+      expect.soft(await plan.inputValue()).toBe("");
+      if (!local) await page.getByRole("button", { name: /使用今天/ }).click();
+      const first = app.observeReply("save_task");
+      await title.press("Enter");
+      const saved = await first;
+      const expected = local ? null : "2027-01-03";
+      expect.soft(saved.planned_date).toBe(expected);
+      await expect(title).toHaveValue("");
+      await expect(plan).toHaveValue("2027-01-03");
+      await title.fill("核对后录入");
+      await title.press("Enter");
+      await expect(title).toHaveValue("");
+      expect
+        .soft(app.requests("save_task").map((x) => x.task.planned_date))
+        .toEqual([expected, "2027-01-03"]);
+      await app.restart();
+      expect((await call("get_task", { id: saved.id })).planned_date).toBe(
+        expected,
+      );
+      const tasks = (await call("snapshot")).tasks;
+      expect(tasks).toHaveLength(2);
+      expect(tasks.find((x) => x.id !== saved.id)).toMatchObject({
+        title: "核对后录入",
+        planned_date: "2027-01-03",
+      });
+    },
+  );
+}
+
+test("时钟回执中的不存在日期不进入页眉、计划预填或提交", async ({ app }) => {
+  const { page, call } = app;
+  await page.clock.setFixedTime(new Date("2028-02-29T04:00:00Z"));
+  await page.reload();
+  await jump(page, "today");
+  const title = page.locator("#quick-title");
+  const plan = page.locator(".composer").getByLabel("计划日期");
+  await title.focus();
+  await expect(plan).toHaveValue("2028-02-29");
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      const reply = await invoke(cmd, args);
+      if (args?.op !== "desktop_clock") return reply;
+      window.__TAURI_INTERNALS__.invoke = invoke;
+      return { ...reply, day: "2027-02-29" };
+    };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator(".eyeline, [role=alert]")).toHaveText([
+    "2028年2月29日",
+    /无法更新本机日期/,
+  ]);
+  await expect(plan).toHaveValue("");
+  await title.fill("不猜日期");
+  const saved = app.observeReply("save_task");
+  await title.press("Enter");
+  const task = await saved;
+  expect(task.planned_date).toBeNull();
+  expect(app.requests("save_task").map((x) => x.task.planned_date)).toEqual([
+    null,
+  ]);
+  await page.getByRole("alert").getByRole("button", { name: "重试" }).click();
+  await title.focus();
+  await expect(plan).toHaveValue("2028-02-29");
+  expect((await call("get_task", { id: task.id })).planned_date).toBeNull();
+});

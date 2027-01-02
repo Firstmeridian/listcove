@@ -1,0 +1,70 @@
+/* Keep the browser's own input, including keyboard segments and calendar
+   affordance. Empty text is decorative and cannot intercept a pointer. */
+.date-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+.date-input > input,
+.date-input > span {
+  grid-area: 1 / 1;
+}
+.date-input > span::before {
+  content: attr(data-empty);
+}
+.date-input > span {
+  pointer-events: none;
+  color: var(--muted);
+  align-self: center;
+  padding-inline: 0.72rem 2.1rem;
+  visibility: hidden;
+}
+.date-input > input[aria-description]:not(:focus):not(:invalid) {
+  color: transparent;
+}
+.date-input > input:not(:focus):not(:invalid) + span {
+  visibility: visible;
+  z-index: 1;
+}
+
+.composer .form-body {
+  gap: 0.65rem;
+}
+.composer .composer-title {
+  gap: 0.4rem;
+}
+.composer .composer-title button.primary {
+  flex: none;
+  font-size: 0.9rem;
+}
+.composer .editor-meta .inline {
+  gap: 0.25rem;
+}
+.composer .editor-meta [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.composer .draft-summary {
+  padding: 0 1rem 0.6rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.composer .bare.columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.composer .bare.columns > :last-child .popover {
+  right: 0;
+  left: auto;
+}
+@media (min-width: 960px) {
+  .composer .form-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+  .composer .form-body > :not(.bare, .date-fields) {
+    grid-column: 1 / -1;
+  }
+  .composer .bare.columns {
+    align-items: end;
+  }
+}

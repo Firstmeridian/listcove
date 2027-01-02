@@ -114,6 +114,9 @@ test("恢复等待期间新输入的标题与备注不会被悄悄清空或转�
     await hold.received;
     await jump(page, "all");
     await entry.fill("等待期间的新草稿");
+    await quick(page)
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
     await quick(page).locator("textarea").fill("尚未提交的备注");
   } finally {
     hold.release();

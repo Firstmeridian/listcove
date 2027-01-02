@@ -143,7 +143,7 @@ window.__TAURI_INTERNALS__ = {
       body: JSON.stringify({ ...args, desktop: control !== true }),
     });
     const result = await response.json();
-    if (result.error) throw {kind:"refused", message:result.error};
+    if (result.error) throw { kind: "refused", message: result.error };
     if (
       mode.startsWith("drag-") &&
       args.op === "search_tasks" &&
@@ -188,6 +188,7 @@ async function exerciseInput(title) {
     target = title;
     title.focus();
     send("x");
+    (await find('.composer [aria-controls="quick-options"]')).click();
     const notes = await find(".composer textarea");
     notes.focus();
     notes.addEventListener(
@@ -725,8 +726,10 @@ async function exerciseHandoff() {
     (await find('[data-nav="catalog"]')).click();
     (await waitFor(() => edit("WK-A"))).click();
     const input = await find('.category-list input[aria-label="新名称"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")
-      .set.call(input, "WK-X");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, "WK-X");
     input.dispatchEvent(new Event("input", { bubbles: true }));
     edit("WK-B").click();
     target = await waitFor(() => edit("WK-A"));
@@ -746,7 +749,8 @@ async function exerciseHandoff() {
   }
   trace.repeats = [];
   window.addEventListener("keydown", (e) => trace.repeats.push(e.repeat), true);
-  const press = (phase) => window.webkit.messageHandlers.press.postMessage(phase);
+  const press = (phase) =>
+    window.webkit.messageHandlers.press.postMessage(phase);
   target.focus();
   press("down");
   // The other category still has a live input until the first activation.
@@ -762,11 +766,14 @@ async function exerciseHandoff() {
   press("up");
   await waitFor(() => trace.keys.length === 2);
   await sleep(150);
-  trace.held = document.activeElement === target &&
-    (draft ? trace.submits === 0 && target.value === "WK-X" : rows().length === 2);
+  trace.held =
+    document.activeElement === target &&
+    (draft
+      ? trace.submits === 0 && target.value === "WK-X"
+      : rows().length === 2);
   if (!trace.held) return;
   press("once");
-  await waitFor(() => draft ? edit("WK-X") : rows().length === 1);
+  await waitFor(() => (draft ? edit("WK-X") : rows().length === 1));
   trace.continued = draft
     ? document.activeElement === edit("WK-X")
     : rows()[0].dataset.member === keep;

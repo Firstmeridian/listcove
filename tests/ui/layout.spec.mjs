@@ -54,6 +54,8 @@ test("空工作区草稿控件、焦点和短窗布局", async ({ page }, testIn
   await expect(q.getByLabel("备注")).toHaveCount(0);
   await input.focus();
   await expect(input).toHaveValue("尚未保存");
+  await expect(q.getByLabel("备注")).toBeHidden();
+  await q.getByRole("button", { name: "更多", exact: true }).click();
   await expect(q.getByLabel("备注")).toBeVisible();
   await page.setViewportSize({ width: 360, height: 380 });
   const open = page.getByRole("button", { name: "打开导航" });

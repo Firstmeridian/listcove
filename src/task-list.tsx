@@ -18,6 +18,7 @@ import { describeRows, endpoint, type RowIdentity } from "./row-decisions";
 import {
   Picker,
   ActionCheckbox,
+  DateInput,
   DraftChoice,
   useDraftInput,
   useDraftSelect,
@@ -67,7 +68,8 @@ function DateBound({
   return (
     <label>
       {label}
-      <input
+      <DateInput
+        emptyText={t("不限", "Any date")}
         type="date"
         {...input}
         aria-label={label}

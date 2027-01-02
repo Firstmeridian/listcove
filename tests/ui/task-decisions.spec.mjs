@@ -34,6 +34,7 @@ async function withTags(app, entry, remove) {
     await root.getByLabel("任务标题").fill("问卷");
   }
   const notes = root.getByLabel("备注");
+  if (entry === "快速") await button(root, "更多").click();
   await notes.fill("周五");
   const tags = button(root, "标签");
   async function toggle(name, checked) {

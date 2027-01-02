@@ -274,6 +274,7 @@ for (const detail of [true, false]) {
       await root.getByRole("checkbox", { name, exact: true }).check();
     await page.keyboard.press("Escape");
     await draftCategory(root, "标签", old.name);
+    if (!detail) await button(root, "更多").click();
     await root.getByLabel("备注").fill("保留输入");
     const change = await call("delete_tag", { id: old.id });
     const read = app.observeReply("workspace_meta");

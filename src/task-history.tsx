@@ -14,6 +14,7 @@ import {
   call,
   errorMessage,
   useDate,
+  useClock,
   useText,
   type Category,
   type Task,
@@ -99,6 +100,68 @@ export function displayValue(
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
+export function frequencyLabel(value: string, t: ReturnType<typeof useText>) {
+  const names: Record<string, string> = {
+    daily: t("每天", "Daily"),
+    weekly: t("每周", "Weekly"),
+    monthly: t("每月", "Monthly"),
+    yearly: t("每年", "Yearly"),
+  };
+  return names[value] ?? value;
+}
+
+// Keep the saved intent distinct from the user's display zone. The exact
+// recorded value remains available even when two local minutes coincide.
+function scheduleLabel(
+  field: string,
+  value: unknown,
+  format: ReturnType<typeof useDate>,
+  zone: string,
+  t: ReturnType<typeof useText>,
+) {
+  if (!value || typeof value !== "object") return;
+  if (field === "due" && "date" in value && typeof value.date === "string")
+    return format(value.date);
+  if (
+    (field === "reminder" || field === "due") &&
+    "at" in value &&
+    typeof value.at === "string" &&
+    "timezone" in value &&
+    typeof value.timezone === "string"
+  ) {
+    return (
+      format(value.at) +
+      " · " +
+      zone +
+      (zone === value.timezone
+        ? ""
+        : t("（原时区 ", " (original ") + value.timezone + t("）", ")"))
+    );
+  }
+  if (
+    field === "recurrence" &&
+    "frequency" in value &&
+    typeof value.frequency === "string" &&
+    "start" in value &&
+    typeof value.start === "string"
+  ) {
+    return [
+      frequencyLabel(value.frequency, t),
+      "interval" in value &&
+        typeof value.interval === "number" &&
+        value.interval !== 1 &&
+        t("间隔 " + value.interval, "Interval " + value.interval),
+      format(value.start) +
+        ("until" in value && typeof value.until === "string"
+          ? " – " + format(value.until)
+          : t(" 起", " onwards")),
+      "timezone" in value && value.timezone,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+}
+
 // Mounted only for the expanded panel, keyed by the task version. Changing
 // that version invalidates both the request and the reviewed field selection.
 export function historyLabels(
@@ -166,6 +229,7 @@ export function TaskHistory({
 }) {
   const t = useText(),
     formatDate = useDate();
+  const { zone } = useClock();
   const [events, setEvents] = useState<EventRecord[]>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -269,8 +333,19 @@ export function TaskHistory({
   const labels = historyLabels(t);
   const selected = events.find((e) => e.id === eventId);
   const value = selected?.fields[field];
-  const preview =
-    selected && field ? displayValue(field, value, t, categories) : "";
+  const current =
+    field === "decision"
+      ? { state: task.state, completed_at: task.completed_at }
+      : (task[field as keyof Task] ?? null);
+  const describe = (v: unknown) =>
+    scheduleLabel(field, v, formatDate, zone, t) ??
+    displayValue(field, v, t, categories);
+  const before = field ? describe(current) : "";
+  const preview = selected && field ? describe(value) : "";
+  const exact =
+    field &&
+    before === preview &&
+    JSON.stringify(current) !== JSON.stringify(value);
   // Bind just the referenced names shown in this preview, on activation.
   // Only a group that qualifies the displayed list belongs to the gesture.
   const reviewedNames = () => {
@@ -379,7 +454,37 @@ export function TaskHistory({
           </label>
           {field && (
             <>
-              <pre>{preview}</pre>
+              <div className="history-compare">
+                <div>
+                  <b>
+                    {stale
+                      ? t("上次读取", "Last read")
+                      : t("当前已保存", "Currently saved")}
+                  </b>
+                  <div className="history-current">{before}</div>
+                </div>
+                <div>
+                  <b>{t("恢复为", "Restore to")}</b>
+                  <pre>{preview}</pre>
+                </div>
+              </div>
+              <details
+                className="technical history-facts"
+                key={JSON.stringify([eventId, field])}
+                open={!!exact}
+              >
+                <summary>{t("原始记录", "Original record")}</summary>
+                <div>
+                  {selected.at} · {selected.author} · {eventId}
+                </div>
+                <div>
+                  {t("已保存", "Saved")} <code>{JSON.stringify(current)}</code>
+                </div>
+                <div>
+                  {t("恢复为", "Restore to")}{" "}
+                  <code>{JSON.stringify(value)}</code>
+                </div>
+              </details>
               {unavailable ? (
                 <p role="status" className="meta">
                   {unavailable}
@@ -397,6 +502,7 @@ export function TaskHistory({
                           eventId,
                           field,
                           preview,
+                          before,
                           field === "list_id" &&
                           typeof value === "string" &&
                           value !== task.list_id

@@ -6,6 +6,8 @@ import { useEntryReturn } from "./entry-return";
 import { bounded, calendarScope, type FilterScope } from "./filter-scope";
 import {
   useContext,
+  useLayoutEffect,
+  useRef,
   useState,
   useEffect,
   useMemo,
@@ -77,7 +79,10 @@ export function Calendar({
   });
   const day = selection?.day ?? today;
   const month = selection?.month || today.slice(0, 7);
-  const selectDay = (day: string) => {
+  const panel = useRef<HTMLElement>(null);
+  const reveal = useRef(false);
+  const selectDay = (day: string, show = true) => {
+    reveal.current = show;
     const nextMonth = day === "undated" ? month : day.slice(0, 7);
     setSelection({ day, month: nextMonth });
     localWrite("calendar.day", day);
@@ -86,7 +91,7 @@ export function Calendar({
   // Opening a task or creating one makes the displayed date an explicit
   // choice. Keep its panel and focus target even if midnight passes.
   const pinDay = () => {
-    if (!selection) selectDay(day);
+    if (!selection) selectDay(day, false);
   };
   const [dim, setDim] = useState<"planned" | "due">(() =>
     localRead("calendar.dimension", "planned"),
@@ -180,11 +185,63 @@ export function Calendar({
     fallback: () => document.getElementById("day-" + day),
     retry: awaiting && workspaceError ? workspaceRetry : read.retry,
   });
+  // One explicit selection may require a new month read. Don't let a late
+  // response scroll a user who has already moved on, or a background refresh.
+  useLayoutEffect(() => {
+    if (!reveal.current) return;
+    const section = panel.current;
+    const main = section?.closest("main");
+    const start = main?.scrollTop;
+    const cancel = (event?: Event) => {
+      // Focusing the button can queue a scroll before its click. Ignore
+      // that notification if the viewport hasn't moved since activation.
+      if (
+        event?.type === "scroll" &&
+        (event.target !== main || main?.scrollTop === start)
+      )
+        return;
+      reveal.current = false;
+    };
+    if (dialog || otherModal || switching || failed) return cancel();
+    const item = section?.querySelector(".calendar-task, .empty");
+    if (section && main && item && daily) {
+      cancel();
+      const top = section.getBoundingClientRect().top;
+      const viewport = main.getBoundingClientRect();
+      const overflow =
+        item.getBoundingClientRect().bottom + 10 - viewport.bottom;
+      if (overflow > 0)
+        main.scrollTop += Math.max(0, Math.min(top - viewport.top, overflow));
+      // A keyboard selection near the start of a long month may be scrolled
+      // out of view. Keep Tab in the day the user just chose.
+      const focused = document.activeElement;
+      if (
+        focused?.matches(":focus-visible") &&
+        (focused === document.getElementById("day-" + day) ||
+          focused.hasAttribute("data-pick-today")) &&
+        focused.getBoundingClientRect().top < viewport.top
+      )
+        section.querySelector("h2")?.focus({ preventScroll: true });
+      return;
+    }
+    const events = [
+      "pointerdown",
+      "keydown",
+      "wheel",
+      "focusin",
+      "touchstart",
+      "scroll",
+    ] as const;
+    for (const name of events) window.addEventListener(name, cancel, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, cancel, true);
+    };
+  }, [selection, daily, dialog, otherModal, switching, failed, workspace, dim]);
   if (switching) return <div className="calendar" inert aria-busy="true" />;
   const shift = (n: number) => {
     const next = new Date(origin);
     next.setUTCMonth(next.getUTCMonth() + n);
-    selectDay(next.toISOString().slice(0, 10));
+    selectDay(next.toISOString().slice(0, 10), false);
   };
   const weekdays = Array.from({ length: 7 }, (_, i) =>
     new Date(2023, 0, 1 + ((i + prefs.week) % 7)).toLocaleDateString(lang, {
@@ -226,7 +283,9 @@ export function Calendar({
             <option value="planned">{t("计划日期", "Planned date")}</option>
             <option value="due">{t("截止日期", "Due date")}</option>
           </select>
-          <button onClick={() => selectDay(today)}>{t("今天", "Today")}</button>
+          <button data-pick-today="" onClick={() => selectDay(today)}>
+            {t("今天", "Today")}
+          </button>
         </div>
       </div>
       {monthRead.failure}
@@ -255,6 +314,7 @@ export function Calendar({
               aria-label={
                 rows ? format(d) + " · " + (counts.get(d) || 0) : format(d)
               }
+              aria-current={today === d ? "date" : undefined}
               aria-pressed={day === d}
               onClick={() => selectDay(d)}
             >
@@ -275,7 +335,7 @@ export function Calendar({
           : t("无截止日期", "Without a due date")}
       </button>
       {undated.failure}
-      <section className="panel" aria-busy={pending}>
+      <section className="panel" ref={panel} aria-busy={pending}>
         <div className="section-heading">
           <div key={dim + day}>
             <div className="meta">
@@ -283,7 +343,7 @@ export function Calendar({
                 ? t("计划日期", "Planned date")
                 : t("截止日期", "Due date")}
             </div>
-            <h2>
+            <h2 tabIndex={-1}>
               {day === "undated" ? t("未指定日期", "No date") : format(day)}
             </h2>
           </div>
@@ -337,6 +397,17 @@ export function Calendar({
             {t("当天没有符合条件的任务", "No matching tasks for this day")}
           </div>
         )}
+        <button
+          type="button"
+          className="link back-to-month"
+          onClick={() => {
+            const selected = document.getElementById("day-" + day);
+            selected?.focus({ preventScroll: true });
+            selected?.scrollIntoView({ block: "center" });
+          }}
+        >
+          {t("返回所选日期", "Back to selected date")}
+        </button>
       </section>
     </div>
   );

@@ -9,6 +9,9 @@ for (const op of ["workspace_meta", "search_tasks"]) {
     await expect(page.locator(".tasks")).toHaveAttribute("aria-busy", "false");
     const title = quick(page).getByLabel("添加待办");
     await title.fill("第二项");
+    await quick(page)
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
     const notes = quick(page).getByLabel("备注");
     const field = op === "workspace_meta" ? title : notes;
     await refreshDuringInput(app, field, op);

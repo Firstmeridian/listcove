@@ -1,12 +1,15 @@
 import { scopeOwner } from "./filter-scope";
+import "./editor.css";
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
   type SyntheticEvent,
 } from "react";
 import { ChevronDown, Plus, Star } from "lucide-react";
@@ -20,6 +23,7 @@ import { useTagDecisions } from "./tag-decisions";
 import { useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
+  DateInput,
   outsideControl,
   pendingCategoryName,
   pendingSelection,
@@ -113,6 +117,7 @@ type Props = {
   checkOnly?: boolean;
   quick?: boolean;
   quickView?: string;
+  checkQuick?: RefObject<(() => void) | null>;
   detached?: boolean;
   onDraft?: (active: boolean) => void;
   defaultList?: string;
@@ -133,6 +138,8 @@ export function Editor({
   readFailed = false,
   missingAttachments,
   quick,
+  quickView,
+  checkQuick,
   checkOnly,
   detached = false,
   onDraft,
@@ -162,8 +169,18 @@ export function Editor({
   const [title, setTitle] = useState(original?.title ?? ""),
     [notes, setNotes] = useState(original?.notes ?? "");
   const pageList = defaultList ?? "inbox";
+  const { day, zone, system, switching, failure } = useClock();
+  const defaults = useMemo(
+    () => ({
+      list: pageList,
+      view: quickView,
+      important: quickView === "important",
+      plan: quickView === "today" && !switching && !failure ? day : "",
+    }),
+    [pageList, quickView, day, switching, failure],
+  );
   const [chosenList, setChosenList] = useState(original?.list_id),
-    [draftOrigin, setDraftOrigin] = useState(pageList),
+    [quickDefaults, setQuickDefaults] = useState(defaults),
     [chosenTags, setTags] = useState(original?.tag_ids ?? []);
   const [newLists, setNewLists] = useState<Category[]>([]),
     [newTags, setNewTags] = useState<Category[]>([]);
@@ -280,10 +297,14 @@ export function Editor({
     labels.tagEvidence,
   );
   const [checkSource, setCheckSource] = useState(false);
-  const [important, setImportant] = useState(
-    original?.priority === "important",
+  // Explicit false and "" override a prefilled star or date. Keep defaults
+  // outside the draft so that simply opening Quick Add never pins a view.
+  const [chosenImportant, setImportant] = useState(
+    quick ? undefined : original?.priority === "important",
   );
-  const [plan, setPlan] = useState(original?.planned_date ?? planned ?? "");
+  const [chosenPlan, setPlan] = useState(
+    quick ? undefined : (original?.planned_date ?? planned ?? ""),
+  );
   const originalDue = original?.due ?? null,
     timedDue = originalDue && "at" in originalDue ? originalDue : null;
   const [dueMode, setDueMode] = useState(timedDue ? "time" : "date");
@@ -297,7 +318,6 @@ export function Editor({
     );
   const dueTime = dueField.local,
     reminder = alarmField.local;
-  const { zone, system, switching } = useClock();
   // Empty fields follow the other displayed time, or the selected zone.
   const dueZone = dueField.zone ?? alarmField.zone ?? zone;
   const alarmZone = alarmField.zone ?? dueField.zone ?? zone;
@@ -323,9 +343,9 @@ export function Editor({
   const alarmId = quick ? "quick-reminder" : "detail-reminder";
   function editClock(field: "due" | "reminder", value: string) {
     if (field === "due") {
-      editField(setDueField, enterTime(dueField, value, dueZone));
+      setDueField(enterTime(dueField, value, dueZone));
       if (!value) setDueDate("");
-    } else editField(setAlarmField, enterTime(alarmField, value, alarmZone));
+    } else setAlarmField(enterTime(alarmField, value, alarmZone));
   }
   function clockEvents(field: "due" | "reminder") {
     const dateOnly = field === "due" && dueMode === "date";
@@ -338,22 +358,23 @@ export function Editor({
       // Keep the draft zone and any time hidden behind a date until clear.
       if (input.validity.badInput) {
         if (dateOnly) {
-          if (dueDate) editField(setDueDate, "");
+          if (dueDate) setDueDate("");
         } else if (clock.local || !clock.zone) {
-          editField(setClock, { ...clock, local: "", zone: timezone });
+          setClock({ ...clock, local: "", zone: timezone });
         }
         return;
       }
       const value = input.value;
       const releaseZone = !value && !!clock.zone;
       if (value === (dateOnly ? dueDate : clock.local) && !releaseZone) return;
-      if (dateOnly && value) editField(setDueDate, value);
+      if (dateOnly && value) setDueDate(value);
       else editClock(field, value);
     }
     // Editing the first or last segment need not fire a change event.
     return { onChange: read, onKeyUp: read, onBlur: read };
   }
   const [expanded, setExpanded] = useState(!quick),
+    [advanced, setAdvanced] = useState(!quick),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const inputLocked = busy || pendingExtra === "close";
@@ -405,19 +426,16 @@ export function Editor({
     trimName(title) ||
     notes ||
     tags.length ||
-    important ||
-    plan ||
+    chosenImportant !== undefined ||
+    chosenPlan !== undefined ||
     dueDate ||
     dueTime ||
     reminder,
   );
   const readIncomplete = useCallback(() => {
     if (detached) return;
-    const partial = partialDates(form.current).length > 0;
-    if (quick && partial && !hasDraftFields && !chosenList)
-      setDraftOrigin(pageList);
-    setIncomplete(partial);
-  }, [quick, detached, hasDraftFields, chosenList, pageList]);
+    setIncomplete(partialDates(form.current).length > 0);
+  }, [detached]);
   function readDateInput(e: SyntheticEvent) {
     if (e.target instanceof HTMLInputElement && e.target.dataset.timeField)
       readIncomplete();
@@ -451,8 +469,12 @@ export function Editor({
   useLayoutEffect(() => {
     onDraft?.(dirty);
   }, [dirty, onDraft]);
-  const effectiveList =
-    chosenList ?? (quick && !hasDraftFields ? pageList : draftOrigin);
+  const origin = quick ? quickDefaults : defaults;
+  const effectiveList = chosenList ?? origin.list;
+  const important = chosenImportant ?? origin.important;
+  const plan = chosenPlan ?? origin.plan;
+  const skippedToday =
+    origin.view === "today" && !origin.plan && !plan && !incomplete;
   // Keep the review within this keyed editor. Reconcile before children
   // render so a refreshed row never exposes a stale enabled control.
   const seen = task
@@ -499,10 +521,6 @@ export function Editor({
   // to the user, including an unfinished native date in an otherwise empty form.
   const needsDecision =
     separate || !!retry || (!busy && (hasUnsavedChanges || pendingNames));
-  function editField<T>(setValue: (value: T) => void, value: T) {
-    if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
-    setValue(value);
-  }
   // An unchanged intent must replay the original request, even if a later
   // observation changed the version we'd use for a new submission.
   const intent = (): Intent => ({
@@ -537,6 +555,7 @@ export function Editor({
     }
     if (deadline.error || alarm.error) {
       setExpanded(true);
+      if (alarm.error) setAdvanced(true);
       return;
     }
     if (dueMode === "time" && !dueTime && dueDate) {
@@ -696,11 +715,44 @@ export function Editor({
     setSavedInPlace(false);
     setError("");
     setConfirmClose(false);
+    // The title is disabled while the first request is outstanding. A later
+    // focus, gesture or blur takes precedence over continuing keyboard entry.
+    const continuation =
+      quick && document.activeElement === titleInput.ref.current
+        ? new AbortController()
+        : null;
+    if (continuation) {
+      const cancel = (event: Event) => {
+        if (
+          event instanceof KeyboardEvent &&
+          event.repeat &&
+          event.key === "Enter"
+        )
+          return;
+        continuation.abort();
+      };
+      for (const event of ["focusin", "pointerdown", "keydown", "wheel"])
+        document.addEventListener(event, cancel, {
+          signal: continuation.signal,
+          capture: true,
+        });
+      window.addEventListener("blur", cancel, { signal: continuation.signal });
+    }
     try {
       const receipt = await saveTask(attempt.input);
       setRetry(undefined);
       if (!original || (!separate && !keep.size)) {
-        saved(receipt.task.version, true);
+        const resume =
+          continuation && !continuation.signal.aborted
+            ? () =>
+                document.hasFocus() && document.activeElement === document.body
+            : undefined;
+        saved(
+          receipt.task.version,
+          true,
+          quick ? receipt.task : undefined,
+          resume,
+        );
         return;
       }
       const observation = refresh({ ...receipt, times: attempt.times });
@@ -801,6 +853,7 @@ export function Editor({
         );
       }
     } finally {
+      continuation?.abort();
       lock.current = false;
       setBusy(false);
     }
@@ -812,7 +865,7 @@ export function Editor({
       setChosenList(item.id);
     } else {
       setNewTags([...newTags, item]);
-      editField(setTags, [...tags, item.id]);
+      setTags([...tags, item.id]);
     }
   };
   const titleInput = useDraftInput(title);
@@ -822,6 +875,120 @@ export function Editor({
   const dueInput = useDraftInput(dueMode === "date" ? dueDate : dueTime);
   const reminderInput = useDraftInput(reminder);
   const priorityInput = useDraftCheckbox(important);
+  // A clock or workspace change can arrive between the first native
+  // input and React's change event. Before replacing an apparently empty
+  // form or its defaults, check what is already in the live controls.
+  const pendingTaskInput = () =>
+    (titleInput.ref.current && titleInput.ref.current.value !== title) ||
+    notesInput.ref.current?.value ||
+    (planInput.ref.current && planInput.ref.current.value !== plan) ||
+    dueInput.ref.current?.value ||
+    reminderInput.ref.current?.value ||
+    partialDates(form.current).length ||
+    (priorityInput.ref.current &&
+      priorityInput.ref.current.checked !== important) ||
+    pendingSelection(listField.current) ||
+    form.current?.querySelector('.picker input[type="checkbox"]:checked');
+  useImperativeHandle(checkQuick, () => () => {
+    if (
+      !detached &&
+      !dirty &&
+      (pendingTaskInput() || pendingCategoryName(form.current))
+    )
+      onDraft?.(true);
+  });
+  useLayoutEffect(() => {
+    // Category searches and unconfirmed names don't pin the default list.
+    if (
+      !quick ||
+      detached ||
+      hasDraftFields ||
+      chosenList ||
+      quickDefaults === defaults ||
+      pendingTaskInput()
+    )
+      return;
+    setQuickDefaults(defaults);
+  });
+  const showAdvanced = advanced || detached || !!alarm.error;
+  const notesControl = (
+    <label>
+      {t("备注", "Notes")}
+      <textarea
+        readOnly={detached}
+        rows={quick ? 2 : 3}
+        {...notesInput}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder={t("添加备注…", "Add notes…")}
+      />
+    </label>
+  );
+  const reminderControl = (
+    <div className="field">
+      <label htmlFor={alarmId}>{t("提醒时间", "Remind me")}</label>
+      <DateInput
+        emptyText={t("不提醒", "No reminder")}
+        data-time-field="reminder"
+        id={alarmId}
+        disabled={detached || switching}
+        type="datetime-local"
+        aria-describedby={
+          alarm.error
+            ? alarmId + "-error"
+            : alarm.hint
+              ? alarmId + "-hint"
+              : undefined
+        }
+        {...reminderInput}
+        {...clockEvents("reminder")}
+      />
+      {alarm.hint && (
+        <span className="meta" role="status" id={alarmId + "-hint"}>
+          {alarm.hint}
+        </span>
+      )}
+      {timeError(alarm, alarmId + "-error")}
+    </div>
+  );
+  const submitButton = (
+    <button
+      className="primary"
+      type="submit"
+      {...guard(() => [
+        snapshot.workspace_id,
+        snapshot.writer_id,
+        task?.id,
+        task?.title,
+        task?.list_id,
+        task?.active_list && labels.identity(task.active_list),
+        effectiveList,
+        ...(quick ? [plan, important] : []),
+        listLabels.get(effectiveList),
+        labels.targets.get(effectiveList),
+        ...(retry ? [retry.input.idempotency_key] : tagDecision.intent),
+      ])}
+      disabled={
+        inputLocked ||
+        (!!retry && !original) ||
+        retryConflict ||
+        !!drafts.uncertain ||
+        resolving ||
+        !!deadline.retry ||
+        !!alarm.retry ||
+        !!pendingExtra
+      }
+    >
+      {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
+    </button>
+  );
+  const extraSummary = quick
+    ? [
+        notes && t("有备注", "Notes added"),
+        reminder && t("提醒 ", "Reminder ") + reminder.replace("T", " "),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   const taskForm = (
     <form
       ref={form}
@@ -909,9 +1076,10 @@ export function Editor({
           readOnly={detached}
           disabled={!detached && (inputLocked || (!!retry && !original))}
           {...titleInput}
-          onChange={(e) => editField(setTitle, e.target.value)}
+          onChange={(e) => setTitle(e.target.value)}
           placeholder={t("添加待办…", "Add a task…")}
           onFocus={() => setExpanded(true)}
+          onClick={() => setExpanded(true)}
           data-initial-focus={!quick || undefined}
           autoFocus={!quick}
           required
@@ -921,6 +1089,7 @@ export function Editor({
               e.preventDefault();
               if (
                 !isComposing() &&
+                !e.repeat &&
                 !e.nativeEvent.isComposing &&
                 e.nativeEvent.keyCode !== 229
               )
@@ -928,6 +1097,7 @@ export function Editor({
             }
           }}
         />
+        {quick && expanded && !detached && submitButton}
         {quick && !detached && (
           <button
             type="button"
@@ -941,23 +1111,45 @@ export function Editor({
           </button>
         )}
       </div>
+      {quick && !expanded && dirty && !detached && (
+        <p className="meta draft-summary">
+          {[
+            t("草稿", "Draft"),
+            listLabels.get(effectiveList) ??
+              t("请重新选择清单", "Choose another list"),
+            important && t("重要", "Important"),
+            !!tags.length && t(`${tags.length} 个标签`, `${tags.length} tags`),
+            plan && t("计划 ", "Planned ") + formatDate(plan),
+            dueMode === "date" &&
+              dueDate &&
+              t("截止 ", "Due ") + formatDate(dueDate),
+            dueMode === "time" &&
+              dueTime &&
+              t("截止 ", "Due ") + dueTime.replace("T", " "),
+            extraSummary,
+            pendingNameHint,
+            incomplete && t("日期或时间未填完整", "Incomplete date or time"),
+            (error ||
+              deadline.error ||
+              alarm.error ||
+              tagDecision.stale.size > 0) &&
+              t("需核对", "Review needed"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {(expanded || incomplete || detached) && (
         <fieldset
           style={expanded || detached ? undefined : { display: "none" }}
-          onInvalid={() => setExpanded(true)}
+          onInvalid={() => {
+            setExpanded(true);
+            setAdvanced(true);
+          }}
           className="form-body"
           disabled={!detached && (inputLocked || (!!retry && !original))}
         >
-          <label>
-            {t("备注", "Notes")}
-            <textarea
-              readOnly={detached}
-              rows={quick ? 2 : 3}
-              {...notesInput}
-              onChange={(e) => editField(setNotes, e.target.value)}
-              placeholder={t("添加备注…", "Add notes…")}
-            />
-          </label>
+          {!quick && notesControl}
           <fieldset
             className="bare columns"
             disabled={
@@ -996,7 +1188,7 @@ export function Editor({
                 selected={tags}
                 change={(ids) => {
                   tagDecision.choose(ids);
-                  editField(setTags, ids);
+                  setTags(ids);
                 }}
                 multiple
                 createLabel={t("新增标签", "New tag")}
@@ -1015,32 +1207,22 @@ export function Editor({
               )}
             </div>
           </fieldset>
-          {dueZone !== alarmZone ? (
-            <p className="meta" role="status">
-              {t(
-                `截止仍按${zoneLabel(dueZone, lang)}时间保存，提醒仍按${zoneLabel(alarmZone, lang)}时间保存。`,
-                `Due uses ${zoneLabel(dueZone, lang)} time. Reminders use ${zoneLabel(alarmZone, lang)} time.`,
-              )}
-            </p>
-          ) : (
-            zone !== dueZone && (
-              <p className="meta" role="status">
-                {t(
-                  `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(dueZone, lang)}时间保存。`,
-                  `The time zone changed. This draft still uses ${zoneLabel(dueZone, lang)} time for due times and reminders.`,
-                )}
-              </p>
-            )
-          )}
           <div className="columns date-fields">
             <label>
               <span>{t("计划日期", "Planned date")}</span>
-              <input
+              <DateInput
+                emptyText={t("未安排", "Not planned")}
                 type="date"
                 disabled={detached}
                 data-time-field="planned_date"
                 {...planInput}
-                onChange={(e) => editField(setPlan, e.target.value)}
+                onChange={(e) =>
+                  setPlan(
+                    quick && e.target.value === origin.plan
+                      ? undefined
+                      : e.target.value,
+                  )
+                }
               />
             </label>
             <div className="field">
@@ -1073,7 +1255,8 @@ export function Editor({
                   <option value="time">{t("具体时刻", "Date and time")}</option>
                 </select>
               </div>
-              <input
+              <DateInput
+                emptyText={t("未设置", "Not set")}
                 data-time-field="due"
                 id={dueId}
                 aria-describedby={deadline.error ? dueId + "-error" : undefined}
@@ -1098,47 +1281,113 @@ export function Editor({
               {timeError(deadline, dueId + "-error")}
             </div>
           </div>
-          <div className="field">
-            <label htmlFor={alarmId}>{t("提醒时间", "Remind me")}</label>
-            <input
-              data-time-field="reminder"
-              id={alarmId}
-              disabled={detached || switching}
-              type="datetime-local"
-              aria-describedby={
-                alarm.error
-                  ? alarmId + "-error"
-                  : alarm.hint
-                    ? alarmId + "-hint"
-                    : undefined
-              }
-              {...reminderInput}
-              {...clockEvents("reminder")}
-            />
-            {alarm.hint && (
-              <span className="meta" role="status" id={alarmId + "-hint"}>
-                {alarm.hint}
-              </span>
-            )}
-            {timeError(alarm, alarmId + "-error")}
-          </div>
+          {dueZone !== alarmZone ? (
+            <p className="meta" role="status">
+              {t(
+                `截止仍按${zoneLabel(dueZone, lang)}时间保存，提醒仍按${zoneLabel(alarmZone, lang)}时间保存。`,
+                `Due uses ${zoneLabel(dueZone, lang)} time. Reminders use ${zoneLabel(alarmZone, lang)} time.`,
+              )}
+            </p>
+          ) : (
+            zone !== dueZone && (
+              <p className="meta" role="status">
+                {t(
+                  `${zone === system ? "系统时区已改变" : "显示时区已改变"}。这份草稿的截止和提醒仍按${zoneLabel(dueZone, lang)}时间保存。`,
+                  `The time zone changed. This draft still uses ${zoneLabel(dueZone, lang)} time for due times and reminders.`,
+                )}
+              </p>
+            )
+          )}
+          {skippedToday && (
+            <p className="meta">
+              {t(
+                "开始录入时尚未核实今天，未预填计划日期。",
+                "Today's date wasn't available when you started. No date was filled in.",
+              )}
+              {!switching && !failure && (
+                <button
+                  type="button"
+                  className="link"
+                  {...guard(
+                    () => [day, zone],
+                    () => setPlan(day),
+                  )}
+                >
+                  {t("使用今天", "Use today")} · {formatDate(day)}
+                </button>
+              )}
+            </p>
+          )}
+          {quickView === "planned" && !plan && !dueDate && !dueTime && (
+            <p className="meta">
+              {t(
+                "设定计划或截止日期后，任务才会出现在已计划中。",
+                "Tasks need a planned or due date to appear in Planned.",
+              )}
+            </p>
+          )}
+          {!quick && reminderControl}
           <div className="line editor-meta">
             <label className="check">
               <input
                 type="checkbox"
                 disabled={detached}
                 {...priorityInput}
-                onChange={(e) => editField(setImportant, e.target.checked)}
+                onChange={(e) =>
+                  setImportant(
+                    quick && e.target.checked === origin.important
+                      ? undefined
+                      : e.target.checked,
+                  )
+                }
               />
               <Star size={15} />
               {t("标记重要", "Mark important")}
             </label>
+            {quick && !detached && (
+              <div className="inline">
+                <button
+                  type="button"
+                  className="subtle"
+                  aria-expanded={showAdvanced}
+                  disabled={!!alarm.error}
+                  aria-controls="quick-options"
+                  onClick={() => {
+                    if (
+                      showAdvanced &&
+                      reminderInput.ref.current?.reportValidity() === false
+                    )
+                      return;
+                    setAdvanced(!showAdvanced);
+                  }}
+                >
+                  {t("更多", "More")}
+                  <ChevronDown size={15} />
+                </button>
+                <button type="button" className="subtle" onClick={close}>
+                  {t("取消", "Cancel")}
+                </button>
+              </div>
+            )}
             {original && (
               <p className="meta">
                 {t("创建时间", "Created")} · {formatDate(original.created_at)}
               </p>
             )}
           </div>
+          {quick && (
+            <div
+              id="quick-options"
+              className="columns"
+              style={showAdvanced ? undefined : { display: "none" }}
+            >
+              {notesControl}
+              {reminderControl}
+            </div>
+          )}
+          {quick && !showAdvanced && extraSummary && (
+            <p className="meta">{extraSummary}</p>
+          )}
           {error && (
             <div role="alert" className="error">
               {error}
@@ -1154,49 +1403,18 @@ export function Editor({
             </p>
           )}
           {interruption}
-          {!detached && (
+          {!detached && !quick && (
             <div className="actions">
               <button
                 type="button"
                 onClick={() => requestClose(true)}
                 disabled={separate && !!pendingExtra}
               >
-                {!quick &&
-                hasUnsavedChanges &&
-                !separate &&
-                !pendingNames &&
-                !retry
+                {hasUnsavedChanges && !separate && !pendingNames && !retry
                   ? t("取消修改", "Discard changes")
                   : t("取消", "Cancel")}
               </button>
-              <button
-                className="primary"
-                type="submit"
-                {...guard(() => [
-                  snapshot.workspace_id,
-                  snapshot.writer_id,
-                  task?.id,
-                  task?.title,
-                  task?.list_id,
-                  task?.active_list && labels.identity(task.active_list),
-                  effectiveList,
-                  listLabels.get(effectiveList),
-                  labels.targets.get(effectiveList),
-                  ...(retry
-                    ? [retry.input.idempotency_key]
-                    : tagDecision.intent),
-                ])}
-                disabled={
-                  retryConflict ||
-                  !!drafts.uncertain ||
-                  resolving ||
-                  !!deadline.retry ||
-                  !!alarm.retry ||
-                  !!pendingExtra
-                }
-              >
-                {busy ? t("正在保存…", "Saving…") : t("保存", "Save")}
-              </button>
+              {submitButton}
             </div>
           )}
           {/* A native date can report its last segment cleared on blur.

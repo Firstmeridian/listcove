@@ -204,6 +204,23 @@ export function storedName(name: string) {
   return name.slice(start, end);
 }
 
+// Check civil fields without Date.parse: it normalizes impossible dates,
+// rejects leap seconds and depends on the WebView. A projected local day
+// can cross either boundary of the four-digit years stored by the core.
+const monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+export function validCivilDay(value: unknown, projected = false) {
+  if (typeof value !== "string" || (!projected && value.length !== 10))
+    return false;
+  const parts = /^(\d{4}|-0001|\+10000)-(\d\d)-(\d\d)$/.exec(value);
+  if (!parts) return false;
+  const year = Number(parts[1]),
+    month = Number(parts[2]),
+    date = Number(parts[3]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const last = month === 2 && leap ? 29 : monthLengths[month - 1];
+  return !!last && date > 0 && date <= last;
+}
+
 // Chrono keeps a leap second in the minute that contains :59. JS Date
 // cannot represent :60. Only project it for the minute-resolution UI.
 export function displayInstant(value: string) {

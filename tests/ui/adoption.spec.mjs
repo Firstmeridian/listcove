@@ -93,6 +93,7 @@ test("通过设备页加入后快速草稿只读，明确放弃后新建可同�
   const form = quick(page),
     title = form.getByLabel("添加待办");
   await title.fill("留在原库");
+  await form.getByRole("button", { name: "更多", exact: true }).click();
   await form.locator("textarea").fill("复制这段");
   await invite(app, peer, true);
   await button(page, "完成配对").click();

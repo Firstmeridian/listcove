@@ -143,6 +143,7 @@ for (const en of [false, true]) {
     const field = page.locator("#quick-title");
     const picker = button(quick(page), en ? "List" : "所属清单");
     await field.fill("Draft");
+    await button(quick(page), en ? "More" : "更多").click();
     await quick(page)
       .getByLabel(en ? "Notes" : "备注", { exact: true })
       .fill("Before deletion");

@@ -298,6 +298,10 @@ test("日程值域 · 排除前核验计划、纯日期截止和完成时刻，�
     { label: "世纪平年", member: { planned_date: "1900-02-29" } },
     { label: "不存在的月份", member: { planned_date: "2027-13-01" } },
     { label: "不存在的日", member: { due: { date: "2027-04-31" } } },
+    {
+      label: "纯日期夹带时间",
+      member: { due: { date: "2027-01-22", time: "99:99" } },
+    },
     { label: "零号", member: { due: { date: "2027-03-00" } } },
     { label: "完成月份", member: { completed_at: "2027-00-01T01:02:03Z" } },
     { label: "完成时间", member: { completed_at: "2027-01-01T24:00:00Z" } },
@@ -325,6 +329,11 @@ test("日程值域 · 截止时刻和当地投影需有效，极端偏移与小�
       "2027-01-01T00:00:00+24:00",
       "2027-01-01T00:00:00-00:60",
     ].map((at) => ({ label: at, member: { due: { ...due, at } } })),
+    {
+      label: "不存在的时区",
+      member: { due: { ...due, timezone: "Asia/Unknown" } },
+    },
+    { label: "具体时刻夹带时间", member: { due: { ...due, time: "12:00" } } },
     { label: "当地截止日", member: { due_day: "2027-02-30" } },
     { label: "当地截止分钟", member: { due_minute: "23:60" } },
   );

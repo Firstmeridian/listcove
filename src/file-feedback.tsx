@@ -72,6 +72,28 @@ export function useFileFeedback(visible: boolean, owner?: WorkspaceOwner) {
   };
   return { begin, show, current, blocked: rejected === key };
 }
+// A late result can push another decision's active control down, even
+// without scrolling. Show both where possible, otherwise keep the new
+// focus target in view. Never steal focus to announce a result.
+export function revealFileResult(node: HTMLElement) {
+  const focus = document.activeElement;
+  const main = node.closest("main");
+  // A task dialog has its own scroller, even when nested in main.
+  if (!main || node.closest("dialog") || focus?.closest("main") !== main) {
+    node.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const a = focus.getBoundingClientRect(),
+    b = node.getBoundingClientRect(),
+    v = main.getBoundingClientRect();
+  const top = Math.min(a.top, b.top),
+    bottom = Math.max(a.bottom, b.bottom);
+  if (bottom - top <= v.height)
+    main.scrollTop += Math.min(top - v.top, 0) + Math.max(bottom - v.bottom, 0);
+  else if (a.top < v.top || a.bottom > v.bottom)
+    focus.scrollIntoView({ block: "nearest" });
+}
+
 function Message({
   message,
 }: {
@@ -80,7 +102,7 @@ function Message({
   const p = useRef<HTMLParagraphElement>(null);
   const t = useText();
   useLayoutEffect(() => {
-    p.current?.scrollIntoView({ block: "nearest" });
+    if (p.current) revealFileResult(p.current);
   }, [message]);
   return (
     <p

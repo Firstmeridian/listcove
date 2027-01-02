@@ -233,3 +233,55 @@ test("较早的导出结果晚到，不能替换新操作的成功路径", async
     ).toEqual([row.id]);
   expect(app.requests("file_export")).toHaveLength(2);
 });
+
+for (const importing of [true, false])
+  test(
+    "旧" +
+      (importing ? "导入回执" : "备份读取失败") +
+      "不移走正在核对的导出范围",
+    async ({ app }) => {
+      const { page, call, files, directory } = app;
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 1040, height: 360 });
+      if (importing) await call("save_task", { task: { title: "保留焦点" } });
+      files.open = join(directory, importing ? "原件.json" : "缺失.lcb");
+      if (importing)
+        await call("file_export", {
+          scope: "all",
+          path: files.open,
+          expected_revision: (await call("workspace_meta")).revision,
+        });
+      await page.reload();
+      await jump(page, "data");
+      const op = importing ? "file_import" : "preview_backup";
+      const focus = page.getByRole("combobox", { name: "范围", exact: true });
+      const hold = app.holdNextRequest(op);
+      try {
+        if (importing) await button(page, "选择并预览…").click();
+        await button(page, importing ? "导入为副本" : "选择备份…").click();
+        await hold.received;
+        await focus.selectOption("filter");
+        await focus.focus();
+        await expect(focus).toBeInViewport({ ratio: 1 });
+      } finally {
+        hold.release();
+      }
+      const result = importing
+        ? panel(page, "导入 JSON").getByRole("status")
+        : panel(page, "完整备份与恢复").getByRole("alert");
+      if (importing) {
+        await hold.delivered;
+        await expect(result).toContainText("已导入 1 项任务");
+      } else {
+        await expect(hold.delivered).rejects.toThrow();
+        await expect(result).toContainText("请检查");
+      }
+      await expect(focus).toBeFocused();
+      await expect(focus).toHaveValue("filter");
+      await expect(focus).toBeInViewport({ ratio: 1 });
+      expect(app.requests(op)).toHaveLength(1);
+      expect((await call("snapshot")).tasks).toHaveLength(importing ? 2 : 0);
+      await result.scrollIntoViewIfNeeded();
+      await onscreen(result);
+    },
+  );

@@ -142,10 +142,11 @@ function Reader({
       ...scopeOwner(data),
       ...options,
     })
-      .then((report) => {
+      .then(async (report) => {
         if (!active) return;
-        if (previewRevision(report) !== data.revision)
+        if ((await previewRevision(report)) !== data.revision)
           throw Error("stale_version");
+        if (!active) return;
         setResult({
           data,
           ids,

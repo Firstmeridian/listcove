@@ -110,7 +110,7 @@ for (const mode of ["重启", "重载", "切页", "关页后回执到达"])
     if (mode === "重启") {
       app.files.open = join(app.directory, "same-content.json");
       await writeFile(app.files.open, x.raw);
-      await button(x.p, "再次导入…").click();
+      await button(x.p, "再导入一份副本…").click();
       await expect(x.apply).toBeEnabled();
       await x.verify(result.ids);
       const second = app.observeReply("file_import");
@@ -144,7 +144,7 @@ test("导入已提交、回复和首读均丢失，明确重试原请求只新�
   const first = app.requests("file_import")[0];
   const before = await app.call("workspace_meta");
   const repeated = app.observeReply("file_import");
-  await button(x.p, "沿用原作业导入").click();
+  await button(x.p, "继续上次导入").click();
   expect(await repeated).toEqual(result);
   expect(app.requests("file_import")).toEqual([first, first]);
   expect(app.requests("prepare_import")).toHaveLength(1);
@@ -207,7 +207,7 @@ for (const changed of [true, false])
       await expect(x.p.getByRole("alert")).toContainText(
         "文件内容与上次导入不同",
       );
-      const resume = button(x.p, "沿用原作业导入");
+      const resume = button(x.p, "继续上次导入");
       await expect(resume).toHaveCount(0);
       expect(app.requests("file_import")).toHaveLength(1);
       await writeFile(app.files.open, x.raw);
@@ -235,7 +235,7 @@ test("另一页主动放弃后原命令才到，无副本，随后只能用新�
     old = await hold.received;
     await jump(app.page, "settings");
     await jump(app.page, "data");
-    await button(x.p, "放弃此作业").click();
+    await button(x.p, "放弃本次导入").click();
     const end = app.observeReply("finish_import");
     await button(x.p, "确认放弃").click();
     await end;
@@ -271,7 +271,7 @@ test("核对缺失后作业才提交，撤回操作不能丢掉刚出现的回�
   const result = await held.delivered;
   await button(x.p, "确认放弃并另建副本").click();
   await expect(x.p).toContainText("上次已导入 1 项任务");
-  await expect(x.p.getByRole("alert")).toContainText("作业状态已更新");
+  await expect(x.p.getByRole("alert")).toContainText("导入状态已更新");
   expect(app.requests("file_import")).toHaveLength(1);
   await app.restart();
   await x.verify(result.ids);
@@ -291,7 +291,7 @@ for (const action of ["准备", "已确认导入结果", "另建副本"]) {
     const op = prepare ? "prepare_import" : "finish_import";
     const command = prepare
       ? x.apply
-      : button(x.p, action === "已确认导入结果" ? "完成" : "再次导入…");
+      : button(x.p, action === "已确认导入结果" ? "完成" : "再导入一份副本…");
     const dropped = app.dropNextReply(op);
     app.failNextRead("check_import");
     await command.click();
@@ -303,7 +303,7 @@ for (const action of ["准备", "已确认导入结果", "另建副本"]) {
     if (prepare) {
       const peer = x.peer;
       await jump(peer, "data");
-      await button(panel(peer), "放弃此作业").click();
+      await button(panel(peer), "放弃本次导入").click();
       const closed = app.observeReply("finish_import", () => true, peer);
       await button(panel(peer), "确认放弃").click();
       await closed;
@@ -361,12 +361,12 @@ for (const completed of [false, true])
         );
         await expect(x.p).not.toContainText("过期");
       } else {
-        await expect(x.p.getByRole("alert")).toContainText("原作业已过期");
+        await expect(x.p.getByRole("alert")).toContainText("上次导入已过期");
         await expect(x.p).not.toContainText("沿用");
         await expect(button(x.p, "重选原文件…")).toHaveCount(0);
       }
       expect(app.requests("file_import")).toHaveLength(1);
-      await button(x.p, completed ? "再次导入…" : "另建副本").click();
+      await button(x.p, completed ? "再导入一份副本…" : "另建副本").click();
       if (!completed) await button(x.p, "确认放弃并另建副本").click();
       await expect(x.apply).toBeEnabled();
       const done = app.observeReply("file_import");
@@ -442,7 +442,7 @@ for (const completed of [true, false])
         await x.apply.click();
         const ids = done ? (await done).ids : [];
         const confirm = button(x.p, completed ? "完成" : "确认放弃");
-        if (!completed) await button(x.p, "放弃此作业").click();
+        if (!completed) await button(x.p, "放弃本次导入").click();
         const prior = app.holdNextRequest("finish_import");
         const hold =
           event === "失联" ? app.holdNextRequest("retire_action") : null;
@@ -475,7 +475,7 @@ for (const completed of [true, false])
         await expect(prior.delivered).rejects.toThrow("action_expired");
         const current = await app.call("check_import", await app.owner(), true);
         expect(current.job_id).toBe(first.job_id);
-        if (!completed) await button(x.p, "放弃此作业").click();
+        if (!completed) await button(x.p, "放弃本次导入").click();
         const renewed = app.observeReply("finish_import");
         await confirm.click();
         await renewed;
@@ -512,7 +512,7 @@ for (const pause of ["reserve_action", "prepare_import"])
       } finally {
         pending.release();
       }
-      await expect(x.p.getByRole("alert")).toContainText("导入作业已变更");
+      await expect(x.p.getByRole("alert")).toContainText("上次导入已变更");
       await expect(x.choose).toBeEnabled();
       expect(app.requests("file_import")).toHaveLength(0);
       expect(
@@ -532,12 +532,7 @@ for (const pause of ["reserve_action", "prepare_import"])
     },
   );
 
-for (const action of [
-  "核对上次导入",
-  "沿用原作业导入",
-  "确认放弃",
-  "导入为副本",
-])
+for (const action of ["核对上次导入", "继续上次导入", "确认放弃", "导入为副本"])
   test("已知换库后目录首读失败不开放旧入口 · " + action, async ({ app }) => {
     const { page, call, files, directory } = app;
     const backup = join(directory, "isolated.lcb");
@@ -546,9 +541,9 @@ for (const action of [
     if (action !== "导入为副本") {
       app.failNextRead("file_import");
       await x.apply.click();
-      await expect(button(x.p, "沿用原作业导入")).toBeEnabled();
+      await expect(button(x.p, "继续上次导入")).toBeEnabled();
     }
-    if (action === "确认放弃") await button(x.p, "放弃此作业").click();
+    if (action === "确认放弃") await button(x.p, "放弃本次导入").click();
     const prior = button(x.p, action);
     const b = x.peer;
     await jump(b, "data");
@@ -566,7 +561,7 @@ for (const action of [
     await expect(x.p.getByRole("button")).toHaveCount(0);
     await expect(button(page, "选择备份…")).toBeDisabled();
     expect(app.requests("file_import")).toHaveLength(
-      n + Number(action === "沿用原作业导入"),
+      n + Number(action === "继续上次导入"),
     );
     expect(app.requests("finish_import")).toHaveLength(0);
     await retry.click();

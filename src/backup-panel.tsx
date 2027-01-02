@@ -1,4 +1,5 @@
 import {
+  chooseInput,
   chooseOutput,
   selectionFailure,
   OutputResults,
@@ -7,7 +8,6 @@ import {
 import { useOperation } from "./operation-state";
 import { categoryKey } from "./category-labels";
 import { useLayoutEffect, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import { ArchiveRestore } from "lucide-react";
 import { useActivation } from "./activation";
 import { restoreBackup, Unconfirmed } from "./checked-action";
@@ -172,7 +172,7 @@ export function BackupPanel({
         : null;
       const path = create
         ? selected?.path
-        : await open({ multiple: false, filters });
+        : await chooseInput({ multiple: false, filters });
       if (!path) return;
       // Leaving the panel retires its picker, not the workspace. Only a
       // real owner change should invalidate other file operations.

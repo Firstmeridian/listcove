@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Picker } from "./controls";
-import { call, useClock, useLanguage, useText, type Lang } from "./model";
+import { hostZones } from "./host-zones";
+import { useClock, useLanguage, useText, type Lang } from "./model";
 import catalog from "./zone-cities.json";
 
 const chinese = new Map(Object.entries(catalog.cities));
@@ -52,8 +53,9 @@ export function zoneLabel(zone: string, lang: Lang) {
 // window. Do not recalculate them per task, per keystroke or per clock tick.
 let directory: Promise<{ all: string[]; display: string[] }> | undefined;
 function availableZones() {
-  directory ??= call<string[]>("list_timezones")
-    .then((all) => {
+  directory ??= hostZones()
+    .then((names) => {
+      const all = Array.from(names);
       const known = new Set<string>();
       try {
         for (const name of Intl.supportedValuesOf?.("timeZone") ?? [])

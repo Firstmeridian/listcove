@@ -2,9 +2,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { checkedAction, Unconfirmed } from "./checked-action";
 import { useOperation } from "./operation-state";
-import { open } from "@tauri-apps/plugin-dialog";
+import { chooseInput } from "./file-outputs";
 import { FileUp } from "lucide-react";
-import type { FilePanel, Announce } from "./file-feedback";
+import {
+  revealFileResult,
+  type FilePanel,
+  type Announce,
+} from "./file-feedback";
 import { call, errorMessage, isRefusal, useText } from "./model";
 import { useActivation } from "./activation";
 import {
@@ -162,8 +166,8 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
   const transition = useOperation("import/" + owner.expected_workspace_id);
   useLayoutEffect(() => {
     // Loading an old receipt on page entry must not scroll away from export.
-    if (job?.result && receipt)
-      resultText.current?.scrollIntoView({ block: "nearest" });
+    if (job?.result && receipt && resultText.current)
+      revealFileResult(resultText.current);
   }, [job, receipt]);
   useLayoutEffect(() => {
     if (busy || !returnToChooser.current) return;
@@ -272,23 +276,21 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       } else if (current?.expired) {
         say?.(
           t(
-            "原作业已过期，不能继续。请核对后放弃此作业。",
-            "This job expired. Review and abandon it before starting another.",
+            "上次导入已过期，不能继续。请核对后放弃本次导入。",
+            "The last import expired. Review and abandon it before starting another.",
           ),
           "alert",
         );
       } else if (current) {
         say?.(
           t(
-            "尚未查到完成记录。请沿用原作业或重新核对。",
-            "No completion record yet. Continue the existing job or check again.",
+            "尚未查到完成记录。请继续上次导入或重新核对。",
+            "No completion record yet. Continue the previous import or check again.",
           ),
           "alert",
         );
       } else
-        say?.(
-          t("没有待核对的导入作业。", "There is no pending import to check."),
-        );
+        say?.(t("没有待核对的导入。", "There is no pending import to check."));
     } catch (error) {
       if (!live.current || generation.current !== seq) return;
       const message = errorMessage(error);
@@ -303,8 +305,8 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
         select(undefined);
         say?.(
           t(
-            "原作业已关闭或已更换，请核对本机的当前作业。",
-            "The job was closed or replaced. Check the current job.",
+            "上次导入已结束或已更换，请核对当前导入。",
+            "The previous import ended or changed. Check the current import.",
           ),
           "alert",
         );
@@ -334,7 +336,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
     setBusy(true);
     setAbandon(undefined);
     try {
-      const path = await open({
+      const path = await chooseInput({
         multiple: false,
         filters: [{ name: "ListCove JSON", extensions: ["json"] }],
       }).catch(() => {
@@ -472,16 +474,16 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
           await read();
           say(
             t(
-              "导入作业已变更或过期，本次未执行。请核对后重试。",
-              "The job changed or expired. Nothing was applied. Check again.",
+              "上次导入已变更或过期，本次未执行。请核对后重试。",
+              "The import changed or expired. Nothing was applied. Check again.",
             ),
             "alert",
           );
         } else if (!prepared) {
           say(
             t(
-              "无法保存作业信息，未发出导入请求。请重试。",
-              "Could not record the job. No import was sent. Try again.",
+              "无法保存导入记录，未发出导入请求。请重试。",
+              "Could not record the import. No import was sent. Try again.",
             ),
             "alert",
           );
@@ -507,8 +509,8 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
           await read();
           say(
             t(
-              "作业信息未确认，未发出导入请求。请核对当前作业。",
-              "Job setup is unconfirmed. No import was sent. Check the current job.",
+              "导入记录未确认，未发出导入请求。请核对当前导入。",
+              "Setup is unconfirmed. No import was sent. Check the current import.",
             ),
             "alert",
           );
@@ -535,7 +537,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       select(undefined);
       returnToChooser.current = true;
       if (another) await choose();
-      else if (!prior.result) say(t("已放弃此作业。", "Job abandoned."));
+      else if (!prior.result) say(t("已放弃本次导入。", "Import abandoned."));
     } catch (error) {
       if (!live.current) return;
       if (isRefusal(error) && error.message === "workspace_changed")
@@ -547,8 +549,8 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
       await read();
       say(
         t(
-          "作业状态已更新或未能确认，请核对后重试。",
-          "Job status changed or is unconfirmed. Check again.",
+          "导入状态已更新或未能确认，请核对后重试。",
+          "Import status changed or is unconfirmed. Check again.",
         ),
         "alert",
       );
@@ -624,11 +626,11 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
             <p>
               {job.expired
                 ? t(
-                    "上次作业已过期。请先核对并放弃原作业，再另建副本。",
-                    "This job expired. Review and abandon it before making a separate copy.",
+                    "上次导入已过期。请先核对并放弃上次导入，再另建副本。",
+                    "The last import expired. Review and abandon it before making a separate copy.",
                   )
                 : t(
-                    "上次导入尚未确认。继续原作业不会重复创建副本。",
+                    "上次导入尚未确认。继续上次导入不会重复创建副本。",
                     "The last import is unconfirmed. Continuing it will not duplicate copies.",
                   )}
             </p>
@@ -660,7 +662,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
               </button>
             ) : (
               <button onClick={() => setAbandon("close")}>
-                {t("放弃此作业", "Abandon job")}
+                {t("放弃本次导入", "Abandon this import")}
               </button>
             )}
             <button
@@ -671,7 +673,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
               )}
             >
               {job.result
-                ? t("再次导入…", "Import again…")
+                ? t("再导入一份副本…", "Import another copy…")
                 : t("另建副本", "Make a separate copy")}
             </button>
           </div>
@@ -679,8 +681,8 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
             <div className="section-body">
               <p>
                 {t(
-                  "放弃后不能继续此作业，也不会删除已经导入的任务。",
-                  "Abandoning ends this job without deleting any imported tasks.",
+                  "放弃后不能继续本次导入，也不会删除已经导入的任务。",
+                  "Abandoning ends this import without deleting any imported tasks.",
                 )}
               </p>
               <div className="inline wrap">
@@ -717,7 +719,7 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
               )}
             >
               {job
-                ? t("沿用原作业导入", "Continue previous import")
+                ? t("继续上次导入", "Continue previous import")
                 : t("导入为副本", "Import as copies")}
             </button>
           </div>

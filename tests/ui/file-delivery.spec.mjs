@@ -927,37 +927,222 @@ test("逐笔交付 · 许可核销尚未送达时同目标拒绝，其他目标�
   expect(app.requests("file_export").map((x) => x.path)).toEqual([b, a, a]);
 });
 
-test("逐笔交付 · 关闭附件详情后同路径改存 JSON，旧副本只作历史结果", async ({
-  app,
-}) => {
-  const { page: p } = app;
-  const { id, d, output } = await attachment(app);
-  const gate = app.holdNextReply("file_attachment");
+for (const unknown of [false, true])
+  test(
+    "逐笔交付 · 关闭附件详情后同路径改存 JSON，旧副本只作历史结果" +
+      (unknown ? " · 后次未知" : ""),
+    async ({ app }) => {
+      const { page: p } = app;
+      const { id, d, output } = await attachment(app);
+      const gate = app.holdNextReply("file_attachment");
+      try {
+        await button(d, "保存附件副本").click();
+        await gate.received;
+        await p.keyboard.press("Escape");
+        await expect(d).not.toBeVisible();
+        await jump(p, "data");
+      } finally {
+        gate.release();
+      }
+      await gate.delivered;
+      expect(await readFile(output, "utf8")).toBe("附件内容");
+      await preview(p);
+      if (unknown) {
+        const lost = app.dropNextReply("file_export");
+        await save(p).click();
+        await lost;
+        await expect(box(p).getByRole("alert")).toContainText(
+          "暂未收到保存结果",
+        );
+      } else {
+        await write(app, p);
+        await expect(status(p)).toContainText(output);
+      }
+      await jump(p, "all");
+      await p.locator("#task-entry-" + id).click();
+      await expect(
+        d
+          .locator("details")
+          .filter({ has: p.locator("summary").filter({ hasText: "附件" }) })
+          .first(),
+      ).not.toHaveAttribute("open", "");
+      const result = d.getByRole("status").filter({ hasText: output });
+      await expect(result).toContainText(
+        unknown ? "同一路径的保存结果未确认" : "此后该路径已另存",
+      );
+      expect(await fileIds(output)).toEqual([id]);
+      expect(app.requests("file_export")).toHaveLength(1);
+      expect(app.requests("file_attachment")).toHaveLength(1);
+    },
+  );
+
+test("回到数据页只露出错误边框，不能当作已交付", async ({ app }) => {
+  const { page: p, workspace, files } = app;
+  await p.setViewportSize({ width: 1040, height: 360 });
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await setup(app);
+  files.save = join(workspace, "private.json");
+  const gate = app.holdNextRequest("file_export");
   try {
-    await button(d, "保存附件副本").click();
+    await save(p).click();
     await gate.received;
-    await p.keyboard.press("Escape");
-    await expect(d).not.toBeVisible();
-    await jump(p, "data");
+    await jump(p, "all");
   } finally {
     gate.release();
   }
-  await gate.delivered;
-  expect(await readFile(output, "utf8")).toBe("附件内容");
-  await preview(p);
-  await write(app, p);
-  await expect(status(p)).toContainText(output);
+  await expect(gate.delivered).rejects.toThrow("outside");
+  await jump(p, "data");
+  const msg = box(p).getByRole("alert");
+  await expect(msg).toContainText(files.save);
+  // Fit the same layout to the visible border without showing either line.
+  await msg.evaluate((node) => {
+    const main = node.closest("main");
+    main.scrollTop +=
+      node.getBoundingClientRect().top -
+      main.getBoundingClientRect().bottom +
+      4;
+  });
+  await expect(msg).toBeInViewport();
+  await expect(msg.locator("span")).not.toBeInViewport();
   await jump(p, "all");
-  await p.locator("#task-entry-" + id).click();
-  await expect(
-    d
-      .locator("details")
-      .filter({ has: p.locator("summary").filter({ hasText: "附件" }) })
-      .first(),
-  ).not.toHaveAttribute("open", "");
-  const result = d.getByRole("status").filter({ hasText: output });
-  await expect(result).toContainText("此后该路径已另存");
-  expect(await fileIds(output)).toEqual([id]);
-  expect(app.requests("file_export")).toHaveLength(1);
-  expect(app.requests("file_attachment")).toHaveLength(1);
+  await jump(p, "data");
+  await expect(msg).toContainText(files.save);
+  await msg.scrollIntoViewIfNeeded();
+  await expect(msg.locator("bdi")).toBeInViewport({ ratio: 1 });
+  await jump(p, "all");
+  await jump(p, "data");
+  await expect(msg).toHaveCount(0);
 });
+
+for (const samePanel of [false, true])
+  test(
+    "旧导出晚到不把用户新聚焦的" +
+      (samePanel ? "导出范围" : "备份入口") +
+      "滚出视口",
+    async ({ app }) => {
+      const { page: p, files, directory } = app;
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setViewportSize({ width: 1040, height: 360 });
+      const { keep, exclude } = await setup(app);
+      files.save = join(directory, "valid.json");
+      const gate = app.holdNextReply("file_export");
+      const focused = samePanel
+        ? box(p).getByRole("combobox", { name: "范围", exact: true })
+        : button(p, "创建备份…");
+      try {
+        await save(p).click();
+        await gate.received;
+        await jump(p, "all");
+        await jump(p, "data");
+        if (samePanel) {
+          await focused.selectOption("filter");
+          await preview(p, false);
+        }
+        await focused.focus();
+        await expect(focused).toBeInViewport();
+      } finally {
+        gate.release();
+      }
+      await gate.delivered;
+      await expect(status(p)).toContainText(files.save);
+      await expect(focused).toBeFocused();
+      await expect(focused).toBeInViewport({ ratio: 1 });
+      expect(await fileIds(files.save)).toEqual([keep.id, exclude.id].sort());
+      if (samePanel) {
+        await expect(focused).toHaveValue("filter");
+        const next = (files.save = join(directory, "current.json"));
+        await write(app, p);
+        expect(await fileIds(next)).toEqual([keep.id]);
+        expect(app.requests("file_export")).toHaveLength(2);
+      }
+    },
+  );
+
+// Native dialogs do not necessarily hide the WebView. Keep the second
+// picker open across the first refusal and a complete observation cycle.
+for (const savePicker of [true, false])
+  test(
+    "逐笔交付 · " +
+      (savePicker ? "另存" : "打开") +
+      "选择器遮挡时不能消费上一笔失败",
+    async ({ app }) => {
+      const { page: p, files, workspace, directory, call } = app;
+      const { keep } = await setup(app);
+      const op = savePicker ? "file_export" : "backup";
+      const earlier = (files.save = join(
+        savePicker ? workspace : directory,
+        "旧  目标",
+      ));
+      await writeFile(earlier, "旧文件");
+      const later = join(directory, savePicker ? "新目标.json" : "备份.lcb");
+      if (!savePicker) {
+        await call("backup", { path: later });
+        await app.restart(true);
+        await jump(p, "data");
+      }
+      const hold = app.holdNextRequest(op);
+      const failure = p.getByRole("alert").filter({ hasText: earlier });
+      try {
+        await (savePicker ? save(p) : button(p, "创建备份…")).click();
+        await hold.received;
+        await jump(p, "all");
+        await jump(p, "data");
+        if (savePicker) {
+          await preview(p, false);
+          files.save = later;
+        } else {
+          files.open = later;
+        }
+        await p.evaluate(() => {
+          const dispatch = window.listcoveTestTransport;
+          window.listcoveTestTransport = async (cmd, args) => {
+            if (cmd.startsWith("plugin:dialog|")) {
+              window.listcoveTestTransport = dispatch;
+              await new Promise((resolve) => {
+                window.releasePicker = resolve;
+              });
+            }
+            return dispatch(cmd, args);
+          };
+        });
+        await (savePicker ? save(p) : button(p, "选择备份…")).click();
+        await p.waitForFunction(
+          () => typeof window.releasePicker === "function",
+        );
+        hold.release();
+        await expect(hold.delivered).rejects.toThrow(
+          savePicker ? "outside" : "choose a new filename",
+        );
+        await expect(failure).toContainText(
+          savePicker ? "工作区以外" : "新的文件名",
+        );
+        await failure.scrollIntoViewIfNeeded();
+        await expect(failure.locator("bdi")).toBeInViewport({ ratio: 1 });
+        await p.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+      } finally {
+        hold.release();
+        await p.evaluate(() => window.releasePicker?.());
+      }
+      if (savePicker) {
+        await expect(status(p)).toContainText(later);
+        expect(await fileIds(later)).toEqual([keep.id]);
+        expect(app.requests(op)).toHaveLength(2);
+      } else {
+        await expect(button(p, "恢复到本机")).toBeEnabled();
+        expect(app.requests("preview_backup")).toHaveLength(1);
+        expect(app.requests("restore_backup")).toHaveLength(0);
+      }
+      await expect(failure).toContainText(earlier);
+      expect(await readFile(earlier, "utf8")).toBe("旧文件");
+      await failure.scrollIntoViewIfNeeded();
+      await expect(failure.locator("bdi")).toBeInViewport({ ratio: 1 });
+      await jump(p, "all");
+      await jump(p, "data");
+      await expect(failure).toHaveCount(0);
+    },
+  );

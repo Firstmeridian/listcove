@@ -1,6 +1,7 @@
+import { hostZones } from "./host-zones";
 import type { useCategoryLabels } from "./category-labels";
 import type { ExportReport } from "./export-members";
-import { storedName, type Query } from "./model";
+import { storedName, validCivilDay, type Query } from "./model";
 
 type Member = ExportReport["members"][number];
 type Labels = ReturnType<typeof useCategoryLabels>;
@@ -29,23 +30,6 @@ const id = (value: unknown) =>
 const digest = (value: unknown) =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
-// Check civil fields without Date.parse: it normalizes impossible dates,
-// rejects leap seconds and depends on the WebView. A projected local day
-// can cross either boundary of the four-digit years stored by the core.
-const monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-function day(value: unknown, projected = false) {
-  if (typeof value !== "string" || (!projected && value.length !== 10))
-    return false;
-  const parts = /^(\d{4}|-0001|\+10000)-(\d\d)-(\d\d)$/.exec(value);
-  if (!parts) return false;
-  const year = Number(parts[1]),
-    month = Number(parts[2]),
-    date = Number(parts[3]);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const last = month === 2 && leap ? 29 : monthLengths[month - 1];
-  return !!last && date > 0 && date <= last;
-}
-
 // Match the core's chrono RFC 3339 input, including :60, lowercase t/z,
 // a space separator, fractional seconds and offsets up to ±23:59.
 function instant(value: unknown) {
@@ -54,7 +38,7 @@ function instant(value: unknown) {
     /^(.{10})[Tt ](?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:[zZ]|[+−-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
       value,
     );
-  return !!parts && day(parts[1]);
+  return !!parts && validCivilDay(parts[1]);
 }
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Short strings
@@ -85,12 +69,20 @@ function fileName(value: unknown) {
   );
 }
 
-export function previewRevision(report: ExportReport) {
+export async function previewRevision(report: ExportReport) {
   check(typeof report?.revision === "string");
   const heads = report.revision.split(",");
   check(
     heads.every((head, i) => digest(head) && (i === 0 || head > heads[i - 1])),
   );
+  check(Array.isArray(report.members));
+  let zones: ReadonlySet<string> | undefined;
+  for (const m of report.members) {
+    if (m?.due && typeof m.due === "object" && "at" in m.due) {
+      zones ??= await hostZones();
+      check(zones.has(m.due.timezone));
+    }
+  }
   return report.revision;
 }
 
@@ -105,7 +97,7 @@ function checkMember(m: Member, labels: Labels, options: ExportOptions) {
       m.unassigned === !labels.lists.has(m.list_id) &&
       ((m.state === "open" && m.completed_at === null) ||
         (m.state === "completed" && instant(m.completed_at))) &&
-      (m.planned_date === null || day(m.planned_date)) &&
+      (m.planned_date === null || validCivilDay(m.planned_date)) &&
       Array.isArray(m.attachments) &&
       Array.isArray(m.excluded) &&
       Array.isArray(m.tag_ids),
@@ -114,12 +106,15 @@ function checkMember(m: Member, labels: Labels, options: ExportOptions) {
   if (due !== null) {
     check(!!due && typeof due === "object" && !Array.isArray(due));
     if ("date" in due)
-      check(day(due.date) && !("at" in due) && !("timezone" in due));
-    else check(instant(due.at) && text(due.timezone));
+      check(validCivilDay(due.date) && Object.keys(due).length === 1);
+    else
+      check(
+        instant(due.at) && text(due.timezone) && Object.keys(due).length === 2,
+      );
   }
   if (options.scope === "filter" && due && "at" in due) {
     check(
-      day(due_day, true) &&
+      validCivilDay(due_day, true) &&
         typeof due_minute === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(due_minute),
     );
@@ -167,7 +162,10 @@ export function checkedMembers<T>(
       report.member_count === report.members.length,
   );
   if (options.automatic_day)
-    check(day(report.host_day) && report.host_day === options.query?.today);
+    check(
+      validCivilDay(report.host_day) &&
+        report.host_day === options.query?.today,
+    );
   else check(report.host_day === undefined);
 
   const selected = options.scope === "selected";

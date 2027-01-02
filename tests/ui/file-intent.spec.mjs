@@ -234,6 +234,7 @@ for (const type of ["另存已发出", "另存选择中", "添加选择中"]) {
       const action = button(dialog, copy ? "保存附件副本" : "选择文件…");
       const pending = type === "另存已发出" && app.holdNextRequest(op);
       if (!pending) await pausePicker(page);
+      const allowed = unique && !pending && app.observeReply(op);
       await action.click();
       if (pending) expect((await pending.received).id).toBe(a.id);
       else await page.waitForFunction(() => !!window.closePicker);
@@ -253,6 +254,7 @@ for (const type of ["另存已发出", "另存选择中", "添加选择中"]) {
             return new Promise(requestAnimationFrame);
           });
       }
+      if (allowed) await allowed;
       if (pending) {
         if (unique) await pending.delivered;
         else await expect(pending.delivered).rejects.toThrow("stale_version");

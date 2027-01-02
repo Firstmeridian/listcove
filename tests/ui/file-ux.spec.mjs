@@ -225,7 +225,7 @@ test("成功导入只显示一项结果，核对失败可重读，取消再次�
   await recheck.click();
   await expect(box.getByRole("status")).toHaveText("上次已导入 1 项任务。");
   files.open = null;
-  await holdEnter(page, button(box, "再次导入…"), pick, 1);
+  await holdEnter(page, button(box, "再导入一份副本…"), pick, 1);
   expect(app.requests("finish_import").map((x) => x.action)).toEqual([
     "acknowledge",
   ]);

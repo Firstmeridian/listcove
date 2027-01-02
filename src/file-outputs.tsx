@@ -1,4 +1,5 @@
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save, type OpenDialogOptions } from "@tauri-apps/plugin-dialog";
+import { revealFileResult } from "./file-feedback";
 import { invoke } from "@tauri-apps/api/core";
 import {
   createContext,
@@ -16,6 +17,23 @@ import {
   preventPickerRepeat,
   pickerFailure,
 } from "./file-info";
+
+// The picker belongs to this WebView, across panels and even an owner
+// change. Native dialogs do not set document.hidden or DOM inertness.
+let openPickers = 0;
+const uncovered = new Set<() => void>();
+async function pick<T>(choose: () => Promise<T>) {
+  openPickers++;
+  try {
+    return await choose();
+  } finally {
+    if (--openPickers === 0) for (const observe of uncovered) observe();
+  }
+}
+
+export function chooseInput(options: OpenDialogOptions & { multiple: false }) {
+  return pick(() => open(options));
+}
 
 class CheckpointError extends Error {}
 
@@ -42,7 +60,7 @@ export async function chooseOutput(
   if (typeof result?.since !== "string" || !/^\d+$/.test(result.since))
     throw new CheckpointError();
   if (!current()) return null;
-  const path = await save(options);
+  const path = await pick(() => save(options));
   return path ? { path, since: result.since } : null;
 }
 
@@ -55,7 +73,7 @@ type Notice = {
   path: string;
   op: FileOutput;
   outcome: Outcome;
-  replaced?: boolean;
+  later?: "saved" | "unknown";
 };
 const empty: Notice[] = [];
 
@@ -132,7 +150,13 @@ export class FileOutputs {
           continue;
         } else if (outcome.kind === "saved") {
           if (!this.shown.has(n) && n.outcome.kind !== "unknown")
-            next.push({ ...n, replaced: true });
+            next.push({ ...n, later: "saved" });
+        } else if (
+          outcome.kind === "unknown" &&
+          n.outcome.kind === "saved" &&
+          !n.later
+        ) {
+          next.push({ ...n, later: "unknown" });
         } else if (
           outcome.kind !== "unknown" ||
           n.outcome.kind !== "unknown" ||
@@ -216,9 +240,11 @@ export function useOutputs() {
 
 export function OutputResults({
   channel,
+  settling = false,
   returnFocus,
 }: {
   channel: string;
+  settling?: boolean;
   returnFocus: () => void;
 }) {
   const store = useOutputs(),
@@ -233,6 +259,7 @@ export function OutputResults({
       <Result
         key={n.id}
         reveal={mounted.current}
+        settling={settling}
         value={n}
         dismiss={() => {
           store.dismiss(channel, n);
@@ -272,14 +299,27 @@ function message({ op, outcome }: Notice, t: ReturnType<typeof useText>) {
   }
 }
 
+function visible(node: HTMLElement) {
+  if (
+    openPickers ||
+    document.hidden ||
+    node.closest("[inert], [hidden], [aria-hidden=true]")
+  )
+    return false;
+  const dialogs = document.querySelectorAll("dialog[open]");
+  return !dialogs.length || (dialogs.length === 1 && dialogs[0].contains(node));
+}
+
 function Result({
   value,
   dismiss,
   reveal,
+  settling,
 }: {
   value: Notice;
   dismiss: () => void;
   reveal: boolean;
+  settling: boolean;
 }) {
   const description = useId();
   const store = useOutputs();
@@ -287,39 +327,55 @@ function Result({
     t = useText();
   const { kind } = value.outcome;
   const status = kind === "saved" || kind === "writing";
+  // Retiring a preview can move its result. Publish immediately but
+  // scroll just once after this panel has settled, never on a later action.
+  const handled = useRef<Notice | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (handled.current === value || settling) return;
+    handled.current = value;
+    const node = p.current;
+    if (reveal && node && kind !== "writing" && visible(node))
+      revealFileResult(node);
+  }, [value, settling]);
   useLayoutEffect(() => {
     const node = p.current;
     if (!node || kind === "writing") return;
-    const visible = () => {
-      if (
-        document.hidden ||
-        node.closest("[inert], [hidden], [aria-hidden=true]")
-      )
-        return false;
-      const dialogs = document.querySelectorAll("dialog[open]");
-      return (
-        !dialogs.length || (dialogs.length === 1 && dialogs[0].contains(node))
-      );
-    };
-    if (reveal && visible()) node.scrollIntoView({ block: "nearest" });
     // An outgoing, covered or offscreen panel can still be mounted. Only
     // clear a known result after it has been presented in the viewport.
     if (kind !== "saved" && kind !== "refused") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && visible()) {
-        store.presented(value);
-        stop();
-      }
-    });
+    // A sliver of the alert border is not delivery. Require actual message
+    // and destination text; long paths may enter the viewport separately.
+    const seen = new Set<Element>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!visible(node)) return;
+        for (const entry of entries)
+          if (
+            entry.intersectionRect.height >=
+              Math.min(10, entry.boundingClientRect.height) &&
+            entry.intersectionRect.width > 0
+          )
+            seen.add(entry.target);
+        if (seen.size === 2) {
+          store.presented(value);
+          stop();
+        }
+      },
+      { threshold: [0, 0.05, 0.25, 0.5, 0.75, 1] },
+    );
     const observe = () => {
+      observer.takeRecords();
       observer.disconnect();
-      observer.observe(node);
+      for (const child of node.querySelectorAll("span,bdi"))
+        observer.observe(child);
     };
     const stop = () => {
+      uncovered.delete(observe);
       observer.disconnect();
       document.removeEventListener("visibilitychange", observe);
       document.removeEventListener("close", observe, true);
     };
+    uncovered.add(observe);
     observe();
     document.addEventListener("visibilitychange", observe);
     document.addEventListener("close", observe, true);
@@ -340,7 +396,13 @@ function Result({
         }
       >
         <span>{message(value, t)}</span>
-        {value.replaced && t("（此后该路径已另存）", " (since replaced)")}
+        {value.later === "saved" &&
+          t("（此后该路径已另存）", " (since replaced)")}
+        {value.later === "unknown" &&
+          t(
+            "（此后向同一路径的保存结果未确认，请核对文件）",
+            " (a later save to this path is unconfirmed. Check the file.)",
+          )}
         {kind !== "writing" && (
           <>
             {"\n"}

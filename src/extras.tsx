@@ -1,4 +1,5 @@
 import {
+  chooseInput,
   chooseOutput,
   selectionFailure,
   OutputResults,
@@ -49,7 +50,6 @@ import {
 } from "./checked-action";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   Paperclip,
   History,
@@ -561,7 +561,7 @@ export function TaskExtras({
         return null;
       };
       if (!file) {
-        const path = await open({ multiple: false }).catch(fail);
+        const path = await chooseInput({ multiple: false }).catch(fail);
         if (!path) return;
         if (picker.current !== choice) return interrupt();
         return changeItem("add_attachment", { path });

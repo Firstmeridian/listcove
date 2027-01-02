@@ -458,10 +458,12 @@ function ExportPanel({
                 ...owner,
               });
               ensureCurrent();
+              const revision = await previewRevision(result);
+              ensureCurrent();
               const directory = await reviewDirectory(
                 data,
                 labels,
-                previewRevision(result),
+                revision,
                 directoryChoice,
               );
               ensureCurrent();
@@ -577,12 +579,13 @@ function ExportPanel({
           </>
         )}
       </div>
+      {valid && <ExportReview review={preview.review} />}
       <OutputResults
         channel="file_export"
+        settling={busy}
         returnFocus={() => scopeInput.ref.current?.focus()}
       />
       {feedback.show("export")}
-      {valid && <ExportReview review={preview.review} />}
     </fieldset>
   );
 }

@@ -19,6 +19,7 @@ from scripts.platform.install_smoke import driver_input, file_sha256
 CASES = {"title": "text", "search": "text", "checkbox": "checkbox", "radio": "radio", "important": "checkbox"}
 SPACE = ("step-control", "step-merge", "generate-control", "generate-merge")
 REVOKE = ("revoke-once", "revoke-held", "revoke-twice")
+FIXED = ("fixed-filter", "fixed-selection")
 HANDOFF = ("held-draft", "held-selection")
 EDIT = ("interval-1e02", "interval-1e03", "until-partial", "ime-collapse")
 ABOUT = ("about-click", "about-escape")
@@ -117,10 +118,10 @@ def run_case(tmp, driver, mode):
         original = seed("create_tag", name="WK-A")
         other = seed("create_tag", name="WK-B")
         commands.add("rename_tag")
-    elif mode == "held-selection":
+    elif mode == "held-selection" or mode in FIXED:
         for label in "ABC":
             seed("save_task", task={"title": "WK-" + label})
-        commands.update({"check_task_selection", "preview_export"})
+        commands.update({"check_task_selection", "preview_export", "update_task", "set_task_completed"})
     elif mode in REVOKE:
         driver_input(driver, workspace, {"op": "ai_create", "input": {"name": "WK-client"}})
         commands.update({"ai_state", "ai_revoke"})
@@ -154,7 +155,9 @@ def run_case(tmp, driver, mode):
             if request["op"] not in commands:
                 self.send_error(400)
                 return
-            if ((mode == "held-draft" and request["op"] == "rename_tag")
+            if mode in FIXED and request["op"] == "check_task_selection":
+                selections.append(request["input"]["id"])
+            if ((mode in FIXED and request["op"] == "update_task") or (mode == "held-draft" and request["op"] == "rename_tag")
                     or request["op"] in ("save_task", "generate_occurrences", "set_step", "ai_revoke",
                                          "set_recurrence", "add_step", "resolve_step", "set_task_completed", "reorder")):
                 writes.append(request["op"])
@@ -198,7 +201,7 @@ def run_case(tmp, driver, mode):
             worker = threading.Thread(target=server.serve_forever, args=(0.05,))
             worker.start()
             try:
-                focus = ["--focus"] if mode.startswith("row-") else []
+                focus = ["--focus"] if mode.startswith("row-") or mode in FIXED else []
                 process = subprocess.run([tmp / "enter", script, origin, *focus], stdout=subprocess.PIPE, timeout=35)
                 if process.returncode == 3 and process.stdout:
                     trace = dict(json.loads(process.stdout), timeout=True, progress=progress, writes=writes)
@@ -225,6 +228,10 @@ def run_case(tmp, driver, mode):
     if mode == "held-draft":
         tags = {t["id"]: t["name"] for t in seed("workspace_meta")["tags"]}
         trace.update(writes=writes, persisted=tags == {original["id"]: "WK-X", other["id"]: "WK-B"})
+    elif mode in FIXED:
+        trace.update(writes=writes, selections=selections, persisted=(
+            sorted(t["title"] for t in tasks) == ["WK-A", "WK-B", "WK-C"]
+            and all(t["state"] == "open" and t["priority"] == "normal" for t in tasks)))
     elif mode == "held-selection":
         trace.update(writes=writes, persisted=sorted(t["title"] for t in tasks) == ["WK-A", "WK-B", "WK-C"])
     elif mode in DRAG:
@@ -374,6 +381,15 @@ def verify(mode, trace):
         verify_choice(mode, trace)
     elif mode in invitations.MODES:
         invitations.verify(mode, trace)
+    elif mode in FIXED:
+        ids = trace.get("expected", [])
+        expected = ["filters"] if mode == "fixed-filter" else ids
+        if (trace["errors"] or trace["submits"] or trace["writes"] or not trace["persisted"]
+                or trace["selections"] != ids or trace.get("checked", []) != ids
+                or (mode == "fixed-selection" and len(set(ids)) != 2)
+                or (mode == "fixed-filter" and not trace["expanded"])
+                or trace["hits"] != [[kind, target] for target in expected for kind in ("mousedown", "mouseup", "click")]):
+            raise RuntimeError(f"Unexpected fixed gesture at {mode}")
     elif mode in HANDOFF:
         draft = mode == "held-draft"
         if (trace["errors"] or len(trace["keys"]) != 3 or trace["repeats"] != [False, True, False]
@@ -417,7 +433,7 @@ def verify(mode, trace):
 
 
 def main():
-    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES, *HANDOFF)
+    modes = (*CASES, *SPACE, *DETAIL, *DRAG, *invitations.MODES, *REVOKE, *ABOUT, *EDIT, *CHOICES, *HANDOFF, *FIXED)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", type=Path, help="New JSON evidence file, also on failure")
     parser.add_argument("--case", choices=modes, help="Isolate a single case for diagnosis")
@@ -444,7 +460,7 @@ def main():
                 result["cases"][mode] = trace
                 print(mode, "passed", flush=True)
         except BaseException as error:
-            keys = ("events", "webkit", "writes", "submits", "progress")
+            keys = ("events", "webkit", "writes", "submits", "progress", "points", "hits", "expected", "checked", "expanded", "selections")
             failure = {key: trace[key] for key in keys if key in trace}
             failure.update(mode=mode, error=type(error).__name__,
                            stage="verify" if trace and not trace.get("timeout") else "run")

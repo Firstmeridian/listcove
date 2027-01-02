@@ -112,13 +112,19 @@ type Props = {
   missingAttachments?: string[];
   checkOnly?: boolean;
   quick?: boolean;
+  quickView?: string;
   detached?: boolean;
   onDraft?: (active: boolean) => void;
   defaultList?: string;
   planned?: string;
   due?: string;
   close: (recheck?: boolean) => void;
-  saved: (version: string, ordinary?: boolean) => void;
+  saved: (
+    version: string,
+    ordinary?: boolean,
+    created?: Pick<Task, "id" | "list_id" | "title">,
+    resumeQuick?: () => boolean,
+  ) => void;
   refresh: Refresh;
 };
 export function Editor({
@@ -362,11 +368,17 @@ export function Editor({
         savedInPlace,
     );
   }
-  function requestClose() {
-    if (!separate) return close();
+  function requestClose(cancel = false) {
+    if (
+      quick ||
+      !needsDecision ||
+      (cancel && !separate && !pendingNames && !retry)
+    )
+      return close();
     if (!busy && !pendingExtra) setConfirmClose(true);
   }
   useModalDismiss(requestClose);
+  const lastField = useRef<HTMLElement | null>(null);
   const lock = useRef(false),
     composing = useRef<EventTarget | null>(null),
     listField = useRef<HTMLDivElement>(null),
@@ -417,11 +429,18 @@ export function Editor({
   }, [readIncomplete]);
   useEffect(() => {
     if (!quick) return;
-    const out = (e: PointerEvent) => {
-      if (outsideControl(form.current, e)) collapse();
+    const out = (e: MouseEvent) => {
+      // Keep the pressed target in place until its native click has reached
+      // its owner. A picker option may already be detached by that handler.
+      if (
+        form.current &&
+        !e.composedPath().includes(form.current) &&
+        outsideControl(form.current, e)
+      )
+        collapse();
     };
-    document.addEventListener("pointerdown", out);
-    return () => document.removeEventListener("pointerdown", out);
+    document.addEventListener("click", out);
+    return () => document.removeEventListener("click", out);
   }, [quick, collapse]);
   const dirty =
     hasDraftFields ||
@@ -455,23 +474,31 @@ export function Editor({
       : undefined;
   if (seen !== review && !checkRename) setReview(seen);
   const hasUnsavedChanges =
-    !!original &&
-    (incomplete ||
-      title !== original.title ||
-      notes !== original.notes ||
-      effectiveList !== original.list_id ||
-      important !== (original.priority === "important") ||
-      plan !== (original.planned_date ?? "") ||
-      dueMode !== (timedDue ? "time" : "date") ||
-      (dueMode === "time"
-        ? dueTime !== (initialTimes?.due?.local ?? "") ||
-          (!!dueTime && dueZone !== initialTimes?.due?.zone)
-        : dueDate !==
-          (originalDue && "date" in originalDue ? originalDue.date : "")) ||
-      reminder !== (initialTimes?.reminder?.local ?? "") ||
-      (!!reminder && alarmZone !== initialTimes?.reminder?.zone) ||
-      tags.length !== savedTags.length ||
-      tags.some((id, i) => id !== savedTags[i]));
+    incomplete ||
+    title !== (original?.title ?? "") ||
+    notes !== (original?.notes ?? "") ||
+    effectiveList !== (original?.list_id ?? pageList) ||
+    important !== (original?.priority === "important") ||
+    plan !== (original?.planned_date ?? planned ?? "") ||
+    (!!(originalDue || due || dueDate || dueTime) &&
+      dueMode !== (timedDue ? "time" : "date")) ||
+    (dueMode === "time"
+      ? (!!dueDate && !dueTime) ||
+        dueTime !== (initialTimes?.due?.local ?? "") ||
+        (!!dueTime && dueZone !== initialTimes?.due?.zone)
+      : dueDate !==
+        (originalDue && "date" in originalDue
+          ? originalDue.date
+          : (due ?? ""))) ||
+    reminder !== (initialTimes?.reminder?.local ?? "") ||
+    (!!reminder && alarmZone !== initialTimes?.reminder?.zone) ||
+    tags.length !== savedTags.length ||
+    tagDecision.delta.remove_tags.length > 0;
+  // During a normal save the submitted fields are locked and already
+  // handed off. Separate drafts and edits made before a retry still belong
+  // to the user, including an unfinished native date in an otherwise empty form.
+  const needsDecision =
+    separate || !!retry || (!busy && (hasUnsavedChanges || pendingNames));
   function editField<T>(setValue: (value: T) => void, value: T) {
     if (quick && !hasDraftFields && !chosenList) setDraftOrigin(pageList);
     setValue(value);
@@ -1131,10 +1158,16 @@ export function Editor({
             <div className="actions">
               <button
                 type="button"
-                onClick={requestClose}
+                onClick={() => requestClose(true)}
                 disabled={separate && !!pendingExtra}
               >
-                {t("取消", "Cancel")}
+                {!quick &&
+                hasUnsavedChanges &&
+                !separate &&
+                !pendingNames &&
+                !retry
+                  ? t("取消修改", "Discard changes")
+                  : t("取消", "Cancel")}
               </button>
               <button
                 className="primary"
@@ -1229,12 +1262,28 @@ export function Editor({
               </button>
             </div>
           )}
-          {confirmClose && separate && (
+          {confirmClose && needsDecision && (
             <div className="actions">
+              <span role="status" className="meta">
+                {retry
+                  ? t(
+                      "保存结果未确认，关闭后将无法重试原请求。",
+                      "Save unconfirmed. Closing will discard the option to retry.",
+                    )
+                  : t(
+                      "关闭会放弃未保存的修改。",
+                      "Closing will discard unsaved changes.",
+                    )}
+              </span>
               <button
                 type="button"
                 autoFocus
-                onClick={() => setConfirmClose(false)}
+                onClick={() => {
+                  setConfirmClose(false);
+                  lastField.current?.focus();
+                  if (!lastField.current?.matches(":focus"))
+                    titleInput.ref.current?.focus();
+                }}
               >
                 {t("继续编辑", "Keep editing")}
               </button>
@@ -1270,6 +1319,20 @@ export function Editor({
     // value before React delivers the change to the controlled input.
     <div
       className="editor"
+      onKeyDownCapture={(e) => {
+        if (
+          e.key === "Escape" &&
+          (e.repeat ||
+            e.nativeEvent.isComposing ||
+            e.nativeEvent.keyCode === 229 ||
+            isComposing())
+        )
+          e.preventDefault();
+      }}
+      onFocusCapture={(e) => {
+        if (e.target.matches("input, textarea, select"))
+          lastField.current = e.target;
+      }}
       onInput={confirmClose ? () => setConfirmClose(false) : undefined}
     >
       {!checkOnly && taskForm}

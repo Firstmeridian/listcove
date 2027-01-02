@@ -94,15 +94,44 @@ function DateBound({
   );
 }
 
+function FilterNames({
+  title,
+  ids,
+  names,
+}: {
+  title: string;
+  ids: string[];
+  names: ReadonlyMap<string, string>;
+}) {
+  if (!ids.length) return null;
+  const terms = ids.map((id) => <bdi key={id}>{names.get(id)}</bdi>);
+  if (ids.length <= 2)
+    return (
+      <span>
+        {title} {terms}
+      </span>
+    );
+  return (
+    <details>
+      <summary>
+        {title} ({ids.length})
+      </summary>
+      {terms}
+    </details>
+  );
+}
+
 export function Filters({
   data,
   filters,
+  view,
   set,
   list,
   calendar,
 }: {
   data: WorkspaceMeta;
   filters: Query;
+  view?: string;
   set: (q: Query) => void;
   list?: string;
   calendar?: boolean;
@@ -124,6 +153,34 @@ export function Filters({
     list ? undefined : filters.list_ids,
   );
   const tagChoices = useFilterChoices(data.tags, filters.tag_ids);
+  function clearFilters() {
+    resetDates((current) => current + 1);
+    set(list ? { list_ids: filters.list_ids } : {});
+  }
+  const incompatible =
+    filters.state === "completed" &&
+    ["important", "planned", "today"].includes(view ?? "");
+  const terms = !expanded
+    ? [
+        filters.state === "completed"
+          ? t("已完成", "Completed")
+          : filters.state === "open"
+            ? t("待完成", "Open")
+            : null,
+        (filters.from || filters.to) &&
+          [
+            !calendar &&
+              (filters.dimension === "due"
+                ? t("截止", "Due")
+                : t("计划", "Planned")),
+            filters.from && t("自 " + filters.from, "From " + filters.from),
+            filters.to && t("至 " + filters.to, "Through " + filters.to),
+          ]
+            .filter(Boolean)
+            .join(" "),
+      ].filter(Boolean)
+    : [];
+  const hasGroups = lists.active.length + tagChoices.active.length > 0;
   return (
     <div className="filters" inert={switching}>
       <div className="filter-bar">
@@ -146,6 +203,43 @@ export function Filters({
           {t("筛选", "Filters")}
         </button>
       </div>
+      {!expanded && (terms.length > 0 || hasGroups) && (
+        <div className="applied meta">
+          {terms.map((term) => (
+            <span key={String(term)}>{term}</span>
+          ))}
+          <FilterNames
+            title={t("清单", "Lists")}
+            ids={lists.active}
+            names={labels.lists}
+          />
+          <FilterNames
+            title={
+              tagChoices.active.length < 2
+                ? t("标签", "Tag")
+                : filters.tag_mode === "all"
+                  ? t("全部满足", "Match all")
+                  : t("任意一个", "Match any")
+            }
+            ids={tagChoices.active}
+            names={labels.tags}
+          />
+          <button className="link" onClick={clearFilters}>
+            {t("清除附加筛选", "Clear filters")}
+          </button>
+        </div>
+      )}
+      {incompatible && (
+        <div className="inline wrap meta" role="status">
+          {t(
+            "此视图只显示待完成任务，与“已完成”条件冲突。",
+            "This view only shows open tasks, which excludes completed tasks.",
+          )}
+          <button className="link" onClick={() => update({ state: "all" })}>
+            {t("移除完成状态条件", "Remove status filter")}
+          </button>
+        </div>
+      )}
       {(lists.missing || tagChoices.missing) && (
         <div className="inline wrap" role="status">
           <span className="meta">
@@ -259,13 +353,7 @@ export function Filters({
             applied={filters.to}
             change={(to) => update({ to })}
           />
-          <button
-            className="link"
-            onClick={() => {
-              resetDates((current) => current + 1);
-              set(list ? { list_ids: filters.list_ids } : {});
-            }}
-          >
+          <button className="link" onClick={clearFilters}>
             {t("清除附加筛选", "Clear filters")}
           </button>
         </div>
@@ -285,6 +373,8 @@ type Props = {
   choiceVersion?: string | null;
   setSort: (s: string, version: string | null) => void;
   canMove: boolean;
+  selection: boolean;
+  setSelection: (active: boolean) => void;
   selected: ReadonlyMap<string, "checking" | "selected">;
   select: (task: Task, checked: boolean, identity: RowIdentity) => void;
   open: (t: Task) => void;
@@ -302,6 +392,8 @@ export function TaskList({
   choiceVersion,
   setSort,
   canMove,
+  selection,
+  setSelection,
   selected,
   select,
   open,
@@ -309,8 +401,7 @@ export function TaskList({
   ready,
 }: Props) {
   const t = useText(),
-    format = useDate(),
-    [selection, setSelection] = useState(false);
+    format = useDate();
   const { lists, tags, targets, review } = useCategoryLabels();
   const display = useMemo(() => describeRows(rows), [rows]);
   const container = useRef<HTMLDivElement>(null);
@@ -879,7 +970,25 @@ export function TaskList({
                 )}
               </p>
             ) : (
-              <h3>{t("此视图暂无任务", "No tasks in this view")}</h3>
+              <h3>
+                {query.text?.trim()
+                  ? t("没有匹配的搜索结果", "No matching search results")
+                  : query.from ||
+                      query.to ||
+                      query.tag_ids?.length ||
+                      (!list && query.list_ids?.length) ||
+                      (query.state && query.state !== "all")
+                    ? t(
+                        "没有符合筛选条件的任务",
+                        "No tasks match these filters",
+                      )
+                    : query.view === "all" && !list
+                      ? t(
+                          "还没有任务，输入标题即可添加",
+                          "No tasks yet. Enter a title to add one.",
+                        )
+                      : t("此视图暂无任务", "No tasks in this view")}
+              </h3>
             )}
           </div>
         )}

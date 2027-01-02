@@ -41,6 +41,7 @@ for (const via of ["all", "planned", "list/inbox"]) {
     expect(app.requests("get_task").at(-1).id).toBe(view.id);
     await view.notes.fill("取消修改");
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "放弃草稿并关闭" }).press("Enter");
     await expect(view.row).toBeFocused();
     expect(app.requests("save_task")).toHaveLength(1);
     await app.restart();
@@ -334,6 +335,7 @@ test("迟到的删除不能关闭另一任务的草稿，读取失败后旧行�
   await expect(notes).toHaveValue("新草稿");
   await expect(notes).toBeFocused();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "放弃草稿并关闭" }).press("Enter");
   const retry = page.getByRole("button", { name: "重试", exact: true });
   await expect(retry).toBeFocused();
   await retry.click();

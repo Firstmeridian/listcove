@@ -161,7 +161,8 @@ test("分类草稿、提交失败、中文输入与重启", async ({ app }) => {
   await page.locator(".task-content").click();
   const dialog = page.getByRole("dialog");
   await draftCategory(dialog, "标签", "修改后取消");
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await dialog.getByRole("button", { name: "取消修改", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   expect((await call("snapshot")).tags).toHaveLength(1);
 });
 test("日历中同日只改备注，刷新结束后焦点回到原任务", async ({ app }) => {

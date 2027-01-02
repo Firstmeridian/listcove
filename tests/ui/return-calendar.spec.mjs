@@ -18,7 +18,10 @@ for (const save of [false, true]) {
     });
     app.failNextRead("workspace_meta");
     if (save) await view.saveButton.click();
-    else await page.keyboard.press("Escape");
+    else {
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "放弃草稿并关闭" }).press("Enter");
+    }
     const error = page.getByRole("alert");
     await expect(error).toContainText("workspace_meta");
     await expectNoActiveRows(view.panel);

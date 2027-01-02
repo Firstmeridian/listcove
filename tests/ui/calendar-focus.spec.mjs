@@ -115,6 +115,9 @@ test("日历关闭时仍在刷新，取消备注后回到原任务且不写入",
       { id: view.id, version: view.version, notes: "" },
     ]);
     await app.page.keyboard.press("Escape");
+    await app.page
+      .getByRole("button", { name: "放弃草稿并关闭" })
+      .press("Enter");
     await expectWaiting(view);
   } finally {
     month.release();
@@ -321,6 +324,7 @@ for (const action of [
     if (action === "另开弹窗") {
       await expect(target).toHaveValue("新弹窗的草稿");
       await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "放弃草稿并关闭" }).press("Enter");
       await expect(add).toBeFocused();
     } else if (action === "切页") {
       await expect(target).toHaveValue("另一页的草稿");

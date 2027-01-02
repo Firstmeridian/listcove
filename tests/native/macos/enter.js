@@ -816,9 +816,72 @@ async function exerciseAbout(title) {
   trace.draft = [title.value, field.value];
 }
 
+async function fixedTargets(title) {
+  const native = window.webkit.messageHandlers;
+  const center = (el) => {
+    const r = el.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  };
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+  const id = (el) =>
+    el
+      .closest(".task-row")
+      ?.querySelector(".task-content")
+      .id.slice("task-entry-".length);
+  trace.hits = [];
+  const state = (el) =>
+    el.closest(".filter-bar button") ? "filters" : id(el) || "other";
+  for (const type of ["mousedown", "mouseup", "click"])
+    window.addEventListener(
+      type,
+      (e) => {
+        if (e.isTrusted) trace.hits.push([type, state(e.target)]);
+      },
+      true,
+    );
+  async function clickAt(point) {
+    const n = trace.hits.length;
+    native.mouseDown.postMessage(point);
+    await waitFor(() => trace.hits.length > n);
+    native.mouseUp.postMessage(point);
+    await waitFor(() => trace.hits.length >= n + 2);
+    await frame();
+  }
+  await find(".task-content");
+  if (mode === "fixed-filter") {
+    title.focus();
+    await waitFor(() =>
+      document.querySelector(".composer [aria-expanded=true]"),
+    );
+    const b = await find(".filter-bar button");
+    await frame();
+    trace.points = [center(b)];
+    await clickAt(trace.points[0]);
+    trace.expanded = b.getAttribute("aria-expanded") === "true";
+    return;
+  }
+  (await find(".list-tools button")).click();
+  await find(".task-row input");
+  await frame();
+  const first = [...document.querySelectorAll(".task-row input")].slice(0, 2);
+  trace.expected = first.map(id);
+  trace.points = first.map(center);
+  for (const point of trace.points) {
+    await clickAt(point);
+    await waitFor(() => !document.querySelector(".task-row input:disabled"));
+  }
+  trace.checked = [...document.querySelectorAll(".task-row input:checked")].map(
+    id,
+  );
+}
+
 (async () => {
   try {
     const title = await find("#quick-title");
+    if (mode.startsWith("fixed-")) return await fixedTargets(title);
     if (mode.startsWith("held-")) {
       await exerciseHandoff();
       return;

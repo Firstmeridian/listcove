@@ -35,14 +35,21 @@ export function Selection({
   return (
     <div className="selection-strip">
       <details
-        className="chosen-tasks"
+        className={count ? "chosen-tasks" : "empty-choice"}
+        key={count ? "active" : "empty"}
         onToggle={(e) => setOpen(e.currentTarget.open)}
       >
-        <summary>
+        <summary
+          aria-disabled={!count}
+          tabIndex={count ? 0 : -1}
+          onClick={(e) => {
+            if (!count) e.preventDefault();
+          }}
+        >
           {t(`已勾选 ${count} 项`, `${count} checked`)} ·{" "}
           {ids ? t("查看选择", "Review selection") : t("正在核对", "Checking")}
         </summary>
-        {open && (
+        {open && count > 0 && (
           <div className="section-body">
             <div className="inline wrap">
               <span className="meta">
@@ -72,7 +79,7 @@ export function Selection({
         <button
           className="link"
           type="button"
-          disabled={!ids}
+          disabled={!ids?.length}
           onClick={exportSelected}
         >
           {t("导出已选…", "Export selected…")}

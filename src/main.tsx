@@ -115,6 +115,11 @@ const recovery: RouteEntry[] = [
   ["trash", "回收站", "Trash", Trash2],
 ];
 const allRoutes = [...tasks, ...tools, ...recovery];
+const isTaskPage = (page: string) =>
+  page.startsWith("list/") ||
+  ["all", "today", "planned", "important", "unassigned", "trash"].includes(
+    page,
+  );
 function App() {
   const [about, setAbout] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() =>
@@ -231,6 +236,7 @@ function Workspace({
   const [selection, setSelection] = useState(
     () => new Map<string, "checking" | "selected">(),
   );
+  const [selecting, setSelecting] = useState(false);
   const pendingSelection = useRef(new Map<string, symbol>());
   const selected = useMemo(
     () =>
@@ -273,11 +279,7 @@ function Workspace({
     scroll = useRef<Record<string, number>>(localRead("scroll", {}));
   const list = page.startsWith("list/") ? page.slice(5) : undefined,
     calendar = page === "calendar";
-  const taskPage =
-    !!list ||
-    ["all", "today", "planned", "important", "unassigned", "trash"].includes(
-      page,
-    );
+  const taskPage = isTaskPage(page);
   const shared = data?.views.find((v) => v.id === list),
     sort =
       sortChoice[page]?.sort || shared?.sort || shared?.base?.sort || "created";
@@ -498,6 +500,7 @@ function Workspace({
       () => {
         if (next !== page) {
           restoreScroll.current = !toSelection;
+          if (!isTaskPage(next)) setSelecting(false);
           setFromSelection(toSelection);
         }
         setPage(next);
@@ -1054,7 +1057,7 @@ function Workspace({
             )}
             {data && (
               <>
-                {selection.size > 0 && (
+                {(selection.size > 0 || (taskPage && selecting)) && (
                   <Selection
                     key={workspace + page}
                     data={data}
@@ -1116,6 +1119,7 @@ function Workspace({
                 {(taskPage || calendar) && (
                   <Filters
                     data={data}
+                    view={query.view}
                     filters={filters}
                     set={setFilters}
                     list={list}
@@ -1140,6 +1144,8 @@ function Workspace({
                       }))
                     }
                     canMove={canMove}
+                    selection={selecting}
+                    setSelection={setSelecting}
                     selected={selection}
                     select={selectTask}
                     open={openTask}

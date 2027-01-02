@@ -89,7 +89,27 @@ async function corrupt(page, fault) {
           first.attachments[1].id = first.attachments[0].id;
           break;
         default:
-          throw Error(fault);
+          if (fault.member) Object.assign(first, fault.member);
+          else if (fault.file)
+            Object.assign(
+              report.members.find((m) => m.attachments.length).attachments[0],
+              fault.file,
+            );
+          else if (fault.total) {
+            // Exercise the renderer's boundary without putting 80 MiB of
+            // duplicate test payloads through the bridge on every CI run.
+            const file = first.attachments[0];
+            const limit = 16 * 1024 * 1024;
+            first.attachments = Array.from({ length: 6 }, (_, i) => ({
+              ...file,
+              id: "ref-" + i,
+              sha256: String(i).repeat(64),
+              size: i < 5 ? limit : fault.extra,
+            }));
+            second.attachments = [{ ...first.attachments[0], id: "shared" }];
+            report.files = 6;
+            report.attachments = 7;
+          } else throw Error(String(fault));
       }
       return reply;
     };
@@ -102,7 +122,7 @@ async function reject(app, ...faults) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const fault of faults) {
-    await test.step(fault, async () => {
+    await test.step(fault.label ?? fault, async () => {
       await corrupt(page, fault);
       const reply = app.observeReply("preview_export");
       await preview(page).click();
@@ -245,6 +265,173 @@ test("今天的筛选预览需要日期与截止投影，闰秒原值仍可导�
   await reject(app, "缺失自动日期", "缺失当地截止分钟");
   expect((await write(app)).tasks).toMatchObject([{ id, due }]);
 });
+
+test("标题值域 · 按 UTF-8 字节核对标题，边界处的多字节字符不截断", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const title = "🌿".repeat(512);
+  const { id } = await call("save_task", { task: { title } });
+  await page.reload();
+  await jump(page, "data");
+  await reject(app, { label: "多一字节", member: { title: title + "a" } });
+  expect((await write(app)).tasks).toMatchObject([{ id, title }]);
+});
+
+test("日程值域 · 排除前核验计划、纯日期截止和完成时刻，世纪闰日可重试", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const task = {
+    title: "世纪",
+    planned_date: "2000-02-29",
+    due: { date: "2028-02-29" },
+  };
+  const { id } = await call("save_task", { task });
+  await call("set_task_completed", { id, completed: true });
+  await page.reload();
+  await jump(page, "data");
+  await page.getByLabel("包含已完成任务").uncheck();
+  await reject(
+    app,
+    { label: "平年", member: { planned_date: "2027-02-29" } },
+    { label: "世纪平年", member: { planned_date: "1900-02-29" } },
+    { label: "不存在的月份", member: { planned_date: "2027-13-01" } },
+    { label: "不存在的日", member: { due: { date: "2027-04-31" } } },
+    { label: "零号", member: { due: { date: "2027-03-00" } } },
+    { label: "完成月份", member: { completed_at: "2027-00-01T01:02:03Z" } },
+    { label: "完成时间", member: { completed_at: "2027-01-01T24:00:00Z" } },
+  );
+  await page.getByLabel("包含已完成任务").check();
+  expect((await write(app)).tasks).toMatchObject([{ id, ...task }]);
+});
+
+test("日程值域 · 截止时刻和当地投影需有效，极端偏移与小数精度原样导出", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const due = { at: "2000-02-29 23:59:60.9999999991−23:59", timezone: "UTC" };
+  const { id } = await call("save_task", { task: { title: "时刻", due } });
+  await page.reload();
+  await jump(page, "data");
+  await combo(page, "范围").selectOption("filter");
+  await reject(
+    app,
+    ...[
+      "2027-02-29T01:02:03Z",
+      "2027-01-01T24:00:00Z",
+      "2027-01-01T23:60:00Z",
+      "2027-01-01T23:59:61Z",
+      "2027-01-01T00:00:00+24:00",
+      "2027-01-01T00:00:00-00:60",
+    ].map((at) => ({ label: at, member: { due: { ...due, at } } })),
+    { label: "当地截止日", member: { due_day: "2027-02-30" } },
+    { label: "当地截止分钟", member: { due_minute: "23:60" } },
+  );
+  expect((await write(app)).tasks).toMatchObject([{ id, due }]);
+});
+
+test("日程值域 · 时区投影可跨出四位年份边界，原始年份不能扩大", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const tasks = [
+    { title: "前", due: { at: "0000-01-01T00:00:00+23:59", timezone: "UTC" } },
+    { title: "后", due: { at: "9999-12-31T23:59:59-23:59", timezone: "UTC" } },
+  ];
+  await call("create_tasks", { tasks });
+  await page.reload();
+  await jump(page, "data");
+  await combo(page, "范围").selectOption("filter");
+  await reject(
+    app,
+    { label: "不可能的年份", member: { due_day: "+10001-01-01" } },
+    { label: "仅当地投影可扩展", member: { planned_date: "-0001-12-31" } },
+  );
+  const doc = await write(app);
+  const rows = page.locator(".member-review");
+  await expect(rows).toContainText("-0001-12-31");
+  await expect(rows).toContainText("+10000-01-02");
+  expect(doc.tasks).toHaveLength(2);
+  for (const task of tasks)
+    expect(doc.tasks.find((row) => row.title === task.title)).toMatchObject(
+      task,
+    );
+});
+
+test("日程值域 · 查看累计选择也须拦截异常日期并允许重读后导出", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const task = { title: "选择", planned_date: "0000-02-29" };
+  const saved = await call("save_task", { task });
+  await page.reload();
+  await choose(app, [saved]);
+  await corrupt(page, { member: { planned_date: "0001-02-29" } });
+  const chosen = page.locator(".chosen-tasks");
+  await chosen.locator(":scope > summary").click();
+  await expect(
+    chosen.getByRole("alert").or(chosen.locator("li")),
+  ).toBeVisible();
+  expect(await chosen.locator("li").count()).toBe(0);
+  await expect(chosen.getByRole("alert")).toContainText("请重试");
+  await button(chosen, "重试").click();
+  await expect(chosen.locator("li")).toContainText(task.planned_date);
+  await button(page, "导出已选…").click();
+  expect((await write(app)).tasks).toMatchObject([{ id: saved.id, ...task }]);
+});
+
+for (const kind of ["文件名", "单文件", "独立内容总量"]) {
+  test("附件值域 · " + kind, async ({ app }) => {
+    const { page, call, directory } = app;
+    const { tasks } = await call("create_tasks", {
+      tasks: [{ title: "左" }, { title: "右" }],
+    });
+    const path = join(directory, "甲  乙.txt");
+    await writeFile(path, "零");
+    for (const { id } of tasks) {
+      await call("add_attachment", { id, path });
+      if (kind !== "独立内容总量") break;
+    }
+    await page.reload();
+    await jump(page, "data");
+    await page.getByLabel("包含附件", { exact: true }).check();
+    if (kind === "文件名") {
+      await reject(
+        app,
+        ...[
+          "../a",
+          ".",
+          "..",
+          "a\\b",
+          "a:b",
+          "a\u0080",
+          "文".repeat(85) + "a",
+        ].map((name) => ({ label: name, file: { name } })),
+      );
+      await corrupt(page, { file: { name: "文".repeat(85) } });
+    } else if (kind === "单文件") {
+      const limit = 16 * 1024 * 1024;
+      await reject(app, { label: "超过一字节", file: { size: limit + 1 } });
+      await corrupt(page, { file: { size: limit } });
+    } else {
+      await reject(app, { label: "超过一字节", total: true, extra: 1 });
+      await corrupt(page, { total: true, extra: 0 });
+    }
+    await preview(page).click();
+    await expect(save(page)).toBeEnabled();
+    expect(app.requests("file_export")).toHaveLength(0);
+    // Re-preview actual metadata before writing and inspect the real bytes.
+    const doc = await write(app);
+    expect(doc.tasks.flatMap((t) => t.attachments.map((f) => f.name))).toEqual(
+      Array(kind === "独立内容总量" ? 2 : 1).fill("甲  乙.txt"),
+    );
+    expect(
+      Object.values(doc.files).map((b) => Buffer.from(b, "base64").toString()),
+    ).toEqual(["零"]);
+    expect(app.requests("read_attachment")).toHaveLength(0);
+  });
+}
 
 test("核对附件的独立内容、引用和关联，保留多次引用的同一份字节", async ({
   app,

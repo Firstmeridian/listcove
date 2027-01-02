@@ -153,12 +153,15 @@ test("重复预览只发一次请求，分页不重新读取目录、成员或�
     while (n < size) {
       const tasks = Array.from({ length: Math.min(size - n, 50) }, () => ({
         title: "核对报告 " + ++n,
+        planned_date: "2028-02-29",
+        due: { at: "2028-02-29T16:01:00+08:00", timezone: "Asia/Hong_Kong" },
       }));
       const { tasks: rows } = await call("create_tasks", { tasks });
       if (n === 5) {
         const path = join(directory, "附件.dat");
         await writeFile(path, Buffer.alloc(1024 * 1024, 1));
         await call("add_attachment", { id: rows[0].id, path });
+        await call("add_attachment", { id: rows[1].id, path });
       }
     }
     await page.reload();
@@ -204,6 +207,9 @@ test("重复预览只发一次请求，分页不重新读取目录、成员或�
     const [end, task] = await measure();
     await expect(page.locator(".export-count")).toContainText(
       "将导出 " + size + " 项任务",
+    );
+    await expect(page.locator(".export-count")).toContainText(
+      "1 个附件文件 (2 处引用)",
     );
     await expect(page.locator("[data-member]")).toHaveCount(Math.min(size, 12));
     if (size > 12) {

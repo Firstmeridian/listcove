@@ -1,5 +1,5 @@
 import type { WorkspaceOwner } from "./filter-scope";
-import { call, isRefusal } from "./model";
+import { call, isRefusal, storedName } from "./model";
 
 export type CategoryKind = "tag" | "list" | "group";
 type Request = WorkspaceOwner & {
@@ -16,17 +16,6 @@ type Attempt = Submission &
     | { phase: "sending" | "retry" }
     | { phase: "refused"; message: string; after?: number }
   );
-
-// Rust str::trim includes NEXT LINE and retains a literal U+FEFF. Do not
-// collapse interior spaces or compare a display label with the stored name.
-function storedName(name: string) {
-  const space = /\p{White_Space}/u;
-  let start = 0,
-    end = name.length;
-  while (start < end && space.test(name[start])) start++;
-  while (end > start && space.test(name[end - 1])) end--;
-  return name.slice(start, end);
-}
 
 // A replay returns the original create result, even if the category or
 // its group has subsequently been renamed or deleted.

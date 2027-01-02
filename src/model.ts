@@ -192,6 +192,18 @@ export const DesktopClock = createContext<
   }
 >({ zone: "UTC", day: "", system: "UTC", switching: false });
 export const useClock = () => useContext(DesktopClock);
+
+// Rust str::trim includes NEXT LINE and retains a literal U+FEFF. Do not
+// collapse interior spaces or compare a display label with the stored name.
+export function storedName(name: string) {
+  const space = /\p{White_Space}/u;
+  let start = 0,
+    end = name.length;
+  while (start < end && space.test(name[start])) start++;
+  while (end > start && space.test(name[end - 1])) end--;
+  return name.slice(start, end);
+}
+
 // Chrono keeps a leap second in the minute that contains :59. JS Date
 // cannot represent :60. Only project it for the minute-resolution UI.
 export function displayInstant(value: string) {

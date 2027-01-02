@@ -1,6 +1,6 @@
 import type { useCategoryLabels } from "./category-labels";
 import type { ExportReport } from "./export-members";
-import type { Query } from "./model";
+import { storedName, type Query } from "./model";
 
 type Member = ExportReport["members"][number];
 type Labels = ReturnType<typeof useCategoryLabels>;
@@ -28,16 +28,62 @@ const id = (value: unknown) =>
   typeof value === "string" && /^[A-Za-z0-9_.-]{1,180}$/.test(value);
 const digest = (value: unknown) =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const day = (value: unknown) =>
-  typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value);
 
-// Check the wire shape, not the host's clock calculation. Date.parse rejects
-// valid stored leap seconds and can differ between WebViews.
-const instant = (value: unknown) =>
-  typeof value === "string" &&
-  /^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d:\d\d(?:\.\d+)?(?:[zZ]|[+−-]\d\d:\d\d)$/.test(
-    value,
+// Check civil fields without Date.parse: it normalizes impossible dates,
+// rejects leap seconds and depends on the WebView. A projected local day
+// can cross either boundary of the four-digit years stored by the core.
+const monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function day(value: unknown, projected = false) {
+  if (typeof value !== "string" || (!projected && value.length !== 10))
+    return false;
+  const parts = /^(\d{4}|-0001|\+10000)-(\d\d)-(\d\d)$/.exec(value);
+  if (!parts) return false;
+  const year = Number(parts[1]),
+    month = Number(parts[2]),
+    date = Number(parts[3]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const last = month === 2 && leap ? 29 : monthLengths[month - 1];
+  return !!last && date > 0 && date <= last;
+}
+
+// Match the core's chrono RFC 3339 input, including :60, lowercase t/z,
+// a space separator, fractional seconds and offsets up to ±23:59.
+function instant(value: unknown) {
+  if (typeof value !== "string") return false;
+  const parts =
+    /^(.{10})[Tt ](?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:[zZ]|[+−-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
+      value,
+    );
+  return !!parts && day(parts[1]);
+}
+
+// UTF-8 takes at most three bytes per UTF-16 code unit. Short strings
+// require no encoding or temporary buffer.
+const utf8 = new TextEncoder();
+function fits(value: string, bytes: number) {
+  return (
+    value.length <= bytes &&
+    (value.length * 3 <= bytes || utf8.encode(value).length <= bytes)
   );
+}
+function title(value: unknown) {
+  if (typeof value !== "string") return false;
+  const trimmed = storedName(value);
+  return !!trimmed && fits(trimmed, 2048) && !/\p{Cs}/u.test(trimmed);
+}
+
+// transfer::clean_name and exchange's per-file and distinct byte limits.
+const maxFileBytes = 16 * 1024 * 1024;
+const maxTotalBytes = 80 * 1024 * 1024;
+function fileName(value: unknown) {
+  return (
+    text(value) &&
+    value !== "." &&
+    value !== ".." &&
+    !/[/:\\\p{Cc}\p{Cs}]/u.test(value) &&
+    fits(value, 255)
+  );
+}
 
 export function previewRevision(report: ExportReport) {
   check(typeof report?.revision === "string");
@@ -52,7 +98,7 @@ function checkMember(m: Member, labels: Labels, options: ExportOptions) {
   check(
     id(m?.id) &&
       id(m.list_id) &&
-      text(m.title) &&
+      title(m.title) &&
       digest(m.version) &&
       digest(m.content_digest) &&
       typeof m.deleted === "boolean" &&
@@ -72,10 +118,8 @@ function checkMember(m: Member, labels: Labels, options: ExportOptions) {
     else check(instant(due.at) && text(due.timezone));
   }
   if (options.scope === "filter" && due && "at" in due) {
-    // Converting the extreme years to another zone may cross year 0/9999.
     check(
-      typeof due_day === "string" &&
-        /^[+-]?\d{4,5}-\d\d-\d\d$/.test(due_day) &&
+      day(due_day, true) &&
         typeof due_minute === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(due_minute),
     );
@@ -136,6 +180,7 @@ export function checkedMembers<T>(
     );
   const files = new Map<string, number>();
   let tasks = 0,
+    bytes = 0,
     references = 0;
   const rows: T[] = [];
   for (const m of report.members) {
@@ -151,15 +196,19 @@ export function checkedMembers<T>(
         check(
           id(file?.id) &&
             !associations.has(file.id) &&
-            text(file.name) &&
+            fileName(file.name) &&
             digest(file.sha256) &&
             Number.isSafeInteger(file.size) &&
-            file.size >= 0,
+            file.size >= 0 &&
+            file.size <= maxFileBytes,
         );
         associations.add(file.id);
         const size = files.get(file.sha256);
-        if (size === undefined) files.set(file.sha256, file.size);
-        else check(size === file.size);
+        if (size === undefined) {
+          bytes += file.size;
+          check(bytes <= maxTotalBytes);
+          files.set(file.sha256, file.size);
+        } else check(size === file.size);
         references++;
       }
     }

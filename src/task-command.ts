@@ -256,11 +256,20 @@ export function restoredField(
   }
 }
 
-export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
+type Previous = Pick<Task, "list_id" | "tag_ids">;
+export function saveResult(
+  input: SaveInput,
+  value: unknown,
+  previous?: Previous,
+): SaveReceipt {
   if (
     !taskRow(value) ||
     value.deleted ||
     (input.id && value.id !== input.id) ||
+    (input.new_list &&
+      (value.list_id === "inbox" ||
+        value.list_id === previous?.list_id ||
+        Object.hasOwn(input.expected_lists?.items ?? {}, value.list_id))) ||
     (["list_id", "title", "notes", "priority", "planned_date"] as const).some(
       (field) =>
         input.task[field] !== undefined && input.task[field] !== value[field],
@@ -285,6 +294,13 @@ export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
     input.task.remove_tags?.some((id) => tags.has(id))
   )
     throw Error("invalid_save_receipt");
+  if (previous && input.new_tags.length) {
+    const known = new Set(previous.tag_ids);
+    for (const id of added) known.add(id);
+    let fresh = 0;
+    for (const id of tags) if (!known.has(id)) fresh++;
+    if (fresh < input.new_tags.length) throw Error("invalid_save_receipt");
+  }
   return { kind: "saved", input, task: value };
 }
 export function extensionResult(
@@ -342,7 +358,7 @@ function saveTargets(input: SaveInput) {
     delta.every((id) => text(tags?.[id]?.name) && text(tags?.[id]?.label))
   );
 }
-export async function saveTask(input: SaveInput) {
+export async function saveTask(input: SaveInput, previous?: Previous) {
   if (
     !bound(input) ||
     !text(input.idempotency_key) ||
@@ -356,6 +372,7 @@ export async function saveTask(input: SaveInput) {
   return saveResult(
     input,
     await invoke("dispatch", { op: "save_task", input }),
+    previous,
   );
 }
 export async function editTask<K extends keyof Edits>(

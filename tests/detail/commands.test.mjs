@@ -180,6 +180,27 @@ test("a complete save receipt must match the fields that were submitted", () => 
     () => saveResult(withDraft, { ...linked, tag_ids: ["new"] }),
     /invalid_save_receipt/,
   );
+  const adding = {
+    ...input,
+    task: {},
+    new_list: { name: "new" },
+    new_tags: [{ name: "added" }],
+  };
+  const made = {
+    ...row,
+    list_id: "new-id",
+    tag_ids: [...row.tag_ids, "added"],
+  };
+  assert.equal(saveResult(adding, made, row).kind, "saved");
+  for (const fields of [
+    { list_id: row.list_id },
+    { list_id: "inbox" },
+    { tag_ids: row.tag_ids },
+  ])
+    assert.throws(
+      () => saveResult(adding, { ...made, ...fields }, row),
+      /invalid_save_receipt/,
+    );
   const accepted = { ...row, ...task };
   assert.equal(saveResult(request, accepted).kind, "saved");
   for (const key of Object.keys(task))

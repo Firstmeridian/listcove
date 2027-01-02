@@ -38,6 +38,27 @@ function kindOf(op: BoardAction, input: Request): Kind {
   return kind;
 }
 
+// The core appends previously ordered tasks outside the visible list.
+// Check the entire requested prefix, not just membership or array length.
+// Only an appended tail needs an extra set to detect repeated IDs.
+function matchesOrder(sent: unknown, received: unknown): boolean {
+  if (
+    !Array.isArray(sent) ||
+    !Array.isArray(received) ||
+    received.length < sent.length
+  )
+    return false;
+  if (!sent.every((id, i) => received[i] === id)) return false;
+  if (received.length === sent.length) return true;
+  const seen = new Set(sent);
+  for (let i = sent.length; i < received.length; i++) {
+    const id = received[i];
+    if (typeof id !== "string" || !id || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
 // Keep a small snapshot of the checked facts. Re-render it in the active
 // language without retaining a full task or re-querying a newer directory.
 type Observation =
@@ -181,12 +202,22 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
     const decision = op + "/" + id;
     try {
       await checkedAction(op, { ...owner, id }, async (ticket) => {
-        const row = await invoke<{ id: string; version: string }>("dispatch", {
+        const row = await invoke<{
+          id: string;
+          version: string;
+          sort?: unknown;
+          order?: unknown;
+        }>("dispatch", {
           op,
           input,
           ticket,
         });
         if (row?.id !== id || !row.version) throw Error("invalid_item_receipt");
+        if (
+          (op === "save_view" && row.sort !== input.sort) ||
+          (op === "reorder" && !matchesOrder(input.order, row.order))
+        )
+          throw Error("invalid_view_receipt");
         if (
           kind === "task" &&
           (!taskRow(row) ||

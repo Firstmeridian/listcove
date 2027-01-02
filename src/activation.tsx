@@ -5,9 +5,18 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
+  type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useText, type Task } from "./model";
+
+// A transient message above a list moves the next click target both
+// when it appears and when it expires. Dialogs keep their own live region.
+export function boardFeedback(message: ReactNode) {
+  const area = message && document.getElementById("board-results");
+  return area ? createPortal(message, area) : message;
+}
 
 type Part = string | boolean | null | undefined;
 type ControlEvent = SyntheticEvent<HTMLElement>;

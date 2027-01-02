@@ -12,7 +12,7 @@ import {
   AlertCircle,
   GripVertical,
 } from "lucide-react";
-import { taskTarget, useActivation } from "./activation";
+import { taskTarget, boardFeedback, useActivation } from "./activation";
 import { OrderReview, sortLabel } from "./order-review";
 import { useCategoryLabels } from "./category-labels";
 import { describeRows, endpoint, type RowIdentity } from "./row-decisions";
@@ -659,7 +659,7 @@ export function TaskList({
           )}
         </div>
       </div>
-      {interruption}
+      {boardFeedback(interruption)}
       {reviewSort && (
         <p role="status" className="meta">
           {t(

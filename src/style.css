@@ -1817,6 +1817,12 @@ dialog.about {
   min-width: 0;
 }
 
+.board-results:empty {
+  display: none;
+}
+.board-results > [role="status"] {
+  margin: 0;
+}
 .board-results {
   max-height: min(34vh, 14rem);
   flex: none;

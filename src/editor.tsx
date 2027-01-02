@@ -30,7 +30,7 @@ import {
   type RecoveredSave,
   type SaveInbox,
 } from "./save-feedback";
-import { useActivation } from "./activation";
+import { boardFeedback, useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
   DateInput,
@@ -85,10 +85,8 @@ type ExtraInputs = Pick<
   ReturnType<typeof useExtraDrafts>,
   "step" | "draft" | "through"
 >;
-type Attempt = {
-  input: SaveInput;
+type Attempt = ClosedDraft & {
   times: EditorTimes;
-  intent: Intent;
   extras: ExtraInputs;
 };
 
@@ -451,7 +449,7 @@ export function Editor({
       (!original || !changedInputs(retry.intent, intent()).size)
     ) {
       if (busy) return close();
-      inbox.park(handoff(retry), "unknown");
+      inbox.park(retry, "unknown");
       return dismiss(true);
     }
     if (
@@ -607,19 +605,6 @@ export function Editor({
     due: [dueMode, dueDate, dueTime, dueTime && dueZone],
     reminder: [reminder, reminder && alarmZone],
   });
-  function handoff(attempt: Attempt): ClosedDraft {
-    return {
-      input: attempt.input,
-      intent: attempt.intent,
-      original,
-      newLists,
-      newTags,
-      dueField,
-      alarmField,
-      destination: listLabels.get(attempt.intent.list_id),
-      tags: attempt.intent.tag_ids.map((id) => tagLabels.get(id) ?? id),
-    };
-  }
   const { guard, interruption } = useActivation();
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -778,6 +763,15 @@ export function Editor({
     void send({
       input,
       intent: intent(),
+      // A retry describes the first submission, even after renames,
+      // deletion, or the editor receiving a newer directory.
+      original,
+      newLists,
+      newTags,
+      dueField,
+      alarmField,
+      destination: listLabels.get(effectiveList),
+      tags: tags.map((id) => tagLabels.get(id) ?? id),
       extras: {
         step: drafts.step,
         draft: drafts.draft,
@@ -821,7 +815,7 @@ export function Editor({
     if (detached || lock.current || pendingExtra || drafts.uncertain) return;
     lock.current = true;
     inbox?.begin(attempt.input);
-    if (inbox) flight.current = handoff(attempt);
+    if (inbox) flight.current = attempt;
     setBusy(true);
     setSavedInPlace(false);
     setError("");
@@ -850,7 +844,7 @@ export function Editor({
       window.addEventListener("blur", cancel, { signal: continuation.signal });
     }
     try {
-      const receipt = await saveTask(attempt.input);
+      const receipt = await saveTask(attempt.input, attempt.original);
       inbox?.finish(attempt.input, {
         state: "saved",
         title: receipt.task.title,
@@ -927,7 +921,7 @@ export function Editor({
       else setSavedInPlace(true);
     } catch (err) {
       setExpanded(true);
-      const failure = saveFailure(flight.current ?? handoff(attempt), err);
+      const failure = saveFailure(attempt, err);
       refresh();
       if (inbox?.finish(attempt.input, failure)) return;
       if (failure.state === "refused") {
@@ -1042,23 +1036,24 @@ export function Editor({
       {timeError(alarm, alarmId + "-error")}
     </div>
   );
+  const submissionTarget = () => [
+    snapshot.workspace_id,
+    snapshot.writer_id,
+    task?.id,
+    task?.title,
+    task?.list_id,
+    task?.active_list && labels.identity(task.active_list),
+    effectiveList,
+    ...(quick ? [plan, important] : []),
+    listLabels.get(effectiveList),
+    labels.targets.get(effectiveList),
+    ...(retry ? [retry.input.idempotency_key] : tagDecision.intent),
+  ];
   const submitButton = (
     <button
       className="primary"
       type="submit"
-      {...guard(() => [
-        snapshot.workspace_id,
-        snapshot.writer_id,
-        task?.id,
-        task?.title,
-        task?.list_id,
-        task?.active_list && labels.identity(task.active_list),
-        effectiveList,
-        ...(quick ? [plan, important] : []),
-        listLabels.get(effectiveList),
-        labels.targets.get(effectiveList),
-        ...(retry ? [retry.input.idempotency_key] : tagDecision.intent),
-      ])}
+      {...guard(submissionTarget)}
       disabled={
         inputLocked ||
         (!!retry && !original) ||
@@ -1496,8 +1491,7 @@ export function Editor({
                 type="button"
                 {...guard(
                   () => [
-                    snapshot.workspace_id,
-                    snapshot.writer_id,
+                    ...submissionTarget(),
                     duplicate.proposed.idempotency_key,
                   ],
                   () => {
@@ -1585,7 +1579,7 @@ export function Editor({
               )}
             </p>
           )}
-          {interruption}
+          {quick ? boardFeedback(interruption) : interruption}
           {!detached && !quick && (!retry || original) && (
             <div className="actions">
               <button

@@ -1398,33 +1398,31 @@ function Workspace({
             )}
           </div>
         </main>
-        {(error || board.notice) && (
-          <div className="board-results">
-            {error && (
-              <div role="alert" className="error line">
-                <span>{error}</span>
-                <div className="inline">
-                  <button
-                    onClick={() => {
-                      setError("");
-                      refresh();
-                    }}
-                  >
-                    {t("刷新工作区", "Refresh workspace")}
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label={t("关闭错误", "Dismiss error")}
-                    onClick={() => setError("")}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
+        <div className="board-results" id="board-results">
+          {error && (
+            <div role="alert" className="error line">
+              <span>{error}</span>
+              <div className="inline">
+                <button
+                  onClick={() => {
+                    setError("");
+                    refresh();
+                  }}
+                >
+                  {t("刷新工作区", "Refresh workspace")}
+                </button>
+                <button
+                  className="icon"
+                  aria-label={t("关闭错误", "Dismiss error")}
+                  onClick={() => setError("")}
+                >
+                  <X size={16} />
+                </button>
               </div>
-            )}
-            {board.notice}
-          </div>
-        )}
+            </div>
+          )}
+          {board.notice}
+        </div>
       </div>
     </WorkspaceShell>
   );

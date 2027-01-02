@@ -283,7 +283,7 @@ export class SaveInbox {
       ),
     );
     try {
-      const { task } = await saveTask(draft.input);
+      const { task } = await saveTask(draft.input, draft.original);
       this.finish(draft.input, { state: "saved", title: task.title });
     } catch (error) {
       this.finish(draft.input, saveFailure(draft, error));

@@ -1,4 +1,4 @@
-import { taskTarget, useActivation } from "./activation";
+import { taskTarget, boardFeedback, useActivation } from "./activation";
 import { useDraftSelect } from "./controls";
 import { useCategoryLabels } from "./category-labels";
 import "./calendar.css";
@@ -401,7 +401,7 @@ export function Calendar({
             {t("添加任务", "Add task")}
           </button>
         </div>
-        {interruption}
+        {boardFeedback(interruption)}
         <div className="day-space">
           <div className="day-rows" ref={region} inert={pending}>
             {target &&

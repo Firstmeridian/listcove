@@ -104,11 +104,13 @@ test("附件已保存但响应丢失，补读并核对后才能继续", async ({
   );
   app.files.open = join(app.directory, goodFile);
   await writeFile(app.files.open, "原件");
+  let committedFile;
   const committed = app.dropNextReply("add_attachment", matches);
   const read = app.holdNextReply("get_task", matches);
   try {
     await action.click();
     const receipt = await committed;
+    committedFile = receipt.attachments[0];
     expect((await read.received).version).toBe(receipt.version);
     await expect(check).toBeDisabled();
     await expect(action).toBeDisabled();
@@ -118,7 +120,15 @@ test("附件已保存但响应丢失，补读并核对后才能继续", async ({
   }
   await read.delivered;
   // Both the verification receipt and the live attachment list must agree.
-  await expect(dialog.getByRole("alert").getByText(goodFile)).toBeVisible();
+  const alert = dialog.getByRole("alert");
+  await expect(alert.getByText(goodFile, { exact: true })).toBeVisible();
+  const info = alert.locator("details").filter({ hasText: "核对详情" });
+  await expect(info.locator("code")).toBeHidden();
+  await info.locator("summary").click();
+  await expect(info.locator("code")).toBeVisible();
+  await expect(info.locator("code")).toContainText(goodFile);
+  await expect(info.locator("code")).toContainText(committedFile.sha256);
+  await info.locator("summary").click();
   await expect(
     dialog.locator('[id^="file-label-"]').filter({ hasText: goodFile }),
   ).toBeVisible();

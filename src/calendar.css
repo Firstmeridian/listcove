@@ -1,0 +1,26 @@
+.calendar .day-space {
+  overflow-anchor: none;
+}
+.calendar [aria-busy="true"] .day-space {
+  min-height: var(--day-rows-height, auto);
+}
+.calendar .day-rows[inert] {
+  visibility: hidden;
+}
+.calendar-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+.calendar-entry > .meta {
+  grid-column: 2;
+  padding-bottom: 0.45rem;
+}
+.calendar-entry .calendar-task {
+  border-bottom: 0;
+}
+.calendar-entry.done .calendar-task {
+  color: var(--muted);
+}

@@ -6,4 +6,6 @@ Start from the current task, defect report, or handoff. For work on the initial 
 
 Use a single write host per workspace on each device. Route local business edits, including JSON imports, through domain commands in the shared Rust core. Derive SQLite query projections from Automerge. For both local and received changes, commit the SQLite transaction before reporting the change as saved or sending it to peers.
 
+Consult relevant entries in the [defect ledger](docs/bugs.md) for prior lessons, known limitations and residual risks.
+
 Use the [workflow](docs/workflow.md) for development commands and verification. Report completed work with evidence from the actual code and environment. Update the package row when work advances on the initial roadmap. For tracked defects, record findings and verification in the [defect ledger](docs/bugs.md).

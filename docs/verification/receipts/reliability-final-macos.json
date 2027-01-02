@@ -1,0 +1,143 @@
+{
+  "revision": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+  "date": "2026-12-19",
+  "roundtrip": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "architecture": "arm64",
+    "cargo_lock_sha256": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+    "native_forms_sha256": "e018eadd9dc24e32536367c28ec8787e32b6b1d62763856d337346f939daa6a7",
+    "listcove_sha256": "3a19487153b513b8230552eff7c115532d6768903ec6bfa0b46a69482f440ebf",
+    "form_driver_sha256": "691f44c2a14a20ddf5de42ada71be66257309ef8756bf4cc9870ca1a2e35c5ef",
+    "pid": 33241,
+    "window_server": "WindowServer pid 33241 window 1150 x 780",
+    "time_to_observed_window_seconds": 5.175,
+    "roundtrip": {
+      "mcp": {
+        "created_id": "dd9b915f-186f-4b47-9e9f-02d451ef4c35",
+        "read_id": "5f9569a8-341a-464f-b349-215a30d4c86b",
+        "read_title": "ListCove from native window"
+      },
+      "passed": true,
+      "webview": {
+        "detail_notes": "MCP read native task 5f9569a8-341a-464f-b349-215a30d4c86b",
+        "displayed_times": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "form_task_id": "5f9569a8-341a-464f-b349-215a30d4c86b",
+        "mcp_task_id": "dd9b915f-186f-4b47-9e9f-02d451ef4c35",
+        "mcp_task_opened": "ListCove MCP to window",
+        "page_url": "tauri://localhost/",
+        "passed": true,
+        "viewport": [
+          1150,
+          748
+        ],
+        "window_title": "ListCove"
+      }
+    },
+    "reopened": {
+      "5f9569a8-341a-464f-b349-215a30d4c86b": "ListCove from native window",
+      "dd9b915f-186f-4b47-9e9f-02d451ef4c35": "ListCove MCP to window"
+    },
+    "reopened_edit": {
+      "notes": "Only the notes changed",
+      "due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      }
+    },
+    "result": "passed"
+  },
+  "enter": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "driver_sha256": "691f44c2a14a20ddf5de42ada71be66257309ef8756bf4cc9870ca1a2e35c5ef",
+    "assets": {
+      "index-C3Sq26nu.js": "dee57c10c42177cae5aed051cb38ef7399a6b85b33a4be67048f0f51710ba119",
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+    },
+    "cases": {
+      "title": {
+        "submits": 1,
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "errors": [],
+        "save_requests": 1,
+        "saved_titles": [
+          "WK-Enter-title"
+        ]
+      },
+      "search": {
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "submits": 0,
+        "errors": [],
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "checkbox": {
+        "errors": [],
+        "submits": 0,
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "radio": {
+        "keys": [
+          [
+            "Enter",
+            true,
+            "radio",
+            true
+          ]
+        ],
+        "submits": 0,
+        "errors": [],
+        "webkit": "21622.2.11.11.9",
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "important": {
+        "webkit": "21622.2.11.11.9",
+        "submits": 0,
+        "errors": [],
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "save_requests": 0,
+        "saved_titles": []
+      }
+    }
+  }
+}

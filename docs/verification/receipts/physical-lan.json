@@ -1,0 +1,433 @@
+{
+  "case": "T-005",
+  "date": "2026-12-08",
+  "time_zone": "Asia/Hong_Kong",
+  "status": "passed",
+  "devices": {
+    "mac": {
+      "os": "macOS 26.1 arm64",
+      "hardware": "Apple M4",
+      "installed_application": "ListCove 0.1.0"
+    },
+    "windows": {
+      "os": "Windows",
+      "public_fingerprint_suffix": "UgsXjA"
+    }
+  },
+  "task_id": "d633cdc0-93b7-46ff-a939-57a86569b401",
+  "verified_mac_states": {
+    "original": {
+      "title": "双机验收 · 1208",
+      "notes": "",
+      "version": "46d4ee54da8258f686f2439bf466283a0f7a7336849a68cd5effbb24e5d4e099",
+      "conflict_fields": 0,
+      "heads_digest": "m-ZeFKj57ZdyT4KMqCyXWSvVTB9x4ueuzzZyjBR4S_M"
+    },
+    "mac_offline": {
+      "title": "Mac 离线标题 1208",
+      "notes": "",
+      "version": "e6412c675e5285cfc3e7a7569b78c54537ec4c0af4f8765b1f19050bd72f8aed",
+      "conflict_fields": 0,
+      "heads_digest": "T2V8nbpC5FZkNCSmMUo4czMmizeaPNWfPrXeLSZDdC0"
+    },
+    "round_one_merged": {
+      "title": "Windows 双机验收 · 1208",
+      "notes": "",
+      "version": "50714fdabbc7f30aa0991c5f02a8d7a7eb63ad787d3569e46bf7a075c965f7b6",
+      "conflict_fields": 1,
+      "head_count": 2,
+      "heads_digest": "IBVDtzI5BNlUhkkKQbonr670DniCVxmoc_DfQArv8z4"
+    },
+    "round_two_baseline": {
+      "title": "双机复验 · 1208",
+      "notes": "",
+      "version": "1399a6d6459268c09d39ac19a13d2306649cc1726c75becfd59d40a17304c1e9",
+      "conflict_fields": 0,
+      "heads_digest": "yfA-5mIysQghJy4Ae_7YKlhydEpARu1sbRPCrVENzOg"
+    },
+    "round_two_mac_offline": {
+      "title": "双机复验 · 1208",
+      "notes": "Mac 离线备注 1208",
+      "version": "68d92323b0eef3922d2408561427c3bf8ad03c944bc77cdf83b1cc706c4ab7a5",
+      "conflict_fields": 0,
+      "heads_digest": "PBR-MWMagf1BcnhKNSL0FjEmMT0HiE1Z4f2Fqdf5TWI"
+    },
+    "cross_field_merged": {
+      "title": "Windows 离线标题 1208",
+      "notes": "Mac 离线备注 1208",
+      "version": "fd9de64d7057baccaac2f751aede0a833be31bbdd5ea62b59002099c1af49c20",
+      "conflict_fields": 0,
+      "head_count": 2,
+      "heads_digest": "1e3qw0J13yhGwGo1vHeZTo9P7lnpfuW2IT6U8pQ5HqY"
+    }
+  },
+  "phases": [
+    {
+      "phase": "create-on-mac",
+      "mac": {
+        "state": "original",
+        "active_task_count": 1
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:49:21.827+08:00",
+        "local_receipt": "mac-before-pair-20261207T164921-bf0216ca.json",
+        "sha256": "838ae0f6729e98e2813114db76d925f02d383e847d76f200d4f1a61e4ad47894"
+      }
+    },
+    {
+      "phase": "verify-and-confirm-invitation",
+      "windows_user_report": {
+        "fingerprint_suffix": "UgsXjA"
+      },
+      "mac_ui_observation": {
+        "confirmed_fingerprint_suffix": "UgsXjA",
+        "manual_endpoint_entered": false
+      },
+      "mac_trust_record": {
+        "peer_count": 1,
+        "ack_persisted_at_observation": false
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:52:54.362+08:00",
+        "local_receipt": "mac-confirmed-windows-20261207T165254-2584ef7a.json",
+        "sha256": "1c4fe10f4a745389cee2bd13c3d8f682bdbbf850f9cd2f1be9fe20548017bf98"
+      }
+    },
+    {
+      "phase": "initial-pairing",
+      "mac_ui_observation": {
+        "displayed_last_sync": "00:53:41",
+        "device_status": "双方已确认"
+      },
+      "windows_user_report": {
+        "active_task_count": 1,
+        "title": "双机验收 · 1208"
+      },
+      "mac": {
+        "state": "original",
+        "active_task_count": 1,
+        "persisted_peer": {
+          "ack_matches_current_heads": true,
+          "confirmed_heads_digest": "m-ZeFKj57ZdyT4KMqCyXWSvVTB9x4ueuzzZyjBR4S_M",
+          "last_persisted_sync": "2026-12-08T00:53:12+08:00"
+        }
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:54:27.054+08:00",
+        "local_receipt": "mac-paired-before-offline-edit-20261207T165427-4eaa777b.json",
+        "sha256": "97b7d45a24392000965c9eeed844201adc237df6b30c0e32285a7c86d3ce01df"
+      }
+    },
+    {
+      "phase": "disconnect",
+      "windows_user_report": {
+        "offline": true
+      },
+      "mac_ui_observation": {
+        "peer_status": "无法连接"
+      }
+    },
+    {
+      "phase": "mac-offline-write",
+      "mac_ui_observation": {
+        "edited_field": "title",
+        "notes": ""
+      },
+      "mac": {
+        "state": "mac_offline",
+        "active_task_count": 1,
+        "persisted_peer": {
+          "ack_matches_current_heads": false,
+          "confirmed_heads_digest": "m-ZeFKj57ZdyT4KMqCyXWSvVTB9x4ueuzzZyjBR4S_M",
+          "last_persisted_sync": "2026-12-08T00:53:12+08:00"
+        }
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:54:50.007+08:00",
+        "local_receipt": "mac-offline-saved-20261207T165450-406ff875.json",
+        "sha256": "f920f065b053e46f556d4312d6f4766c693ff786f2c53fc5a11781248e5fc814"
+      }
+    },
+    {
+      "phase": "mac-offline-reopen",
+      "mac_ui_observation": {
+        "quit_application": true,
+        "reopened_same_workspace": true,
+        "active_task_count": 1,
+        "title": "Mac 离线标题 1208",
+        "notes": "",
+        "automatic_sync": true,
+        "peer_status": "无法连接"
+      }
+    },
+    {
+      "phase": "windows-offline-write",
+      "windows_user_report": {
+        "originally_reported_field": "notes",
+        "entered_text": "Windows 双机验收 · 1208"
+      }
+    },
+    {
+      "phase": "windows-offline-reopen-and-network-return",
+      "windows_user_report": {
+        "text_after_reopen": "Windows 双机验收 · 1208",
+        "reconnected_network": true
+      }
+    },
+    {
+      "phase": "round-one-auto-reconnect",
+      "mac_ui_observation": {
+        "displayed_last_sync": "00:57:48",
+        "device_status": "双方已确认"
+      },
+      "mac": {
+        "active_task_count": 1,
+        "state": "round_one_merged",
+        "peer_ack_matches_current_heads": true
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:58:02.982+08:00",
+        "local_receipt": "mac-auto-reconnected-20261207T165802-ce049598.json",
+        "sha256": "9a9e15c9b8d562ad10de405a46586359e37f01da4aa3cf0646bce523a9f960a5"
+      }
+    },
+    {
+      "phase": "round-one-field-verification",
+      "mac": {
+        "update_events": [
+          {
+            "at": "2026-12-08T00:54:29.521+08:00",
+            "fields": {
+              "title": "Mac 离线标题 1208"
+            }
+          },
+          {
+            "at": "2026-12-08T00:55:07.548+08:00",
+            "fields": {
+              "title": "Windows 双机验收 · 1208"
+            }
+          }
+        ],
+        "conflict_field": "title",
+        "conflicting_values": [
+          "Mac 离线标题 1208",
+          "Windows 双机验收 · 1208"
+        ]
+      },
+      "source": {
+        "kind": "mac_sqlite_history_and_conflict_readonly",
+        "local_receipt": "mac-round-one-field-history.json",
+        "sha256": "4f5c961107db63f66bbfdf4e0b075b2d3301e20cd3fe5a0bb83e44d3a4ed6361"
+      }
+    },
+    {
+      "phase": "windows-round-one-detail-check",
+      "windows_user_report": {
+        "title": "Windows 双机验收 · 1208",
+        "notes": ""
+      }
+    },
+    {
+      "phase": "round-two-baseline",
+      "mac_ui_observation": {
+        "edited_field": "title",
+        "value": "双机复验 · 1208",
+        "online": true
+      },
+      "mac": {
+        "active_task_count": 1,
+        "state": "round_two_baseline",
+        "peer_ack_matches_current_heads": true
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T00:59:54.136+08:00",
+        "local_receipt": "cross-field-baseline-20261207T165954-04048f0f.json",
+        "sha256": "ccb306fc58a1a29896e9caaaea2cf8443ac7b50eee21ca78de99d2aaaade4ec3"
+      }
+    },
+    {
+      "phase": "round-two-disconnect",
+      "windows_user_report": {
+        "offline": true
+      },
+      "mac_ui_observation": {
+        "peer_status": "连接超时"
+      }
+    },
+    {
+      "phase": "round-two-mac-offline-edit",
+      "mac_ui_observation": {
+        "edited_field": "notes",
+        "notes": "Mac 离线备注 1208"
+      },
+      "mac": {
+        "state": "round_two_mac_offline",
+        "active_task_count": 1,
+        "peer_ack_matches_current_heads": false
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T01:03:24.064+08:00",
+        "local_receipt": "cross-field-mac-offline-20261207T170324-9cb93cf7.json",
+        "sha256": "e5388765256c756c0b6260b4e1b40604b1d1507cc582101aba633946bfcbcd79"
+      }
+    },
+    {
+      "phase": "round-two-mac-offline-reopen",
+      "mac_ui_observation": {
+        "quit_application": true,
+        "reopened_same_workspace": true,
+        "title": "双机复验 · 1208",
+        "notes": "Mac 离线备注 1208",
+        "automatic_sync": true,
+        "peer_status": "无法连接"
+      }
+    },
+    {
+      "phase": "round-two-windows-offline-reopen",
+      "windows_user_report": {
+        "edited_field": "title",
+        "reopened_offline": true,
+        "title": "Windows 离线标题 1208",
+        "notes": ""
+      }
+    },
+    {
+      "phase": "round-two-automatic-sync",
+      "mac_ui_observation": {
+        "device_status": "双方已确认",
+        "displayed_last_sync": "01:06:27"
+      },
+      "mac": {
+        "active_task_count": 1,
+        "state": "cross_field_merged",
+        "projection_matches_committed_heads": true,
+        "peer_ack_matches_current_heads": true
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T01:06:31.141+08:00",
+        "local_receipt": "cross-field-auto-merged-20261207T170631-51fa3219.json",
+        "sha256": "254828cb34ad64be7210867e0554a23ecf76159457e1872b189789520b99f99e"
+      }
+    },
+    {
+      "phase": "round-two-field-verification",
+      "mac": {
+        "update_events": [
+          {
+            "at": "2026-12-08T01:03:11.397+08:00",
+            "fields": {
+              "notes": "Mac 离线备注 1208"
+            }
+          },
+          {
+            "at": "2026-12-08T01:04:05.866+08:00",
+            "fields": {
+              "title": "Windows 离线标题 1208"
+            }
+          }
+        ]
+      },
+      "source": {
+        "kind": "mac_sqlite_history_readonly",
+        "local_receipt": "mac-round-two-field-history.json",
+        "sha256": "e07ed348dd8fa739ded49dc3104aafe6629aacae82184b4a131c0f8e76f61904"
+      }
+    },
+    {
+      "phase": "round-two-mac-manual-sync",
+      "mac_ui_observation": {
+        "clicked": "立即同步",
+        "result": "同步请求已处理",
+        "device_status": "双方已确认",
+        "displayed_last_sync": "01:06:47",
+        "active_task_count": 1,
+        "title": "Windows 离线标题 1208",
+        "notes": "Mac 离线备注 1208"
+      }
+    },
+    {
+      "phase": "round-two-mac-after-manual",
+      "mac": {
+        "state": "cross_field_merged",
+        "active_task_count": 1,
+        "projection_matches_committed_heads": true,
+        "peer_ack_matches_current_heads": true
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T01:08:11.584+08:00",
+        "local_receipt": "cross-field-after-manual-20261207T170811-b36fcfc9.json",
+        "sha256": "f52cb2a9425f3d3e1614d2b06029cc2016c03ee8a8daaf59d4d40ba98bb3a14a"
+      }
+    },
+    {
+      "phase": "round-two-windows-reconnect-initial-report",
+      "windows_user_report": {
+        "title_as_initially_reported": "Windows 离线标题",
+        "notes_initially_reported_blank": true,
+        "notes_correction": "备注不为空，我看错了"
+      }
+    },
+    {
+      "phase": "round-two-windows-verified-before-manual",
+      "windows_user_report": {
+        "before_windows_manual_sync": true,
+        "title": "Windows 离线标题 1208",
+        "notes": "Mac 离线备注 1208",
+        "confirmation": "两项完全一致；点立即同步之前 Windows 那边的备注就已经是 Mac 离线备注 1208 了"
+      },
+      "matches_verified_mac_state": "cross_field_merged"
+    },
+    {
+      "phase": "round-two-windows-manual-sync",
+      "windows_user_report": {
+        "clicked": "立即同步",
+        "device_status": "双方已确认",
+        "displayed_last_sync": "01:14:13",
+        "displayed_last_sync_continued_updating": true,
+        "manual_endpoint_entered": false
+      }
+    },
+    {
+      "phase": "remove-pair-on-mac",
+      "mac_ui_observation": {
+        "before_removal_device_status": "双方已确认",
+        "displayed_last_sync": "01:15:04",
+        "confirmation_clicked": "确认移除此直连设备",
+        "after_removal_device_list": "尚无配对设备"
+      },
+      "mac": {
+        "state": "cross_field_merged",
+        "active_task_count": 1,
+        "persisted_peers": 0,
+        "projection_matches_committed_heads": true
+      },
+      "source": {
+        "kind": "mac_workspace_readonly",
+        "at": "2026-12-08T01:15:30.931+08:00",
+        "local_receipt": "mac-pair-removed-20261207T171530-cdfcd1f4.json",
+        "sha256": "7fcf8651af3b6240c5733e70ec5760dff545a08d8218413fae195df70c5b0440"
+      }
+    },
+    {
+      "phase": "after-removal-both-devices",
+      "mac_ui_observation": {
+        "title": "Windows 离线标题 1208",
+        "notes": "Mac 离线备注 1208"
+      },
+      "windows_user_report": {
+        "original_title_and_notes_still_readable": true,
+        "clicked": "立即同步",
+        "paired_mac_status_after_retry": "无法连接"
+      }
+    }
+  ]
+}

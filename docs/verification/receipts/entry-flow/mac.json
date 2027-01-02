@@ -1,0 +1,1324 @@
+{
+  "layout_probe": {
+    "4f01a1b": {
+      "openings": 50,
+      "first_rect_mismatch": 20,
+      "closed_invisible_nodes": 60,
+      "visible_outside_on_recheck": 0
+    },
+    "2d2e536": {
+      "openings": 50,
+      "first_rect_mismatch": 17,
+      "closed_invisible_nodes": 51,
+      "visible_outside_on_recheck": 0
+    },
+    "displaced_visible_controls_detected": 6
+  },
+  "date": "2027-01-02",
+  "baseline": "4f01a1bcffe509cee34c37734d65b48f783f6b93",
+  "product": "894fa77f24550a5ddcbbb07fa51ef30f9e34e126",
+  "native_test_head": "2d2e536d1100c03390b649f1ea1bde6d4072f30f",
+  "test_head": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+  "environment": {
+    "macOS": "26.1 (25B78) arm64",
+    "chromium": "148.0.7778.96",
+    "playwright": "1.65.2",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "python": "3.14.2",
+    "workspace_sqlite": "3.54.1"
+  },
+  "static_checks": [
+    "npm run format:check",
+    "npm run build",
+    "cargo fmt --all -- --check",
+    "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings"
+  ],
+  "mutations": [
+    "v24.23.0 return-to-origin: detected at active → move → move (87.7 ms)",
+    "v24.23.0 unrelated-refresh: detected at active → notes (86.9 ms)",
+    "v24.23.0 restored: both controls passed (83.6 ms)"
+  ],
+  "checks": [
+    {
+      "suite": "ui",
+      "head": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "checkout": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json",
+        "--workers=4"
+      ],
+      "seconds": 392.274,
+      "exit_code": 0,
+      "collected": 1347,
+      "passed": 1347,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "required_errors": {},
+      "expectations": {
+        "passed": 1347
+      },
+      "attempts": {
+        "passed": 1347
+      },
+      "initial": {
+        "passed": 1347
+      },
+      "final": {
+        "passed": 1347
+      },
+      "collection": {
+        "listed": 1347,
+        "historical": 759,
+        "titles_and_ids_sha256": "f62394feab948a83dae2cc90f1c85363ee51982635eb24d98d450d1ca9c2573c"
+      },
+      "gate_exit_code": 0
+    },
+    {
+      "suite": "python",
+      "head": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "checkout": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "scripts.platform.test_candidate",
+        "scripts.platform.test_webview_runtime",
+        "scripts.verification.test_pr_check",
+        "-v"
+      ],
+      "seconds": 2.435,
+      "exit_code": 0,
+      "collected": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "gate_exit_code": 0
+    },
+    {
+      "suite": "detail",
+      "head": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "checkout": "811db0aa396f4d6852450f7c1f8c19a0307707f8",
+      "command": [
+        "npm",
+        "run",
+        "test:detail"
+      ],
+      "seconds": 0.169,
+      "exit_code": 0,
+      "collected": 19,
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "gate_exit_code": 0
+    },
+    {
+      "suite": "rust",
+      "head": "e284eb4a7d7a765500b8eeeb3ff41d22b36171e5",
+      "checkout": "e284eb4a7d7a765500b8eeeb3ff41d22b36171e5",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "listcove-core",
+        "-p",
+        "listcove-host",
+        "-p",
+        "listcove-lan",
+        "--",
+        "--include-ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "seconds": 211.4,
+      "exit_code": 0,
+      "collected": 146,
+      "passed": 146,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "gate_exit_code": 0
+    }
+  ],
+  "required": {
+    "required-review-pending": [
+      "steps.spec.mjs:547 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+    ],
+    "required-unassigned-write": [
+      "steps.spec.mjs:660 打开时已未归属，仅保存备注后可直接添加原步骤"
+    ],
+    "required-client-retry": [
+      "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+    ],
+    "required-client-namesake": [
+      "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+    ],
+    "required-workspace-reject": [
+      "adoption.spec.mjs:183 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+    ],
+    "required-workspace-allow": [
+      "adoption.spec.mjs:149 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+    ]
+  },
+  "before_assets": {
+    "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+    "index-CUPoGPzQ.css": "4f96d3bcc71e4f61ff35ad018c346ca1a3b59fec29f0607fc8d66e0be1ced049",
+    "index-BcD5rIna.js": "57e50b509f1f69738b94f3b06c1658a588488aeef73fdd4b2bd2f254617c4e9c"
+  },
+  "macOS_Tauri": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "architecture": "arm64",
+    "cargo_lock_sha256": "d2389306107ef18cc7ce591d9e06ce43bbca28c8e80f43cab31df82c9802d0e8",
+    "native_forms_sha256": "3fe196f5c4c9f551b0a039293347830792623dc91874fb7fbf566f8f7243a701",
+    "listcove_sha256": "e835d5ae9724119851547ca9d17ba2cec6257340788fe15975643c994f513dc8",
+    "form_driver_sha256": "77d08760dcf18c3daf0660fda3db9963ed14220d9ab2a9df8c281c3addcada0a",
+    "pid": 85151,
+    "window_server": "WindowServer pid 85151 window 1152 x 782",
+    "time_to_observed_window_seconds": 3.136,
+    "roundtrip": {
+      "mcp": {
+        "created_id": "a3ff8248-9a34-4bfd-aa93-0f8aa0d97735",
+        "read_id": "b084a5e6-f285-4e0e-b729-4d426270a9af",
+        "read_title": "ListCove from native window"
+      },
+      "passed": true,
+      "webview": {
+        "aboutMenu": [
+          "0.1.0",
+          "2d2e536d1100",
+          "macOS arm64"
+        ],
+        "aboutSettings": [
+          "0.1.0",
+          "2d2e536d1100",
+          "macOS arm64"
+        ],
+        "accessEvents": true,
+        "detail_notes": "MCP read native task b084a5e6-f285-4e0e-b729-4d426270a9af",
+        "displayed_times": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "entryVersion": "0.1.0",
+        "form_task_id": "b084a5e6-f285-4e0e-b729-4d426270a9af",
+        "mcp_task_id": "a3ff8248-9a34-4bfd-aa93-0f8aa0d97735",
+        "mcp_task_opened": "ListCove MCP to window",
+        "page_url": "tauri://localhost/",
+        "passed": true,
+        "viewport": [
+          1150,
+          748
+        ],
+        "window_title": "ListCove"
+      }
+    },
+    "version_line": "ListCove 0.1.0 (2d2e536d1100)",
+    "reopened": {
+      "a3ff8248-9a34-4bfd-aa93-0f8aa0d97735": "ListCove MCP to window",
+      "b084a5e6-f285-4e0e-b729-4d426270a9af": "ListCove from native window"
+    },
+    "reopened_edit": {
+      "notes": "Only the notes changed",
+      "due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      }
+    },
+    "result": "passed"
+  },
+  "wk": {
+    "driver": "77d08760dcf18c3daf0660fda3db9963ed14220d9ab2a9df8c281c3addcada0a",
+    "assets": {
+      "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+      "index-3lr_Z0Qp.js": "df17e579fd091b89748ee4fbdf9f34d404cb8f2eb8e1fbd0eeca1b3cb632f6f9",
+      "index-pFcTIYEx.css": "66b6f181b4b6ebfe62b1127218b4f87c23c98bcb81d7401f6f0731c278ee8d81"
+    },
+    "verified": [
+      "title",
+      "search",
+      "checkbox",
+      "radio",
+      "important",
+      "step-control",
+      "step-merge",
+      "generate-control",
+      "generate-merge",
+      "decision-space",
+      "decision-mouse",
+      "decision-unrelated",
+      "draft-rename",
+      "retry-name",
+      "row-rename",
+      "row-unrelated",
+      "row-qualified",
+      "row-unique",
+      "label-list",
+      "label-tag",
+      "drag-reorder",
+      "drag-note",
+      "drag-pending",
+      "invite-text",
+      "invite-item",
+      "invite-selection",
+      "invite-expired",
+      "invite-replaced",
+      "invite-denied",
+      "invite-denied-replaced",
+      "invite-item-refresh",
+      "invite-denied-refresh",
+      "revoke-once",
+      "revoke-held",
+      "revoke-twice",
+      "about-click",
+      "about-escape",
+      "interval-1e02",
+      "interval-1e03",
+      "until-partial",
+      "ime-collapse",
+      "choice-list-other",
+      "choice-list-swap",
+      "choice-list-back",
+      "choice-tag-other",
+      "choice-tag-swap",
+      "choice-tag-back",
+      "choice-tag-remove",
+      "choice-tag-retain",
+      "held-draft",
+      "held-selection",
+      "fixed-filter",
+      "fixed-selection",
+      "fixed-selection-expanded"
+    ],
+    "webkit": [
+      "21622.2.11.11.9"
+    ],
+    "fixed_before": {
+      "fixed-filter": {
+        "expanded": false,
+        "webkit": "21622.2.11.11.9",
+        "hits": [
+          [
+            "mousedown",
+            "filters"
+          ],
+          [
+            "mouseup",
+            "other"
+          ],
+          [
+            "click",
+            "other"
+          ]
+        ],
+        "points": [
+          [
+            1037.640625,
+            669
+          ]
+        ],
+        "submits": 0,
+        "writes": [],
+        "selections": [],
+        "persisted": true
+      },
+      "fixed-selection": {
+        "webkit": "21622.2.11.11.9",
+        "hits": [
+          [
+            "mousedown",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ],
+          [
+            "mouseup",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ],
+          [
+            "click",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ],
+          [
+            "mousedown",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ],
+          [
+            "mouseup",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ],
+          [
+            "click",
+            "cf1d3771-deb1-4f51-827d-675858235828"
+          ]
+        ],
+        "submits": 0,
+        "points": [
+          [
+            300.78125,
+            369.6875
+          ],
+          [
+            300.78125,
+            431.0625
+          ]
+        ],
+        "checked": [],
+        "expected": [
+          "cf1d3771-deb1-4f51-827d-675858235828",
+          "379b4d16-be74-455b-a84c-7bb42e3a7d51"
+        ],
+        "writes": [],
+        "selections": [
+          "cf1d3771-deb1-4f51-827d-675858235828"
+        ],
+        "persisted": true
+      }
+    },
+    "fixed_after": {
+      "fixed-filter": {
+        "expanded": true,
+        "points": [
+          [
+            1037.640625,
+            340.859375
+          ]
+        ],
+        "hits": [
+          [
+            "mousedown",
+            "filters"
+          ],
+          [
+            "mouseup",
+            "filters"
+          ],
+          [
+            "click",
+            "filters"
+          ]
+        ],
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "writes": [],
+        "selections": [],
+        "persisted": true
+      },
+      "fixed-selection": {
+        "expected": [
+          "bc2da1fc-146d-42a7-95e8-3679be7dae74",
+          "85380da1-7f7e-469b-8949-9f6f6952162f"
+        ],
+        "webkit": "21622.2.11.11.9",
+        "points": [
+          [
+            303.03125,
+            371.609375
+          ],
+          [
+            303.03125,
+            432.984375
+          ]
+        ],
+        "checked": [
+          "bc2da1fc-146d-42a7-95e8-3679be7dae74",
+          "85380da1-7f7e-469b-8949-9f6f6952162f"
+        ],
+        "hits": [
+          [
+            "mousedown",
+            "bc2da1fc-146d-42a7-95e8-3679be7dae74"
+          ],
+          [
+            "mouseup",
+            "bc2da1fc-146d-42a7-95e8-3679be7dae74"
+          ],
+          [
+            "click",
+            "bc2da1fc-146d-42a7-95e8-3679be7dae74"
+          ],
+          [
+            "mousedown",
+            "85380da1-7f7e-469b-8949-9f6f6952162f"
+          ],
+          [
+            "mouseup",
+            "85380da1-7f7e-469b-8949-9f6f6952162f"
+          ],
+          [
+            "click",
+            "85380da1-7f7e-469b-8949-9f6f6952162f"
+          ]
+        ],
+        "submits": 0,
+        "writes": [],
+        "selections": [
+          "bc2da1fc-146d-42a7-95e8-3679be7dae74",
+          "85380da1-7f7e-469b-8949-9f6f6952162f"
+        ],
+        "persisted": true
+      },
+      "fixed-selection-expanded": {
+        "points": [
+          [
+            303.03125,
+            502.171875
+          ],
+          [
+            303.03125,
+            563.546875
+          ]
+        ],
+        "submits": 0,
+        "hits": [
+          [
+            "mousedown",
+            "dbfbca0b-fdb7-4845-af63-a7e5535280f4"
+          ],
+          [
+            "mouseup",
+            "dbfbca0b-fdb7-4845-af63-a7e5535280f4"
+          ],
+          [
+            "click",
+            "dbfbca0b-fdb7-4845-af63-a7e5535280f4"
+          ],
+          [
+            "mousedown",
+            "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+          ],
+          [
+            "mouseup",
+            "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+          ],
+          [
+            "click",
+            "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "expected": [
+          "dbfbca0b-fdb7-4845-af63-a7e5535280f4",
+          "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+        ],
+        "checked": [
+          "dbfbca0b-fdb7-4845-af63-a7e5535280f4",
+          "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+        ],
+        "writes": [],
+        "selections": [
+          "dbfbca0b-fdb7-4845-af63-a7e5535280f4",
+          "5908c49e-1d59-4c7c-a0aa-c5a3d897acca"
+        ],
+        "persisted": true
+      }
+    }
+  },
+  "initial_failures": {
+    "2d2e536_gate": {
+      "suite": "ui",
+      "head": "2d2e536d1100c03390b649f1ea1bde6d4072f30f",
+      "checkout": "2d2e536d1100c03390b649f1ea1bde6d4072f30f",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json",
+        "--workers=4"
+      ],
+      "seconds": 454.231,
+      "exit_code": 1,
+      "collected": 1347,
+      "passed": 1345,
+      "failed": 2,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [
+        "data-frame.spec.mjs:41 各临界宽度可核对长限定名、详情归属和实际导出成员 · zh-CN",
+        "file-feedback.spec.mjs:164 完整恢复在操作附近提示换件并允许重选，通过后可读 · 340"
+      ],
+      "required_errors": {},
+      "expectations": {
+        "passed": 1347
+      },
+      "attempts": {
+        "passed": 1345,
+        "failed": 2
+      },
+      "initial": {
+        "passed": 1345,
+        "failed": 2
+      },
+      "final": {
+        "passed": 1345,
+        "failed": 2
+      },
+      "collection": {
+        "listed": 1347,
+        "historical": 759,
+        "titles_and_ids_sha256": "f62394feab948a83dae2cc90f1c85363ee51982635eb24d98d450d1ca9c2573c"
+      },
+      "gate_exit_code": 1
+    },
+    "ccc9387_gate": {
+      "suite": "ui",
+      "head": "ccc9387d0841efef8b6e07e6a29ffc8cd894c6b6",
+      "checkout": "ccc9387d0841efef8b6e07e6a29ffc8cd894c6b6",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json",
+        "--workers=4"
+      ],
+      "seconds": 481.452,
+      "exit_code": 0,
+      "collected": 1335,
+      "passed": 1335,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [],
+      "required_errors": {},
+      "expectations": {
+        "passed": 1335
+      },
+      "attempts": {
+        "passed": 1335
+      },
+      "initial": {
+        "passed": 1335
+      },
+      "final": {
+        "passed": 1335
+      },
+      "report_error": "2 historical UI cases lost or changed: ['settings-input.spec.mjs › 取消勾选「update_task」时 click 收到回执，重启后实际授权仍已收窄', 'settings-input.spec.mjs › 取消勾选「update_task」时 pointerdown 收到回执，重启后实际授权仍已收窄']",
+      "gate_exit_code": 1
+    },
+    "ccc9387_native": {
+      "webkit": "21622.2.11.11.9",
+      "writes": [],
+      "submits": 0,
+      "points": [
+        [
+          303.03125,
+          502.171875
+        ],
+        [
+          303.03125,
+          563.546875
+        ]
+      ],
+      "hits": [
+        [
+          "mousedown",
+          "d5071147-d88c-42c8-8125-3bc05e6abf34"
+        ],
+        [
+          "mouseup",
+          "d5071147-d88c-42c8-8125-3bc05e6abf34"
+        ],
+        [
+          "click",
+          "d5071147-d88c-42c8-8125-3bc05e6abf34"
+        ],
+        [
+          "mousedown",
+          "other"
+        ],
+        [
+          "mouseup",
+          "other"
+        ],
+        [
+          "click",
+          "other"
+        ]
+      ],
+      "expected": [
+        "d5071147-d88c-42c8-8125-3bc05e6abf34",
+        "808482da-cfbf-46a0-9cce-d6e5d45bc640"
+      ],
+      "checked": [
+        "d5071147-d88c-42c8-8125-3bc05e6abf34"
+      ],
+      "selections": [
+        "d5071147-d88c-42c8-8125-3bc05e6abf34"
+      ],
+      "mode": "fixed-selection-expanded",
+      "error": "RuntimeError",
+      "stage": "verify"
+    },
+    "e284eb4_fixture_disconnects": 1,
+    "894fa77_gate": {
+      "suite": "ui",
+      "head": "894fa77f24550a5ddcbbb07fa51ef30f9e34e126",
+      "checkout": "894fa77f24550a5ddcbbb07fa51ef30f9e34e126",
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json",
+        "--workers=4"
+      ],
+      "seconds": 439.973,
+      "exit_code": 1,
+      "collected": 1347,
+      "passed": 1346,
+      "failed": 1,
+      "skipped": 0,
+      "retries": 0,
+      "failures": [
+        "quick-entry.spec.mjs:363 从新增回执按 ID 重新进入，保留筛选外的活动任务，拒绝回收站并允许恢复"
+      ],
+      "required_errors": {},
+      "expectations": {
+        "passed": 1347
+      },
+      "attempts": {
+        "passed": 1346,
+        "failed": 1
+      },
+      "initial": {
+        "passed": 1346,
+        "failed": 1
+      },
+      "final": {
+        "passed": 1346,
+        "failed": 1
+      },
+      "collection": {
+        "listed": 1347,
+        "historical": 759,
+        "titles_and_ids_sha256": "aafcd24eab465a6e46e3f22c73e4dd1c54a05333992664902aeda6ce3f57f050"
+      },
+      "gate_exit_code": 1
+    },
+    "894fa77_example": "Window/form/MCP acceptance failed, exit=1",
+    "894fa77_fixture_disconnects": 5
+  },
+  "manifest_after_import_title_correction": {
+    "old_count": 1233,
+    "current_count": 1347,
+    "old_sha256": "49003872af0ab91465e3b860d68167d96ac74575cbb5f74fab076aecddb51b71",
+    "current_sha256": "f62394feab948a83dae2cc90f1c85363ee51982635eb24d98d450d1ca9c2573c",
+    "missing_or_changed": [],
+    "added": 114
+  },
+  "density": {
+    "before": {
+      "list": {
+        "first": 343.203125,
+        "full": 7,
+        "trash": false,
+        "trashBottom": 751.59375,
+        "railBottom": 732.203125,
+        "scrollTop": 0
+      },
+      "draft": {
+        "first": 751.46875,
+        "full": 0,
+        "trash": false,
+        "trashBottom": 751.59375,
+        "railBottom": 732.203125,
+        "scrollTop": 0
+      }
+    },
+    "after": {
+      "list": {
+        "first": 284.0625,
+        "full": 8,
+        "trash": true,
+        "trashBottom": 731.234375,
+        "railBottom": 732.203125,
+        "scrollTop": 0
+      },
+      "draft": {
+        "first": 416.296875,
+        "full": 5,
+        "trash": true,
+        "trashBottom": 731.234375,
+        "railBottom": 732.203125,
+        "scrollTop": 0
+      }
+    }
+  },
+  "new_selection": [
+    "9-10-9 1150 [ 310.546875, 581.09375 ]",
+    "9-10-9 721 [ 240.875, 575.9375 ]",
+    "9-10-9 340 [ 33.25, 202.9375 ]"
+  ],
+  "paired_clicks": {
+    "4f01a1b": [
+      "rowhit .star true oldY 774.96875 836.5 newY 366.703125 428.234375 click indices [] saved []",
+      "rowhit .star false oldY 774.96875 836.5 newY 366.703125 428.234375 click indices [] saved []",
+      "rowhit .toggle-complete true oldY 774.96875 836.5 newY 366.703125 428.234375 click indices [] saved []",
+      "rowhit .toggle-complete false oldY 774.96875 836.5 newY 366.703125 428.234375 click indices [] saved []"
+    ],
+    "ccc9387": [
+      "rowhit .star true oldY 442.65625 504.1875 newY 310.421875 371.953125 click indices [ 0, 3 ] saved [ 0, 3 ]",
+      "rowhit .star false oldY 442.65625 504.1875 newY 337.859375 399.390625 click indices [ 0 ] saved [ 0 ]",
+      "rowhit .toggle-complete true oldY 442.65625 504.1875 newY 310.421875 371.953125 click indices [ 0, 3 ] saved [ 0, 3 ]",
+      "rowhit .toggle-complete false oldY 442.65625 504.1875 newY 337.859375 399.390625 click indices [ 0 ] saved [ 0 ]"
+    ],
+    "894fa77": [
+      "rowhit .star true oldY 442.65625 504.1875 newY 442.65625 504.1875 click indices [ 0, 1 ] saved [ 0, 1 ]",
+      "rowhit .star false oldY 442.65625 504.1875 newY 442.65625 504.1875 click indices [ 0, 1 ] saved [ 0, 1 ]",
+      "rowhit .toggle-complete true oldY 442.65625 504.1875 newY 442.65625 504.1875 click indices [ 0, 1 ] saved [ 0, 1 ]",
+      "rowhit .toggle-complete false oldY 442.65625 504.1875 newY 442.65625 504.1875 click indices [ 0, 1 ] saved [ 0, 1 ]"
+    ]
+  },
+  "preview_concurrent": {
+    "before": [
+      {
+        "size": 5,
+        "wall": [
+          10.9,
+          11.2,
+          8.6,
+          10.5,
+          12.1
+        ],
+        "heap": 4146884,
+        "end": 5167704,
+        "rendererTaskMs": 53,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          25.7,
+          29.9,
+          24.1,
+          24.3,
+          25.5
+        ],
+        "heap": 4108424,
+        "end": 6138252,
+        "rendererTaskMs": 77,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          236.8,
+          231,
+          192.8,
+          213.6,
+          210.1
+        ],
+        "heap": 4391248,
+        "end": 11648612,
+        "rendererTaskMs": 254,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "after": [
+      {
+        "size": 5,
+        "wall": [
+          17.3,
+          9.3,
+          17.8,
+          15.4,
+          13.1
+        ],
+        "heap": 4184704,
+        "end": 5296592,
+        "rendererTaskMs": 64,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          30.9,
+          32.9,
+          24.7,
+          25.4,
+          28.1
+        ],
+        "heap": 4173056,
+        "end": 6138200,
+        "rendererTaskMs": 86,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          249.7,
+          223.2,
+          275.9,
+          240.4,
+          210.1
+        ],
+        "heap": 4450464,
+        "end": 12167416,
+        "rendererTaskMs": 284,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "delivery_probe": [
+    {
+      "i": 5,
+      "unknown": false,
+      "kept": 1,
+      "last5ms": [
+        0.4,
+        0.3,
+        0.3,
+        0.1,
+        0.1
+      ],
+      "task": 28.6,
+      "heap": 8352144,
+      "heap0": 6868212,
+      "nodes": 787,
+      "ops": [
+        1,
+        5,
+        5,
+        5,
+        0
+      ]
+    },
+    {
+      "i": 25,
+      "unknown": false,
+      "kept": 1,
+      "last5ms": [
+        0.2,
+        0.1,
+        0.3,
+        0.4,
+        0.1
+      ],
+      "task": 129.1,
+      "heap": 9170792,
+      "heap0": 6868212,
+      "nodes": 932,
+      "ops": [
+        1,
+        25,
+        25,
+        25,
+        0
+      ]
+    },
+    {
+      "i": 50,
+      "unknown": false,
+      "kept": 1,
+      "last5ms": [
+        0.2,
+        0.2,
+        0.3,
+        0.3,
+        0.2
+      ],
+      "task": 242.2,
+      "heap": 9160896,
+      "heap0": 6868212,
+      "nodes": 447,
+      "ops": [
+        1,
+        50,
+        50,
+        50,
+        0
+      ]
+    },
+    {
+      "i": 5,
+      "unknown": true,
+      "kept": 5,
+      "last5ms": [
+        0.5,
+        0.2,
+        0.3,
+        0.2,
+        0.3
+      ],
+      "task": 67.4,
+      "heap": 10289952,
+      "heap0": 6881212,
+      "nodes": 1129,
+      "ops": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ]
+    },
+    {
+      "i": 25,
+      "unknown": true,
+      "kept": 25,
+      "last5ms": [
+        0.4,
+        0.4,
+        0.2,
+        0.2,
+        0.2
+      ],
+      "task": 427.7,
+      "heap": 7515648,
+      "heap0": 6881212,
+      "nodes": 1010,
+      "ops": [
+        25,
+        25,
+        25,
+        25,
+        25
+      ]
+    },
+    {
+      "i": 50,
+      "unknown": true,
+      "kept": 50,
+      "last5ms": [
+        0.3,
+        0.3,
+        0.3,
+        0.4,
+        0.3
+      ],
+      "task": 971.9,
+      "heap": 7469584,
+      "heap0": 6881212,
+      "nodes": 1042,
+      "ops": [
+        50,
+        50,
+        50,
+        50,
+        50
+      ]
+    }
+  ],
+  "screenshots_sha256": {
+    "new-compact.png": "53de5d0a71fd3f38923687825105651c4bd82e6250e3aa59c5935528ec7b037a",
+    "new-created.png": "4903ec72dd71a482877fe152d455352568747c559e8f7a2de13a87249ce9eada",
+    "new-day.png": "53eff6b5c139722df306eaea668b428a1417efc6e3236d5e0060490aca4c50f2",
+    "new-draft.png": "ebe79ca9804b166dccab5cffdd02da4634197dee254d96d9208e0df0162cfb29",
+    "new-list.png": "7cf5667787c60271e6d55ef8ee24d71cad2d1006a6bfae5af12c30acf96783c9",
+    "new-narrow.png": "2fbc2528a8a2c260d39e2ef30b75c848c6eb240d593507e072cc04141a6ff9c5",
+    "old-compact.png": "1fb7a6344a39e02a93515a1a2c8acfa4bafd933595a36c132593fccc55b5ef58",
+    "old-created.png": "66bc65c8c124741764628272e01b02e4dd81cd09d788dc25155b3c2df7bf5e68",
+    "old-day.png": "9adb26cee7bf143185195e5b6116eab11ee64b981b8daf7b4709b9461d9f8573",
+    "old-draft.png": "a61baf3fc9ec34790775876ca1d4604cb1259e3a1897805a6721e796fe3812e1",
+    "old-list.png": "b97e3f2a8067a366537f4affde65dcf460bfdf75c2fe3aec880e73e3136632e7",
+    "old-narrow.png": "0be169bb676d8ca033010342bbd1255d3035cffb0d2cdc04db1454b2edb4ec28"
+  },
+  "preview_alternating": {
+    "old": [
+      {
+        "size": 5,
+        "wall": [
+          4.7,
+          2.9,
+          2.8,
+          3.5,
+          2.8
+        ],
+        "heap": 4108308,
+        "end": 5710580,
+        "rendererTaskMs": 19,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          9.8,
+          10,
+          9.3,
+          9.2,
+          9.2
+        ],
+        "heap": 4099692,
+        "end": 6390180,
+        "rendererTaskMs": 33,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          62.4,
+          58.8,
+          57,
+          56.9,
+          57.8
+        ],
+        "heap": 4373820,
+        "end": 11686828,
+        "rendererTaskMs": 89,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 5,
+        "wall": [
+          4,
+          3.6,
+          3.2,
+          3.5,
+          3.5
+        ],
+        "heap": 4107024,
+        "end": 5723036,
+        "rendererTaskMs": 22,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          8,
+          9.4,
+          9,
+          8.5,
+          8.8
+        ],
+        "heap": 4099708,
+        "end": 6380328,
+        "rendererTaskMs": 28,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          62.7,
+          58.4,
+          57.3,
+          59,
+          57.5
+        ],
+        "heap": 4373764,
+        "end": 11713368,
+        "rendererTaskMs": 88,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "built": [
+      {
+        "size": 5,
+        "wall": [
+          4,
+          3.4,
+          3.4,
+          3.4,
+          2.9
+        ],
+        "heap": 4181324,
+        "end": 5274384,
+        "rendererTaskMs": 23,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          8.6,
+          8.8,
+          8.4,
+          8.8,
+          8.6
+        ],
+        "heap": 4155728,
+        "end": 6184112,
+        "rendererTaskMs": 28,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          68.7,
+          64.3,
+          61,
+          59.5,
+          59.4
+        ],
+        "heap": 4433148,
+        "end": 11827636,
+        "rendererTaskMs": 97,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 5,
+        "wall": [
+          4.1,
+          3.2,
+          3.9,
+          3.1,
+          2.4
+        ],
+        "heap": 4184916,
+        "end": 5278608,
+        "rendererTaskMs": 21,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 50,
+        "wall": [
+          9.7,
+          8.4,
+          8.9,
+          8.4,
+          8.1
+        ],
+        "heap": 4155728,
+        "end": 6144124,
+        "rendererTaskMs": 28,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "size": 500,
+        "wall": [
+          62.4,
+          59.2,
+          57.6,
+          57.7,
+          57.4
+        ],
+        "heap": 4433216,
+        "end": 11848656,
+        "rendererTaskMs": 89,
+        "delta": [
+          6,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

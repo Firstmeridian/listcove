@@ -1,0 +1,632 @@
+{
+  "platform": "macOS 26.1 arm64",
+  "node": "24.23.0",
+  "npm": "11.21.3",
+  "rust": {
+    "suite": "rust",
+    "head": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+    "checkout": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "listcove-core",
+      "-p",
+      "listcove-host",
+      "-p",
+      "listcove-lan"
+    ],
+    "seconds": 76.291,
+    "exit_code": 0,
+    "collected": 75,
+    "passed": 72,
+    "failed": 0,
+    "skipped": 3,
+    "retries": 0,
+    "failures": []
+  },
+  "playwright": "1.65.2",
+  "chromium": "148.0.7778.96",
+  "locale": "zh-CN",
+  "timezone": "Asia/Hong_Kong",
+  "workers": 1,
+  "locks_sha256": {
+    "Cargo.lock": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+    "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f"
+  },
+  "baseline": {
+    "product": "a42c59a7959388bce54468aeb5dfc6d6e743362e",
+    "tests": "63f94f06d65b5d6696a82e49059e424b909b71c4",
+    "assets_sha256": {
+      "index-C2q7Av5J.js": "c1f0f9c4f9b0870954f578ce0dde90767c31e3a28a3b152cc8c15255a0448233",
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+    },
+    "driver_sha256": "58d07042b18cb73a060debdaf6a52e690320f329343cdcaa5efd600a154fac48",
+    "start_utc": "2026-12-19T07:33:09.074Z",
+    "wall_ms": 13395.214,
+    "collected": 10,
+    "passed": 3,
+    "failed": 7,
+    "skipped": 0,
+    "retries": 0
+  },
+  "candidate": {
+    "product": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+    "tests": "43de4d5b4d8089a878f7705a6b13fbbafa550fe1",
+    "assets_sha256": {
+      "index-C3Sq26nu.js": "dee57c10c42177cae5aed051cb38ef7399a6b85b33a4be67048f0f51710ba119",
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+    },
+    "driver_sha256": "6fb39eb2c457a6b4a6a8d8c143a68ec4fc20ef0f1e2ad1ea52bb1c6382eeff83",
+    "start_utc": "2026-12-19T09:05:21.474Z",
+    "wall_ms": 224960.143,
+    "collected": 206,
+    "passed": 206,
+    "failed": 0,
+    "skipped": 0,
+    "retries": 0
+  },
+  "paired_ui_cases": [
+    {
+      "case": "forms.spec.mjs 日历中同日只改备注，刷新结束后焦点回到原任务",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        628,
+        605
+      ],
+      "baseline_assertion": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"calendar-planned-2026-11-30-4d884f59-2a70-4d01-bd49-77f40bbbe861\"\nReceived: \"day-2026-11-30\""
+    },
+    {
+      "case": "steps.spec.mjs 确认 B 后移回 A，须重新核对 A，保留步骤与清单草稿 C",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        1098,
+        1267
+      ],
+      "baseline_assertion": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 4\n\n  Object {\n-   \"addStep\": false,\n-   \"attachFile\": false,\n-   \"review\": true,\n-   \"saveRule\": false,\n+   \"addStep\": true,\n+   \"attachFile\": true,\n+   \"review\": false,\n+   \"saveRule\": true,\n  }"
+    },
+    {
+      "case": "steps.spec.mjs 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        1105,
+        1242
+      ],
+      "baseline_assertion": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 4\n\n  Object {\n-   \"addStep\": false,\n-   \"attachFile\": false,\n-   \"review\": true,\n-   \"saveRule\": false,\n+   \"addStep\": true,\n+   \"attachFile\": true,\n+   \"review\": false,\n+   \"saveRule\": true,\n  }"
+    },
+    {
+      "case": "steps.spec.mjs 草稿 C 遮住原清单 A，原地改名后须重新核对并区分同名清单",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        1009,
+        1171
+      ],
+      "baseline_assertion": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 4\n\n  Object {\n-   \"addStep\": false,\n-   \"attachFile\": false,\n-   \"review\": true,\n-   \"saveRule\": false,\n+   \"addStep\": true,\n+   \"attachFile\": true,\n+   \"review\": false,\n+   \"saveRule\": true,\n  }"
+    },
+    {
+      "case": "steps.spec.mjs 打开时已未归属，仅保存备注后可直接添加原步骤",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        737,
+        780
+      ],
+      "baseline_assertion": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 4\n\n  Object {\n-   \"addStep\": true,\n-   \"attachFile\": true,\n-   \"review\": false,\n-   \"saveRule\": true,\n+   \"addStep\": false,\n+   \"attachFile\": false,\n+   \"review\": true,\n+   \"saveRule\": false,\n  }"
+    },
+    {
+      "case": "steps.spec.mjs 归属对照：打开后才删除清单，核对未归属前不能提交",
+      "before": "passed",
+      "after": "passed",
+      "ms": [
+        832,
+        811
+      ]
+    },
+    {
+      "case": "steps.spec.mjs 归属对照：未观察到中途的 B，回到 A 后可按当前版本添加步骤",
+      "before": "passed",
+      "after": "passed",
+      "ms": [
+        1156,
+        1162
+      ]
+    },
+    {
+      "case": "steps.spec.mjs 归属对照：名称始终可见且改名前无独立草稿，随后仅变更分组不拦截",
+      "before": "passed",
+      "after": "passed",
+      "ms": [
+        822,
+        818
+      ]
+    },
+    {
+      "case": "steps.spec.mjs 归属对照：清单改名前已有步骤草稿，保存备注不能解除待核对状态",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        679,
+        904
+      ],
+      "baseline_assertion": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 4\n+ Received  + 4\n\n  Object {\n-   \"addStep\": false,\n-   \"attachFile\": false,\n-   \"review\": true,\n-   \"saveRule\": false,\n+   \"addStep\": true,\n+   \"attachFile\": true,\n+   \"review\": false,\n+   \"saveRule\": true,\n  }"
+    },
+    {
+      "case": "time-zones.spec.mjs 日历中跨午夜只改备注，刷新结束后仍选原日并聚焦原任务",
+      "before": "failed",
+      "after": "passed",
+      "ms": [
+        575,
+        536
+      ],
+      "baseline_assertion": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"calendar-planned-2026-11-30-69603c1e-83ee-416f-bfda-d43985bd38a7\"\nReceived: \"BODY\""
+    }
+  ],
+  "python": {
+    "suite": "python",
+    "head": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+    "checkout": "e975d8bebc72b1d9d09f52079b90b8346114e490",
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "scripts.platform.test_candidate",
+      "scripts.platform.test_webview_runtime",
+      "scripts.verification.test_pr_check",
+      "-v"
+    ],
+    "seconds": 0.227,
+    "exit_code": 0,
+    "collected": 11,
+    "passed": 11,
+    "failed": 0,
+    "skipped": 0,
+    "retries": 0,
+    "failures": []
+  },
+  "detail_node": [
+    "ℹ 638 prefixes, 45 adjacent pairs",
+    "ℹ tests 16",
+    "ℹ suites 0",
+    "ℹ pass 16",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 73.635667"
+  ],
+  "mutations": [
+    "v24.23.0 return-to-origin: detected at active → move → move (89.2 ms)",
+    "v24.23.0 unrelated-refresh: detected at active → notes (88.3 ms)",
+    "v24.23.0 restored: both controls passed (87.3 ms)"
+  ],
+  "projection": {
+    "driver_sha256": {
+      "old": "58d07042b18cb73a060debdaf6a52e690320f329343cdcaa5efd600a154fac48",
+      "new": "691f44c2a14a20ddf5de42ada71be66257309ef8756bf4cc9870ca1a2e35c5ef"
+    },
+    "order": "old, new, new, old",
+    "warmups_per_task_per_process": 1,
+    "columns": [
+      "catalog_tags",
+      "task_tags",
+      "old_us",
+      "new_us"
+    ],
+    "samples": [
+      [
+        8,
+        0,
+        [
+          110.292,
+          88.125,
+          84.25,
+          147.125,
+          105.833,
+          92.75
+        ],
+        [
+          120.625,
+          91.5,
+          84.542,
+          115.167,
+          92.334,
+          116.584
+        ]
+      ],
+      [
+        8,
+        1,
+        [
+          83.041,
+          80.208,
+          83.25,
+          86.125,
+          80.959,
+          81.0
+        ],
+        [
+          85.416,
+          82.417,
+          80.541,
+          85.959,
+          85.25,
+          80.542
+        ]
+      ],
+      [
+        8,
+        8,
+        [
+          105.417,
+          95.0,
+          93.75,
+          96.0,
+          104.125,
+          97.625
+        ],
+        [
+          101.125,
+          98.083,
+          98.792,
+          106.375,
+          108.375,
+          109.709
+        ]
+      ],
+      [
+        128,
+        0,
+        [
+          286.792,
+          287.333,
+          273.583,
+          397.459,
+          396.625,
+          312.292
+        ],
+        [
+          110.583,
+          94.541,
+          84.583,
+          114.042,
+          105.0,
+          92.542
+        ]
+      ],
+      [
+        128,
+        1,
+        [
+          288.375,
+          308.458,
+          278.25,
+          335.5,
+          317.333,
+          284.333
+        ],
+        [
+          84.875,
+          88.875,
+          87.75,
+          99.209,
+          91.875,
+          88.833
+        ]
+      ],
+      [
+        128,
+        128,
+        [
+          2369.75,
+          2561.167,
+          2272.875,
+          2095.208,
+          2042.334,
+          2085.917
+        ],
+        [
+          422.875,
+          389.958,
+          400.25,
+          406.959,
+          408.667,
+          489.833
+        ]
+      ],
+      [
+        512,
+        0,
+        [
+          1836.709,
+          1173.541,
+          1027.333,
+          1024.708,
+          975.875,
+          962.917
+        ],
+        [
+          207.625,
+          139.0,
+          179.0,
+          136.042,
+          92.25,
+          101.042
+        ]
+      ],
+      [
+        512,
+        1,
+        [
+          1064.375,
+          1300.584,
+          1426.625,
+          1025.083,
+          1029.166,
+          1026.125
+        ],
+        [
+          139.625,
+          106.958,
+          91.666,
+          102.75,
+          91.25,
+          82.958
+        ]
+      ],
+      [
+        512,
+        512,
+        [
+          31867.167,
+          29771.541,
+          28940.208,
+          29426.25,
+          28529.333,
+          29320.084
+        ],
+        [
+          1451.875,
+          1449.333,
+          1460.666,
+          1464.417,
+          1779.958,
+          1584.958
+        ]
+      ],
+      [
+        1024,
+        0,
+        [
+          1790.125,
+          1794.167,
+          1825.167,
+          1844.458,
+          1796.167,
+          1815.5
+        ],
+        [
+          197.667,
+          180.417,
+          152.042,
+          186.916,
+          160.042,
+          129.416
+        ]
+      ],
+      [
+        1024,
+        1,
+        [
+          1973.792,
+          1977.917,
+          2342.334,
+          1983.667,
+          2276.084,
+          2594.834
+        ],
+        [
+          144.541,
+          119.333,
+          162.417,
+          99.333,
+          93.208,
+          89.292
+        ]
+      ],
+      [
+        1024,
+        1024,
+        [
+          117862.916,
+          113200.792,
+          112040.666,
+          112854.208,
+          111998.334,
+          111964.208
+        ],
+        [
+          2842.667,
+          2847.0,
+          2815.208,
+          3409.375,
+          3779.125,
+          3243.875
+        ]
+      ]
+    ]
+  },
+  "review": {
+    "product": "9357b9af3adbc5f40c075119b0c69782e152d201",
+    "test_files": [
+      "calendar-focus.spec.mjs",
+      "detail-retry.spec.mjs",
+      "detail-refusal.spec.mjs",
+      "editor-drafts.spec.mjs"
+    ],
+    "test_revision": "43de4d5b4d8089a878f7705a6b13fbbafa550fe1",
+    "driver_sha256": "6fb39eb2c457a6b4a6a8d8c143a68ec4fc20ef0f1e2ad1ea52bb1c6382eeff83",
+    "assets_sha256": {
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1",
+      "index-D4J6rWMl.js": "c8989cbfc6d281e4649139188bb5fc32e4f077cc558722facac0d5c95d55afe0"
+    },
+    "start_utc": "2026-12-19T09:12:26.187Z",
+    "wall_ms": 43380.76,
+    "collected": 18,
+    "passed": 4,
+    "failed": 14,
+    "skipped": 0,
+    "retries": 0,
+    "paired_cases": [
+      {
+        "case": "calendar-focus.spec.mjs 日历刷新中单独按修饰键，未主动移焦时仍返回原任务",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: \"calendar-planned-2026-11-30-431290b6-20e1-412e-a197-09ec72e6b8ee\"",
+          "Received: \"day-2026-11-30\""
+        ]
+      },
+      {
+        "case": "detail-refusal.spec.mjs 宿主明确拒绝 invalid until 后保留草稿，纠正即可继续保存",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: 0",
+          "Received: 1"
+        ]
+      },
+      {
+        "case": "detail-refusal.spec.mjs 宿主明确拒绝 size_limit 后保留草稿，纠正即可继续保存",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: 0",
+          "Received: 1"
+        ]
+      },
+      {
+        "case": "detail-refusal.spec.mjs 宿主明确拒绝 invalid_attachment_name 后保留草稿，纠正即可继续保存",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: 0",
+          "Received: 1"
+        ]
+      },
+      {
+        "case": "detail-refusal.spec.mjs 宿主明确拒绝 choose a file outside the active workspace 后保留草稿，纠正即可继续保存",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: 0",
+          "Received: 1"
+        ]
+      },
+      {
+        "case": "detail-refusal.spec.mjs 宿主明确拒绝超过字节上限的步骤，压到边界后只新增一次",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"2048 字节\"",
+          "Received string: \"invalid_field: title\""
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 丢回执后新填 reminder，保留香港时刻及空白的最新读回",
+        "before": "passed",
+        "after": "passed"
+      },
+      {
+        "case": "detail-retry.spec.mjs 丢回执后新填 reminder，保留香港时刻及due的最新读回",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"仍按香港时间保存\"",
+          "Received string: \"任务详情 标题 备注 所属清单 收集箱 标签 选择标签 计划日期 截止要求 日期 具体时刻 提醒时间 标记重要· 创建时间 · 2026年12月19日 9:12· 上次保存已确认。当前输入尚未保存。 取消 保存 以下操作单独保存 任务步骤 0 附件 0 重复任务 历史与字段恢复 删除任务\""
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 丢回执后新填 due，保留香港时刻及reminder的最新读回",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"仍按香港时间保存\"",
+          "Received string: \"任务详情 标题 备注 所属清单 收集箱 标签 选择标签 计划日期 截止要求 日期 具体时刻 提醒时间 标记重要· 创建时间 · 2026年12月19日 9:12· 上次保存已确认。当前输入尚未保存。 取消 保存 以下操作单独保存 任务步骤 0 附件 0 重复任务 历史与字段恢复 删除任务\""
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 新增提醒换区后未改输入仍原样重放",
+        "before": "passed",
+        "after": "passed"
+      },
+      {
+        "case": "detail-retry.spec.mjs 新增提醒换区后清空再填相同读数是新意图",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"输入已改变\"",
+          "Error: element(s) not found"
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 原有提醒换区后清空再填相同读数是新意图",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: not \"仍按香港时间保存\"",
+          "Received string: \"任务详情标题备注B所属清单收集箱标签选择标签系统时区已改变。这份草稿的截止和提醒仍按香港时间保存。计划日期截止要求日期具体时刻提醒时间标记重要创建时间 · 2026年12月19日 9:12保存结果未确认。重试将使用上次的输入，不会重复写入。取消保存重试上次保存以下操作单独保存任务步骤 0添加附件 0选择文件…重复任务频率每天每周每月每年起始日期间隔结束日期（可选）规则时区UTC保存后的规则不随显示时区改变。选择生成截止日后，点击「生成实例」创建任务。新任务有计划日期，不继承截止要求和提醒。保存重复规则生成实例至任务内容已更新。请重新打开任务，核对标题、清单等内容后再生成实例。生成实例历史与字段恢复删除任务\""
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 原标签被删除，原样重试不因目录刷新而更换请求",
+        "before": "passed",
+        "after": "passed"
+      },
+      {
+        "case": "detail-retry.spec.mjs 原标签被删除，原样重试后仅添加新选中的标签",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Error: not_found"
+        ]
+      },
+      {
+        "case": "detail-retry.spec.mjs 重放等待中从任务解绑标签阻止旧选择覆盖",
+        "before": "passed",
+        "after": "passed"
+      },
+      {
+        "case": "detail-retry.spec.mjs 重放等待中删除标签本身允许保存其余选择",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected: true",
+          "Received: false"
+        ]
+      },
+      {
+        "case": "editor-drafts.spec.mjs 详情不向任务添加编辑期间删除的标签，保留本地同名新标签",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"标签已删除\"",
+          "Received string: \"任务详情 标题 备注 所属清单 收集箱 标签 可用, 同名 计划日期 截止要求 日期 具体时刻 提醒时间 标记重要· 创建时间 · 2026年12月19日 17:13· 取消 保存 以下操作单独保存 任务步骤 0 附件 0 重复任务 历史与字段恢复 删除任务\""
+        ]
+      },
+      {
+        "case": "editor-drafts.spec.mjs 快速新增不向任务添加编辑期间删除的标签，保留本地同名新标签",
+        "before": "failed",
+        "after": "passed",
+        "first_difference": [
+          "Expected substring: \"标签已删除\"",
+          "Received string: \"备注 所属清单 收集箱 标签 可用, 同名 计划日期 截止要求 日期 具体时刻 提醒时间 标记重要 取消 保存\""
+        ]
+      }
+    ]
+  }
+}

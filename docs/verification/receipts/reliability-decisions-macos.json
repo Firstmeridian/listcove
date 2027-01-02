@@ -1,0 +1,646 @@
+{
+  "date": "2026-12-19",
+  "baseline": "bfe1d29bd23bab734cee13bafb62561e10df40f3",
+  "suites": {
+    "rust": {
+      "suite": "rust",
+      "head": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "checkout": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "seconds": 84.666,
+      "exit_code": 0,
+      "collected": 86,
+      "passed": 83,
+      "failed": 0,
+      "skipped": 3,
+      "retries": 0
+    },
+    "rust_ignored": {
+      "suite": "rust",
+      "head": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "checkout": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "seconds": 5.751,
+      "exit_code": 0,
+      "collected": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "ui": {
+      "suite": "ui",
+      "head": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "checkout": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "seconds": 359.36,
+      "exit_code": 0,
+      "collected": 369,
+      "passed": 369,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "required_errors": {}
+    },
+    "detail": {
+      "suite": "detail",
+      "head": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "checkout": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "seconds": 0.162,
+      "exit_code": 0,
+      "collected": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "python": {
+      "suite": "python",
+      "head": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "checkout": "c87550bab76b39b3b43422343e727a607c7d527b",
+      "seconds": 0.79,
+      "exit_code": 0,
+      "collected": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    }
+  },
+  "native": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "architecture": "arm64",
+    "cargo_lock_sha256": "94d395487624b9d97609ec28f51e2faeb36d3f6221c92f091091dcdce1954a08",
+    "native_forms_sha256": "50ca2f9b04896e605e52f28e13ae9a633d1eee3c3db789c007d4e043d366299e",
+    "listcove_sha256": "801c6542f2c495ecee70879adc3ca3d4f7cc5d68ae8edd9f4c6a5de33f15f901",
+    "form_driver_sha256": "242a2d6268cbf0d9e42eb56b6f53b65859deadaec943381ceefd8d0892bd2485",
+    "pid": 97594,
+    "window_server": "WindowServer pid 97594 window 1152 x 780",
+    "time_to_observed_window_seconds": 2.363,
+    "roundtrip": {
+      "mcp": {
+        "created_id": "f39819d2-b2c5-4edf-8905-4663521ec3cf",
+        "read_id": "b7ecfa6c-9323-4f86-91a7-396fe1b6480d",
+        "read_title": "ListCove from native window"
+      },
+      "passed": true,
+      "webview": {
+        "aboutMenu": [
+          "0.1.0",
+          "c87550bab76b",
+          "macOS arm64"
+        ],
+        "aboutSettings": [
+          "0.1.0",
+          "c87550bab76b",
+          "macOS arm64"
+        ],
+        "accessEvents": true,
+        "detail_notes": "MCP read native task b7ecfa6c-9323-4f86-91a7-396fe1b6480d",
+        "displayed_times": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "entryVersion": "0.1.0",
+        "form_task_id": "b7ecfa6c-9323-4f86-91a7-396fe1b6480d",
+        "mcp_task_id": "f39819d2-b2c5-4edf-8905-4663521ec3cf",
+        "mcp_task_opened": "ListCove MCP to window",
+        "page_url": "tauri://localhost/",
+        "passed": true,
+        "viewport": [
+          1150,
+          748
+        ],
+        "window_title": "ListCove"
+      }
+    },
+    "version_line": "ListCove 0.1.0 (c87550bab76b)",
+    "reopened": {
+      "b7ecfa6c-9323-4f86-91a7-396fe1b6480d": "ListCove from native window",
+      "f39819d2-b2c5-4edf-8905-4663521ec3cf": "ListCove MCP to window"
+    },
+    "reopened_edit": {
+      "notes": "Only the notes changed",
+      "due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      }
+    },
+    "result": "passed"
+  },
+  "wkwebview": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "driver_sha256": "242a2d6268cbf0d9e42eb56b6f53b65859deadaec943381ceefd8d0892bd2485",
+    "assets": {
+      "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+      "index-Btp2q0Dj.css": "853ad4ea77f44ba59e57cefee7929b7bfbc50baa501ae558bef4c0da63d82bba",
+      "index-DyDRL2tP.js": "e001b2823ed703ba786df54d9663b7949a1aa1c92b6263145cba6bcd0f17f24c"
+    },
+    "cases": {
+      "title": {
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "errors": [],
+        "webkit": "21622.2.11.11.9",
+        "submits": 1,
+        "save_requests": 1,
+        "saved_titles": [
+          "WK-Enter-title"
+        ]
+      },
+      "search": {
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "submits": 0,
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "checkbox": {
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "errors": [],
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "radio": {
+        "errors": [],
+        "submits": 0,
+        "keys": [
+          [
+            "Enter",
+            true,
+            "radio",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "important": {
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "errors": [],
+        "submits": 0,
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "step-control": {
+        "webkit": "21622.2.11.11.9",
+        "submits": 0,
+        "beforeRelease": false,
+        "initial": false,
+        "errors": [],
+        "keys": [
+          [
+            " ",
+            true,
+            "checkbox",
+            true
+          ],
+          [
+            "keyup",
+            true,
+            "checkbox",
+            true
+          ],
+          [
+            "click",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "writes": [
+          "set_step"
+        ],
+        "steps": [
+          true
+        ],
+        "dates": []
+      },
+      "step-merge": {
+        "submits": 0,
+        "keys": [
+          [
+            " ",
+            true,
+            "checkbox",
+            true
+          ],
+          [
+            "keyup",
+            true,
+            "checkbox",
+            true
+          ],
+          [
+            "click",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "beforeRelease": true,
+        "errors": [],
+        "initial": false,
+        "writes": [],
+        "steps": [
+          true
+        ],
+        "dates": []
+      },
+      "generate-control": {
+        "beforeRelease": "weekly",
+        "keys": [
+          [
+            " ",
+            true,
+            "button",
+            true
+          ],
+          [
+            "keyup",
+            true,
+            "button",
+            true
+          ],
+          [
+            "click",
+            true,
+            "button",
+            true
+          ]
+        ],
+        "initial": "weekly",
+        "webkit": "21622.2.11.11.9",
+        "submits": 0,
+        "errors": [],
+        "writes": [
+          "generate_occurrences"
+        ],
+        "steps": [],
+        "dates": [
+          "2026-12-01",
+          "2026-12-08",
+          "2026-12-15"
+        ]
+      },
+      "generate-merge": {
+        "initial": "weekly",
+        "errors": [],
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            " ",
+            true,
+            "button",
+            true
+          ],
+          [
+            "keyup",
+            true,
+            "button",
+            true
+          ],
+          [
+            "click",
+            true,
+            "button",
+            true
+          ]
+        ],
+        "beforeRelease": "daily",
+        "writes": [],
+        "steps": [],
+        "dates": []
+      },
+      "revoke-once": {
+        "submits": 0,
+        "repeats": [
+          false
+        ],
+        "keys": [
+          [
+            "Enter",
+            true,
+            "submit",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "remaining": 1,
+        "writes": []
+      },
+      "revoke-held": {
+        "submits": 0,
+        "errors": [],
+        "repeats": [
+          false,
+          true
+        ],
+        "keys": [
+          [
+            "Enter",
+            true,
+            "submit",
+            true
+          ],
+          [
+            "Enter",
+            true,
+            "submit",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "remaining": 1,
+        "writes": []
+      },
+      "revoke-twice": {
+        "keys": [
+          [
+            "Enter",
+            true,
+            "submit",
+            true
+          ],
+          [
+            "Enter",
+            true,
+            "submit",
+            true
+          ]
+        ],
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "repeats": [
+          false,
+          false
+        ],
+        "remaining": 0,
+        "writes": [
+          "ai_revoke"
+        ]
+      },
+      "about-click": {
+        "errors": [],
+        "webkit": "21622.2.11.11.9",
+        "submits": 0,
+        "trustedClick": true,
+        "keys": [],
+        "draft": [
+          "Draft",
+          "Unconfirmed"
+        ],
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "about-escape": {
+        "keys": [
+          [
+            "Escape",
+            true,
+            "button",
+            true
+          ]
+        ],
+        "errors": [],
+        "draft": [
+          "Draft",
+          "Unconfirmed"
+        ],
+        "submits": 0,
+        "webkit": "21622.2.11.11.9",
+        "save_requests": 0,
+        "saved_titles": []
+      }
+    }
+  },
+  "upgrade": {
+    "old_driver_sha256": "be5596bc59fea64fd5bcde13f9dde6f650563732942796434e8c6d1ae58227fe",
+    "new_driver_sha256": "242a2d6268cbf0d9e42eb56b6f53b65859deadaec943381ceefd8d0892bd2485",
+    "original_grant_unchanged": true,
+    "preference_enabled": true,
+    "initial_revision": 0,
+    "revision_after_save_and_reopen": 1,
+    "old_request_rejected": true,
+    "remaining_after_revocation": 0
+  },
+  "comparison": [
+    {
+      "test": "devices.spec.mjs › 恢复同源备份后拒绝晚到的完成配对，重启后仅主动重新配对才能传播数据",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 另一窗口恢复后旧邀请、确认和在途自动同步开关均失效",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 开启自动同步后旧轮询不能覆盖新值，按实际传输和重启核对",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 关闭自动同步后旧轮询不能覆盖新值，按实际传输和重启核对",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 写入成功且自动同步状态核对失败，旧读不能恢复开关，重试仅重读",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 回执丢失且自动同步状态核对失败，旧读不能恢复开关，重试仅重读",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 未送达且自动同步状态核对失败，旧读不能恢复开关，重试仅重读",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 同库重新配对又移除后，早先的完成请求不能恢复信任",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 开关回到原值，旧的自动同步请求不得覆盖后续关闭",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 页面重开后，无关编辑不妨碍待送达的自动同步生效",
+      "baseline": "pass",
+      "fixed": "pass"
+    },
+    {
+      "test": "devices.spec.mjs › 首次读取失败可重试，键盘等待自动同步核对时保留焦点且不重复写入",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 无关任务写入",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 清单改名",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 发送失败",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 回执丢失",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 收窄授权，配置旁的生效范围与重启前后实际 MCP 一致 · 读回失败",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 放宽授权，配置旁的生效范围与重启前后实际 MCP 一致 · 发送失败",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 放宽授权，配置旁的生效范围与重启前后实际 MCP 一致 · 回执丢失",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 撤销客户端须独立确认 · 按一次",
+      "baseline": "pass",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 撤销客户端须独立确认 · 按住不放",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 撤销客户端须独立确认 · 两次按下",
+      "baseline": "pass",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 签发",
+      "baseline": "pass",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 首次核对",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 另一窗口已撤销，旧回执不能重新展示凭据 · 首次核对且补读失败",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 另一窗口收窄授权后保留旧草稿，载入核对不会扩大权限",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 另一窗口新增同名客户端，核对期间保留原输入、焦点和有效配置",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 同一客户端",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 其他客户端",
+      "baseline": "pass",
+      "fixed": "pass"
+    },
+    {
+      "test": "grant-effective.spec.mjs › 放宽授权待送达时改回原值 · 离页后重新打开",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "modal-isolation.spec.mjs › 快速新增时从应用菜单打开关于，点击关闭或按 Esc 均可继续编辑未确认的标签",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "modal-isolation.spec.mjs › 打开详情时从应用菜单打开关于，点击关闭或按 Esc 均可继续编辑未确认的标签",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "modal-isolation.spec.mjs › 窗口重新聚焦后核对提醒，保留键盘焦点且只允许在核对后操作",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "modal-isolation.spec.mjs › 提醒核对期间移焦不被抢回，按下到松开间开关改变时不反向写入",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "reminder-order.spec.mjs › 切页后已启用再关闭提醒，早先发起的旧决定不能重新开启",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "reminder-order.spec.mjs › 切页后只改无关任务，迟到的启用提醒仍有效并更新当前设置",
+      "baseline": "fail",
+      "fixed": "pass"
+    },
+    {
+      "test": "reminder-order.spec.mjs › 并发开关决定使旧测试通知失效，核对后才接受新的操作",
+      "baseline": "fail",
+      "fixed": "pass"
+    }
+  ]
+}

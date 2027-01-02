@@ -1,0 +1,126 @@
+.top-bar .save-inbox {
+  min-width: 2.8rem;
+  max-width: 14rem;
+  padding: 0 0.42rem;
+  font-size: inherit;
+}
+.save-inbox > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-inbox:has([role="alert"]) {
+  color: var(--error);
+}
+.save-inbox > svg,
+.save-inbox > b {
+  flex: none;
+}
+.workspace-status:has(.save-inbox) .status {
+  display: none;
+}
+.save-results .page-stack {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.save-results bdi,
+.save-results details p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.save-results li + li {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.save-results .actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .top-bar:has(.save-inbox) .eyeline {
+    display: none;
+  }
+  .save-inbox > svg {
+    display: none;
+  }
+}
+/* Reserve each action's hit area even when the editor, selection and quick
+   entry all finish together. Long English labels can use two short lines. */
+.top-bar:has(.save-inbox) .inline:has(button) {
+  flex-shrink: 0;
+}
+.workspace-status:has(.save-inbox) .created-result {
+  min-width: 8.5rem;
+}
+.workspace-status:has(.save-inbox) .saved-note {
+  min-width: 1rem;
+}
+@media (max-width: 1250px) {
+  .top-bar:has(.save-inbox):has(.selection-alert) .eyeline,
+  .workspace-status:has(.save-inbox) .selection-alert bdi {
+    display: none;
+  }
+  .workspace-status:has(.save-inbox) .selection-alert strong {
+    display: inline;
+  }
+  .workspace-status:has(.save-inbox):has(.selection-alert) .created-result {
+    flex: none;
+    min-width: 0;
+  }
+  .workspace-status:has(.save-inbox) .selection-alert span,
+  .workspace-status:has(.save-inbox):has(.selection-alert)
+    .created-result
+    > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+@media (max-width: 520px) {
+  .workspace-status:has(.save-inbox) {
+    gap: 0.15rem;
+  }
+  .workspace-status:has(.save-inbox) .created-result > :is(span, svg),
+  .workspace-status:has(.save-inbox) .saved-note span,
+  .workspace-status:has(.created-result) .save-inbox span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .workspace-status:has(.created-result) .save-inbox {
+    flex: none;
+    min-width: 2rem;
+    padding-inline: 0.2rem;
+    gap: 0.12rem;
+  }
+  .workspace-status:has(.created-result) .save-inbox svg {
+    display: block;
+  }
+  .workspace-status:has(.save-inbox):has(.created-result)
+    :is(.created-result, .selection-alert)
+    > .link {
+    white-space: normal;
+    line-height: 1.06;
+    padding: 0.1rem;
+    text-wrap: balance;
+  }
+  .workspace-status:has(.save-inbox) .selection-alert .link {
+    max-width: 4.2rem;
+  }
+  .workspace-status:has(.save-inbox):has(.selection-alert)
+    :is(.created-result, .selection-alert)
+    > .icon {
+    width: 1.6rem;
+    min-width: 1.6rem;
+  }
+  .workspace-status:has(.save-inbox):has(.selection-alert)
+    .created-result
+    .link {
+    max-width: 2.7rem;
+  }
+}

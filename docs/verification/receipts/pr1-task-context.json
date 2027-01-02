@@ -1,0 +1,229 @@
+{
+  "date_local": "2026-12-13",
+  "baseline": "43acd2033ec94d377d8178de950cdb832b34140b",
+  "implementation": "47a2bf7df5195c2fcd6bd1c86089c49de2e6f46e",
+  "ci_for_implementation": "https://github.com/Firstmeridian/listcove/actions/runs/49039621788",
+  "scope": "BUG-0056 through BUG-0064. Local results below. See PR #1 for the installer commit and final CI.",
+  "environment": {
+    "macOS": "26.1",
+    "arch": "arm64",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "python": "3.14.2",
+    "timezone": "Asia/Hong_Kong"
+  },
+  "checks": {
+    "rust": {
+      "command": "cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture",
+      "passed": 73,
+      "failed": 0,
+      "ignored": 0,
+      "workspace_sqlite_version": "3.54.1",
+      "observations": [
+        "full backup bytes=150998040, distinct blobs=9, verified restored references=10",
+        "tasks=50 launch_empty=1.528041ms reopen_populated=2.387125ms batches_of_50=27.104416ms json_import=62.263709ms save_one=5.273ms search=1.137458ms crdt_serialize=3.215ms envelope=326.083µs fresh_peer_apply=13.973125ms local_offline_catchup=31.4335ms bytes=9172",
+        "tasks=200 launch_empty=1.437709ms reopen_populated=5.7315ms batches_of_50=133.903542ms json_import=262.724834ms save_one=14.412541ms search=4.380541ms crdt_serialize=14.592542ms envelope=1.1225ms fresh_peer_apply=61.332292ms local_offline_catchup=116.549292ms bytes=34248",
+        "tasks=500 launch_empty=1.682875ms reopen_populated=13.39225ms batches_of_50=446.384583ms json_import=691.845625ms save_one=37.486ms search=10.822959ms crdt_serialize=32.81175ms envelope=2.729833ms fresh_peer_apply=138.335375ms local_offline_catchup=284.461333ms bytes=95212"
+      ]
+    },
+    "production_ui": {
+      "command": "LISTCOVE_TEST_PRODUCTION=1 npm run test:ui",
+      "workers": 1,
+      "retries": 0,
+      "passed": 124,
+      "failed": 0,
+      "new_cases": 17
+    },
+    "platform_tools": {
+      "command": "python3 -m unittest scripts.platform.test_candidate scripts.platform.test_webview_runtime",
+      "passed": 8
+    },
+    "passed": [
+      "npm run check",
+      "npm run build",
+      "npm run format:check",
+      "cargo fmt --all -- --check",
+      "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings"
+    ]
+  },
+  "probes": {
+    "category_lifetime": "Known deletion rejected with unchanged heads and no generated instances. Reassignment to inbox allowed both original dates. Offline generation before learning of deletion still merged. Generated and edited tag history excluded deleted tags. Stale restores left current tags and list intact.",
+    "history": "Save with a pending step changed visible event count from 1 to 2 and invalidated the old confirmation. Closing and reopening ignored the older delayed reply. Retrying the failed read did not add a history event.",
+    "completion": "Distinct completed_at values in 2023 and 2026 visible in both conflict and preview. Restoring either side in isolated host checks advanced the version, resolved the conflict and kept the later notes.",
+    "clock": "Two temporary failures, two field-specific retries and one input change issued five conversions and zero saves. One explicit save survived restart with due 2027-01-19T10:00:00.000Z and reminder 2027-01-19T08:30:00.000Z.",
+    "calendar": "Delayed UTC switch from Hong Kong across 2026-12-01. Automatic date and saved task used 2026-11-30. Statistics and reopened JSON export each included only the UTC task. Across midnight, both cancel and create kept the selected day and focus.",
+    "target": "Two windows, task moved or renamed, note-only edit, list deleted while native picker reply pending, re-confirmation on an unassigned task. No file attached on stale request. One attachment after explicit review and restart. Control checks against the baseline included an unintended attachment.",
+    "additional_host_checks": "Two offline generators with different same-name lists and tags merged to a single instance. Restoring each origin separately retained later notes after reopening."
+  },
+  "native_forms": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "architecture": "arm64",
+    "cargo_lock_sha256": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+    "native_forms_sha256": "b73e753aa2ff41ef28d3958fc0c27b65999ad83adfa2c9cac6396f65eb79ea0c",
+    "listcove_sha256": "bd2784a21b0be3058bcaec5cc8d2298de739b5ab7791d2d0829d02bb101a7bc3",
+    "form_driver_sha256": "58d07042b18cb73a060debdaf6a52e690320f329343cdcaa5efd600a154fac48",
+    "pid": 76698,
+    "window_server": "WindowServer pid 76698 window 1150 x 780",
+    "time_to_observed_window_seconds": 1.216,
+    "roundtrip": {
+      "mcp": {
+        "created_id": "582b1acf-1de4-48e3-bfa0-0ede5912b29c",
+        "read_id": "2bba84d6-aa48-49fc-8519-ecc0190e1a2f",
+        "read_title": "ListCove from native window"
+      },
+      "passed": true,
+      "webview": {
+        "detail_notes": "MCP read native task 2bba84d6-aa48-49fc-8519-ecc0190e1a2f",
+        "displayed_times": [
+          "2017-01-01T07:59",
+          "2017-01-01T07:59"
+        ],
+        "form_task_id": "2bba84d6-aa48-49fc-8519-ecc0190e1a2f",
+        "mcp_task_id": "582b1acf-1de4-48e3-bfa0-0ede5912b29c",
+        "mcp_task_opened": "ListCove MCP to window",
+        "page_url": "tauri://localhost/",
+        "passed": true,
+        "viewport": [
+          1150,
+          748
+        ],
+        "window_title": "ListCove"
+      }
+    },
+    "reopened": {
+      "2bba84d6-aa48-49fc-8519-ecc0190e1a2f": "ListCove from native window",
+      "582b1acf-1de4-48e3-bfa0-0ede5912b29c": "ListCove MCP to window"
+    },
+    "reopened_edit": {
+      "notes": "Only the notes changed",
+      "due": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "reminder": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      }
+    },
+    "result": "passed"
+  },
+  "clean_checkout_enter": {
+    "source": "git archive of implementation, npm ci --offline, separate empty Cargo target directory",
+    "command": "python3 tests/native/macos/enter.py",
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "driver_sha256": "f8a34bf16cf3ddea6516455958645206ec7120bef7b75c5bf4ddcb17747136e0",
+    "assets": {
+      "index-C2q7Av5J.js": "c1f0f9c4f9b0870954f578ce0dde90767c31e3a28a3b152cc8c15255a0448233",
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+    },
+    "cases": {
+      "title": {
+        "submits": 1,
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "save_requests": 1,
+        "saved_titles": [
+          "WK-Enter-title"
+        ]
+      },
+      "search": {
+        "submits": 0,
+        "keys": [
+          [
+            "Enter",
+            true,
+            "text",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "checkbox": {
+        "errors": [],
+        "webkit": "21622.2.11.11.9",
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "submits": 0,
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "radio": {
+        "keys": [
+          [
+            "Enter",
+            true,
+            "radio",
+            true
+          ]
+        ],
+        "errors": [],
+        "webkit": "21622.2.11.11.9",
+        "submits": 0,
+        "save_requests": 0,
+        "saved_titles": []
+      },
+      "important": {
+        "submits": 0,
+        "keys": [
+          [
+            "Enter",
+            true,
+            "checkbox",
+            true
+          ]
+        ],
+        "webkit": "21622.2.11.11.9",
+        "errors": [],
+        "save_requests": 0,
+        "saved_titles": []
+      }
+    }
+  },
+  "candidate_negative_control": {
+    "older_app": {
+      "source_revision": "6d3e219767c67cf524907665da01825c0e62605b",
+      "version": "0.1.0",
+      "package": "ListCove_0.1.0_aarch64.dmg",
+      "sha256": "74e42394f71bdea5dd34bf28eb30a87ce95bfa14d45f66c71e0eff37ae087eab",
+      "installed_sha256": "be1b9c32b4e99d6ae0103a51ad402d68de9740ad27c5f85ba1a2444df258b379",
+      "app_checked": true
+    },
+    "expected_historical_candidate": {
+      "source_revision": "2416ab17f40a87e9bf6bcf9b576e609f018726a1",
+      "version": "0.1.0",
+      "package": "ListCove_0.1.0_aarch64.dmg",
+      "sha256": "64b31df9d0831feec984f5aa651ead68e755cac09445ff20d43528ca2d4a879a",
+      "installed_sha256": "a6cd48b5071ab0c6a0193736c573de354e93b659b65ac4c8700633d450b61dee",
+      "app_checked": false
+    },
+    "candidate_exit": 2,
+    "notification_stages_started": 0,
+    "failure": "Installed executable SHA-256 mismatch",
+    "existing_receipt_refused": true
+  },
+  "coverage_limits": [
+    "Isolated workspaces on one Mac for this sync rerun. Physical Mac and Windows pairing is historical evidence.",
+    "No new manual macOS notification banner observation.",
+    "AppKit key events target a real WKWebView with the production frontend and a Rust test bridge. Native Tauri and MCP are exercised separately.",
+    "Performance observations are single local debug runs, not release latency targets."
+  ]
+}

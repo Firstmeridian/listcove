@@ -1,0 +1,269 @@
+{
+  "date": "2026-12-13",
+  "timezone": "Asia/Hong_Kong",
+  "baseline": "8e9a03462304fa352804a7da4eb3a3b8dfa95a51",
+  "product_commit": "2113f165d55afb00360629da2a0a5f8d5c5c6f1d",
+  "environment": {
+    "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+    "node": "v24.23.0",
+    "npm": "11.21.3",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "chromium": "148.0.7778.96",
+    "WKWebView_installed_WebKit_CFBundleVersion": "21622.2.11.11.9",
+    "assets_sha256": {
+      "index-BFzj2vq5.js": "72b5b7df44e68f115520229c939fdd8d1ddb7c6fc1eebf8d27f65599427aa1be",
+      "index-CR0VdmbW.css": "372e32c38d3331340619736c59e054b40d49469b0c4dfde4260ef5d07b7d3fb1"
+    }
+  },
+  "baseline_failing_tests": {
+    "editor_and_folded_draft": 7,
+    "time_zones": 5,
+    "reads_clients_and_views": 8,
+    "initial_history_integration": 3
+  },
+  "local": {
+    "rust_core_host_lan_including_ignored": {
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0,
+      "workspace_sqlite": "3.54.1",
+      "backup": "full backup bytes=150998030, distinct blobs=9, verified restored references=10",
+      "mDNS": "two isolated local peers resolved"
+    },
+    "production_ui": {
+      "passed": 107,
+      "failed": 0,
+      "retries": 0,
+      "workers": 1,
+      "by_suite": {
+        "editor-drafts": 6,
+        "exchange": 5,
+        "forms": 28,
+        "layout": 6,
+        "navigation": 6,
+        "read-recovery": 11,
+        "revisions": 21,
+        "steps": 3,
+        "time-zones": 16,
+        "view-version": 5
+      },
+      "bridge": "Rust form_driver with temporary workspaces",
+      "command": "LISTCOVE_TEST_PRODUCTION=1 npm run test:ui -- --output .verify/fix-1213/production-results"
+    },
+    "static_checks": [
+      "tsc --noEmit",
+      "prettier --check",
+      "cargo fmt --all -- --check",
+      "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings"
+    ],
+    "WKWebView_NSEvent_Enter": {
+      "title": {
+        "target": "text",
+        "trusted": true,
+        "submits": 1,
+        "saved": true
+      },
+      "search": {
+        "target": "text",
+        "trusted": true,
+        "submits": 0,
+        "saved": false
+      },
+      "checkbox": {
+        "target": "checkbox",
+        "trusted": true,
+        "submits": 0,
+        "saved": false
+      },
+      "radio": {
+        "target": "radio",
+        "trusted": true,
+        "submits": 0,
+        "saved": false
+      },
+      "important": {
+        "target": "checkbox",
+        "trusted": true,
+        "submits": 0,
+        "saved": false
+      }
+    },
+    "native_window": {
+      "result": "passed",
+      "listcove_sha256": "1d54de995cc7df70f06ff736e60eec9248508db40868b072c89fe060c5ec519d",
+      "native_forms_sha256": "4e59863852a3a54279bf9aadeb562e46d5680134298c9a69dc1ecc62ca87d844",
+      "cargo_lock_sha256": "5bf90b1609869b238a1413fde0f215b78fce9d3932f29c0219aa37c12582f9a6",
+      "window_server": "WindowServer pid 57014 window 1150 x 780",
+      "roundtrip": {
+        "mcp": {
+          "created_id": "7655ea89-5172-4c2b-9986-b554129ef3cf",
+          "read_id": "cad9d0fe-0f14-4ee1-b13e-fd97d2e9e24a",
+          "read_title": "ListCove from native window"
+        },
+        "passed": true,
+        "webview": {
+          "detail_notes": "MCP read native task cad9d0fe-0f14-4ee1-b13e-fd97d2e9e24a",
+          "displayed_times": [
+            "2017-01-01T07:59",
+            "2017-01-01T07:59"
+          ],
+          "form_task_id": "cad9d0fe-0f14-4ee1-b13e-fd97d2e9e24a",
+          "mcp_task_id": "7655ea89-5172-4c2b-9986-b554129ef3cf",
+          "mcp_task_opened": "ListCove MCP to window",
+          "page_url": "tauri://localhost/",
+          "passed": true,
+          "viewport": [
+            1150,
+            748
+          ],
+          "window_title": "ListCove"
+        }
+      },
+      "reopened": {
+        "7655ea89-5172-4c2b-9986-b554129ef3cf": "ListCove MCP to window",
+        "cad9d0fe-0f14-4ee1-b13e-fd97d2e9e24a": "ListCove from native window"
+      },
+      "reopened_edit": {
+        "notes": "Only the notes changed",
+        "due": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        },
+        "reminder": {
+          "at": "2016-12-31T23:59:60Z",
+          "timezone": "UTC"
+        }
+      }
+    }
+  },
+  "old_workspace_recovery": {
+    "driver_sha256": {
+      "old": "f82f93a85365b1cff475a2c4b89aaba182e05fe71f5ee2a8785e11a2e94ba3cd",
+      "new": "c1b00ef8e93d2571da6718fcd2dbf7abd9746a2a2aca44ed1442af8e57da9122"
+    },
+    "copy": {
+      "notes": "keep",
+      "state": "completed",
+      "completed_at": "2026-12-12T21:39:40.555Z",
+      "recurrence": {
+        "frequency": "weekly",
+        "interval": 2,
+        "start": "2026-12-10",
+        "timezone": "Asia/Hong_Kong",
+        "until": "2027-01-31"
+      },
+      "tag_ids": [
+        "c22fa190-76fb-4650-b747-1d8b44124149"
+      ]
+    },
+    "generated": {
+      "notes": "keep",
+      "state": "open",
+      "tag_ids": [
+        "23bf4e4b-67cc-42b5-a081-75d717c2ae59"
+      ]
+    },
+    "ids_retained": true,
+    "completion_actions": 0,
+    "revision_unchanged_on_read": true,
+    "backup_restore": true
+  },
+  "legacy_history_cost": {
+    "method": "Debug form_driver, same legacy copy with three events, one initial read and 100 warm reads per workspace. Per-process CPU and peak RSS include setup. Other tasks vary, event depth is fixed.",
+    "creation_snapshots_per_request": {
+      "complete_event": 0,
+      "two_legacy_import_events": 1,
+      "two_legacy_generation_branches": 2
+    },
+    "samples": [
+      {
+        "task_count": 1,
+        "version": "old",
+        "warm_reads": 100,
+        "first_us": 204,
+        "median_us": 90,
+        "p95_us": 102,
+        "user_s": 0.01,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 13746176
+      },
+      {
+        "task_count": 1,
+        "version": "new",
+        "warm_reads": 100,
+        "first_us": 305,
+        "median_us": 187,
+        "p95_us": 338,
+        "user_s": 0.02,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 14303232
+      },
+      {
+        "task_count": 100,
+        "version": "new",
+        "warm_reads": 100,
+        "first_us": 427,
+        "median_us": 201,
+        "p95_us": 260,
+        "user_s": 0.02,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 15253504
+      },
+      {
+        "task_count": 100,
+        "version": "old",
+        "warm_reads": 100,
+        "first_us": 162,
+        "median_us": 90,
+        "p95_us": 116,
+        "user_s": 0.01,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 14794752
+      },
+      {
+        "task_count": 500,
+        "version": "old",
+        "warm_reads": 100,
+        "first_us": 219,
+        "median_us": 89,
+        "p95_us": 96,
+        "user_s": 0.02,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 17022976
+      },
+      {
+        "task_count": 500,
+        "version": "new",
+        "warm_reads": 100,
+        "first_us": 350,
+        "median_us": 193,
+        "p95_us": 227,
+        "user_s": 0.03,
+        "sys_s": 0.0,
+        "peak_rss_bytes": 17563648
+      }
+    ]
+  },
+  "editing_cost": {
+    "method": "Editor comparison during development. Count JSON serializations of the saved note after one step save. Each case uses 20 keystrokes.",
+    "note_bytes": [
+      100,
+      16384,
+      250000
+    ],
+    "title_before_after": [
+      40,
+      0
+    ],
+    "step_before_after": [
+      0,
+      0
+    ]
+  },
+  "limits": [
+    "System zone changes simulated with Chromium CDP.",
+    "Local peer tests used isolated workspaces on one Mac. See physical-lan.md for the earlier two-device run.",
+    "Native keyboard events exercised on macOS only. Package acceptance is recorded separately per GitHub Actions run."
+  ]
+}

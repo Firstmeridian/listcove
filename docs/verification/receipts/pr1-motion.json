@@ -1,0 +1,156 @@
+{
+  "date": "2026-12-10",
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "source": "a75d418c5573791dd40caf61828d3c06ba249e5f",
+  "playwright_passed": 28,
+  "native_ui_mcp": {
+    "window": "1152 x 780",
+    "roundtrip": true,
+    "reopened_tasks": 2
+  },
+  "native_sidebar": {
+    "method": "Visible WKWebView at 1150 x 748 CSS pixels. Start with one task, then add 499 through the Rust host. At each size collapse and expand twice. Sample consecutive requestAnimationFrame intervals for 270 ms starting at the click, with 120 ms between samples. Each width transition was observed.",
+    "baseline_source": "c51b959405195a655cc7e4cfdc248023a1b7aef8",
+    "before": {
+      "1": {
+        "frames_ms": [
+          [14, 16, 17, 17, 17, 16, 17, 17, 15, 18, 16, 17, 17, 17, 16, 17, 16],
+          [12, 17, 16, 17, 16, 17, 17, 17, 16, 17, 16, 17, 17, 16, 17, 17, 16],
+          [13, 16, 17, 16, 18, 15, 17, 17, 17, 16, 18, 16, 17, 17, 16, 17, 16],
+          [12, 17, 15, 18, 17, 16, 17, 17, 15, 18, 17, 16, 17, 17, 16, 17, 17]
+        ],
+        "median_ms": 17.0,
+        "max_ms": 18
+      },
+      "500": {
+        "frames_ms": [
+          [42, 19, 14, 17, 17, 16, 17, 17, 16, 17, 17, 16, 16, 17, 17],
+          [22, 16, 18, 16, 17, 17, 16, 16, 18, 16, 17, 17, 16, 17, 17, 16],
+          [29, 19, 14, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16, 16, 17, 17],
+          [16, 20, 14, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16, 17]
+        ],
+        "median_ms": 17.0,
+        "max_ms": 42
+      }
+    },
+    "after": {
+      "1": {
+        "frames_ms": [
+          [14, 16, 17, 17, 16, 16, 18, 16, 17, 17, 16, 17, 17, 16, 17, 17, 15],
+          [13, 16, 17, 17, 15, 18, 17, 16, 17, 17, 16, 17, 17, 16, 16, 18, 16],
+          [12, 15, 17, 18, 16, 17, 17, 16, 17, 17, 16, 16, 18, 16, 17, 17, 16],
+          [12, 15, 18, 17, 16, 17, 17, 16, 17, 17, 16, 17, 16, 17, 17, 16, 16]
+        ],
+        "median_ms": 17.0,
+        "max_ms": 18
+      },
+      "500": {
+        "frames_ms": [
+          [21, 27, 16, 12, 12, 16, 17, 17, 17, 16, 17, 17, 16, 17, 17, 16],
+          [22, 16, 18, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16],
+          [12, 18, 16, 16, 17, 17, 17, 15, 18, 16, 17, 17, 17, 16, 17, 16, 17],
+          [12, 17, 16, 18, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16, 17, 17, 16]
+        ],
+        "median_ms": 17.0,
+        "max_ms": 27
+      }
+    }
+  },
+  "chromium_500_tasks": {
+    "sidebar_frame_intervals_ms": [
+      16.67,
+      16.7,
+      16.7,
+      15.6,
+      16.7,
+      16.7,
+      17.6,
+      16.6,
+      16.8,
+      16.6,
+      16.7,
+      16.6,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "animations": {
+      "width:sidebar": 1,
+      "transform:[object SVGAnimatedString]": 4,
+      "reveal:FIELDSET": 1,
+      "background-color:pick-trigger": 1,
+      "reveal:DIV": 2,
+      "background-color:icon star ": 2,
+      "scale:icon": 1,
+      "background-color:icon": 1,
+      "web-animations": 1,
+      "scale:toggle-complete ": 1,
+      "background-color:toggle-complete ": 2,
+      "stroke-dashoffset:[object SVGAnimatedString]": 1,
+      "opacity:[object SVGAnimatedString]": 1,
+      "background-color:completion-mark": 1,
+      "border-bottom-color:completion-mark": 1,
+      "border-left-color:completion-mark": 1,
+      "border-right-color:completion-mark": 1,
+      "border-top-color:completion-mark": 1,
+      "background-color:toggle-complete checked": 2,
+      "color:": 1,
+      "open-dialog:DIALOG": 1,
+      "fade-in:DIALOG": 1,
+      "background-color:task-content": 1
+    },
+    "reduced_motion": {},
+    "mixed_height_navigation": {
+      "before": {
+        "task": "用户任务 325",
+        "scroll": 22179,
+        "h": 34122
+      },
+      "after": {
+        "task": "用户任务 325",
+        "scroll": 22179,
+        "h": 34122
+      }
+    }
+  },
+  "production_chromium_bug_0020": {
+    "reminder": {
+      "displayed": [
+        ""
+      ],
+      "old": {
+        "at": "2016-12-31T23:59:60Z",
+        "timezone": "UTC"
+      },
+      "new": null,
+      "oldNotes": "",
+      "newNotes": "only edited the notes",
+      "errors": []
+    },
+    "due": {
+      "at": "2016-12-31T23:59:60Z",
+      "timezone": "UTC"
+    },
+    "reopened": {
+      "ordinaryAfterRestart": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "restarted": true,
+      "bodyLength": 0,
+      "quickTitleCount": 0,
+      "taskCount": 0,
+      "errors": [
+        "RangeError: Invalid time value"
+      ],
+      "hostCount": 6,
+      "hostReminder": null
+    },
+    "after_changing_to_second_59": {
+      "visibleRows": 6,
+      "errors": []
+    }
+  }
+}

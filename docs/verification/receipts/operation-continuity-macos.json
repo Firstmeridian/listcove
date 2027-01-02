@@ -1,0 +1,1306 @@
+{
+  "date_local": "2026-12-28",
+  "timezone": "Asia/Hong_Kong",
+  "baseline": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+  "candidate": {
+    "non_document_files": 188,
+    "changed_files": 51,
+    "sha256": "9ec8c59a3d4b12492b1d5294aaaf1723e47b174f5e390600f4d8581fec4603cb"
+  },
+  "assembly": "git archive f3a8ec5 plus the 51 changed implementation and test files, no Git commit",
+  "tools": {
+    "macOS": "26.1 (25B78) arm64",
+    "sdk": "26.2",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "rustc": "1.100.1",
+    "cargo": "1.100.1",
+    "python": "3.14.2",
+    "sqlite": "3.54.1",
+    "playwright": "1.65.2",
+    "chromium": "Google Chrome for Testing 148.0.7778.96",
+    "webkit": "21622.2.11.11.9"
+  },
+  "locks": {
+    "Cargo.lock": "94d395487624b9d97609ec28f51e2faeb36d3f6221c92f091091dcdce1954a08",
+    "package-lock.json": "0441e51ea35abb0e377a632387b5e03850d498a05499ef5dc80b29247a79c20f"
+  },
+  "builds": {
+    "f3a8ec5": {
+      "driver": "38f809bafee0f60387c527ea9c8c00bceaf493aac35a32c161c6ad81cf91f199",
+      "index.html": "9dd7ac6f9656cb58fe9630e74d8ce0b929d5c7afe63e736de5a23aaf42d2fbf7",
+      "assets": {
+        "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+        "index-B9LrkUTx.js": "0f96ea877e1419918d032670621693538c14be4f9e2f1065e2aed60a0f7a4d04",
+        "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d"
+      }
+    },
+    "candidate": {
+      "driver": "727ccff838733c4e7bb7cc22a4cffbf9a187dbb2f490c754f173c21b86d313ac",
+      "index.html": "213daf7302b5f185ebe763cd23ffb8dfadd6188eebe3f6321ea4b223459bffc3",
+      "assets": {
+        "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+        "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d",
+        "index-DMyNKv3v.js": "e25e22a7ba54d02f396e84eb283e8f2d529d600f7686a550cc9fe66b94db1a24"
+      }
+    }
+  },
+  "collection": {
+    "listed": 643,
+    "retained": 563,
+    "added": 80,
+    "previous_titles_sha256": "fa7ac96b4117d9b740feceea5bd6ada76e986ad6f08b7d7136e957b40ed55843",
+    "all_titles_sha256": "311d15b73048bf9be4e1aa53072870ad2cf3e9f3d285a10d5ae35f739455f0ac",
+    "added_titles_sha256": "6bffa5dd125fa6f3e65233122afef82930441f8ece69182629ce94f1208cc3e7",
+    "titles_and_ids_sha256": "c5766bbb28ea91f8ef10ebd7ca395f002b12859ddf6031c51c4b0332d7a907a9"
+  },
+  "originals": {
+    "scope": {
+      "passed": 4,
+      "failed": 4,
+      "attempts_per_case": 1
+    },
+    "gestures": {
+      "passed": 4,
+      "failed": 2,
+      "attempts_per_case": 1
+    },
+    "clipboard": {
+      "passed": 4,
+      "failed": 2,
+      "attempts_per_case": 1
+    }
+  },
+  "f3a8ec5_replay": {
+    "passed": 24,
+    "failed": 38,
+    "skipped": 0,
+    "retries": 0,
+    "seconds": 101.12,
+    "same_individual_results_as_grouped_runs": true
+  },
+  "checks": [
+    "npm ci --offline --no-audit --no-fund",
+    "cargo fmt --all -- --check",
+    "npm run format:check",
+    "npm run build",
+    "npm exec -- prettier --check tests/native/macos/enter.js tests/native/macos/invitations.js",
+    "cargo clippy --locked --workspace --all-targets --features custom-protocol -- -D warnings",
+    "npm run test:mutations"
+  ],
+  "suites": {
+    "python": {
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "scripts.platform.test_candidate",
+        "scripts.platform.test_webview_runtime",
+        "scripts.verification.test_pr_check",
+        "-v"
+      ],
+      "seconds": 1.902,
+      "exit_code": 0,
+      "collected": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "rust": {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "listcove-core",
+        "-p",
+        "listcove-host",
+        "-p",
+        "listcove-lan",
+        "--",
+        "--include-ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "seconds": 197.784,
+      "exit_code": 0,
+      "collected": 99,
+      "passed": 99,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "detail": {
+      "command": [
+        "npm",
+        "run",
+        "test:detail"
+      ],
+      "seconds": 0.362,
+      "exit_code": 0,
+      "collected": 17,
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0
+    },
+    "ui": {
+      "command": [
+        "npm",
+        "run",
+        "test:ui",
+        "--",
+        "--forbid-only",
+        "--fail-on-flaky-tests",
+        "--reporter=list,json"
+      ],
+      "seconds": 654.833,
+      "exit_code": 0,
+      "collected": 643,
+      "passed": 643,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "required": {
+        "required-review-pending": [
+          "steps.spec.mjs:449 看见 B 后未确认就移回 A，仍须核对 A，保留步骤与清单草稿 C"
+        ],
+        "required-unassigned-write": [
+          "steps.spec.mjs:555 打开时已未归属，仅保存备注后可直接添加原步骤"
+        ],
+        "required-client-retry": [
+          "issuance.spec.mjs:68 提交后丢回执，重试保留唯一客户端并核对原 ID"
+        ],
+        "required-client-namesake": [
+          "issuance.spec.mjs:94 主动再次签发同名客户端使用独立请求"
+        ],
+        "required-workspace-reject": [
+          "adoption.spec.mjs:182 join 切换工作区与日历在途保存交错，旧输入只读，原命令无副作用"
+        ],
+        "required-workspace-allow": [
+          "adoption.spec.mjs:148 原工作区合并无关任务后，已发出的快速新增仍可写入一次"
+        ]
+      },
+      "required_errors": {}
+    }
+  },
+  "detail_sequences": {
+    "prefixes": 638,
+    "adjacent_pairs": 45,
+    "mutation_checks": [
+      "return-to-origin: detected at active → move → move (197.9 ms)",
+      "unrelated-refresh: detected at active → notes (182.3 ms)",
+      "restored: both controls passed (163.7 ms)"
+    ]
+  },
+  "rust_observations": {
+    "test": "independent_restores_survive_redeletion_in_both_native_orders",
+    "before": {
+      "[false,true]": "[false,true]",
+      "[true,false]": "missing deleted conflict",
+      "cargo_exit": 101,
+      "also_at": "bfeeb24"
+    },
+    "after": [
+      "first=[false,true] second=[false,true] deleted=true histories=11 final=delete_task histories=12",
+      "first=[true,false] second=[false,true] deleted=true histories=11 final=restore_task histories=12"
+    ],
+    "settings_after_permission": true,
+    "extensions": [
+      "full backup bytes=150998042, distinct blobs=9, verified restored references=10",
+      "tasks=50 launch_empty=3.942125ms reopen_populated=4.961708ms batches_of_50=83.24375ms json_import=226.988167ms save_one=13.229875ms search=3.535125ms crdt_serialize=46.002292ms envelope=678µs fresh_peer_apply=41.566542ms local_offline_catchup=127.802334ms bytes=9152",
+      "tasks=200 launch_empty=4.166208ms reopen_populated=10.144666ms batches_of_50=367.349167ms json_import=859.549958ms save_one=31.878792ms search=13.134208ms crdt_serialize=32.360292ms envelope=3.169459ms fresh_peer_apply=144.021959ms local_offline_catchup=341.175875ms bytes=34280",
+      "tasks=500 launch_empty=3.045ms reopen_populated=34.964542ms batches_of_50=1.64686725s json_import=2.497150833s save_one=90.519416ms search=28.583875ms crdt_serialize=253.82025ms envelope=8.072917ms fresh_peer_apply=460.151042ms local_offline_catchup=1.088511042s bytes=95672",
+      "tasks=25 snapshot_bytes=3795 one_way_ms=59 unchanged_ms=12 snapshots=1/0/0",
+      "tasks=100 snapshot_bytes=12829 one_way_ms=156 unchanged_ms=10 snapshots=1/0/0",
+      "tasks=250 snapshot_bytes=33084 one_way_ms=331 unchanged_ms=15 snapshots=1/0/0",
+      "mDNS resolved both distinct device IDs and bound TCP ports; both peer trust lists remain empty"
+    ]
+  },
+  "native": {
+    "passed": 36,
+    "attempts_per_case": 1,
+    "skipped": 0,
+    "matched_driver_and_assets": true,
+    "cases": [
+      "title",
+      "search",
+      "checkbox",
+      "radio",
+      "important",
+      "step-control",
+      "step-merge",
+      "generate-control",
+      "generate-merge",
+      "decision-space",
+      "decision-mouse",
+      "decision-unrelated",
+      "draft-rename",
+      "retry-name",
+      "row-rename",
+      "row-unrelated",
+      "drag-reorder",
+      "drag-note",
+      "invite-text",
+      "invite-item",
+      "invite-selection",
+      "invite-expired",
+      "invite-replaced",
+      "invite-denied",
+      "invite-denied-replaced",
+      "invite-item-refresh",
+      "invite-denied-refresh",
+      "revoke-once",
+      "revoke-held",
+      "revoke-twice",
+      "about-click",
+      "about-escape",
+      "interval-1e02",
+      "interval-1e03",
+      "until-partial",
+      "ime-collapse"
+    ],
+    "observations": {
+      "drag-reorder": {
+        "up": 2,
+        "accepted": [
+          false,
+          true
+        ],
+        "down": [
+          "A",
+          "B"
+        ],
+        "writes": [
+          "reorder"
+        ],
+        "order": "ACB",
+        "notes": ""
+      },
+      "drag-note": {
+        "down": [
+          "A"
+        ],
+        "accepted": [
+          true
+        ],
+        "up": 1,
+        "writes": [
+          "reorder"
+        ],
+        "order": "BCA",
+        "notes": "later"
+      },
+      "invite-item-refresh": {
+        "issued": 1,
+        "confirmed": 1,
+        "pending": true,
+        "paired": true,
+        "rejected": true,
+        "sameInvitation": true,
+        "hidden": true,
+        "match": true,
+        "attempts": 1,
+        "copies": 1,
+        "alert": false,
+        "success": true
+      },
+      "invite-denied-refresh": {
+        "issued": 1,
+        "confirmed": 1,
+        "pending": true,
+        "paired": true,
+        "rejected": true,
+        "hidden": true,
+        "sameInvitation": true,
+        "alert": true,
+        "copies": 0,
+        "attempts": 1,
+        "match": false,
+        "success": false
+      }
+    }
+  },
+  "search_workload": {
+    "old_driver": "38f809bafee0f60387c527ea9c8c00bceaf493aac35a32c161c6ad81cf91f199",
+    "driver": "727ccff838733c4e7bb7cc22a4cffbf9a187dbb2f490c754f173c21b86d313ac",
+    "warmup_per_path": 1,
+    "measured_per_path": 12,
+    "host_cpu_includes": "open, workspace_meta and 13 searches, stdio and shutdown",
+    "sizes": [
+      {
+        "tasks": 50,
+        "directory_entries": 4,
+        "same_contents_and_order": true,
+        "queries": {
+          "baseline": {
+            "bytes": 25875,
+            "median_ms": 4.688,
+            "min_ms": 4.057,
+            "max_ms": 5.525,
+            "host_cpu_ms": 72.473,
+            "peak_rss_mib": 15.36
+          },
+          "matched": {
+            "bytes": 25875,
+            "median_ms": 4.891,
+            "min_ms": 4.043,
+            "max_ms": 5.777,
+            "host_cpu_ms": 75.324,
+            "peak_rss_mib": 15.48
+          },
+          "drift": {
+            "bytes": 26415,
+            "median_ms": 4.749,
+            "min_ms": 4.248,
+            "max_ms": 6.315,
+            "host_cpu_ms": 71.913,
+            "peak_rss_mib": 15.45
+          }
+        }
+      },
+      {
+        "tasks": 200,
+        "directory_entries": 13,
+        "same_contents_and_order": true,
+        "queries": {
+          "baseline": {
+            "bytes": 103426,
+            "median_ms": 17.653,
+            "min_ms": 16.226,
+            "max_ms": 19.113,
+            "host_cpu_ms": 250.397,
+            "peak_rss_mib": 18.0
+          },
+          "matched": {
+            "bytes": 103426,
+            "median_ms": 17.302,
+            "min_ms": 15.59,
+            "max_ms": 19.744,
+            "host_cpu_ms": 243.599,
+            "peak_rss_mib": 18.34
+          },
+          "drift": {
+            "bytes": 104938,
+            "median_ms": 18.495,
+            "min_ms": 15.576,
+            "max_ms": 21.302,
+            "host_cpu_ms": 257.799,
+            "peak_rss_mib": 18.09
+          }
+        }
+      },
+      {
+        "tasks": 500,
+        "directory_entries": 31,
+        "same_contents_and_order": true,
+        "queries": {
+          "baseline": {
+            "bytes": 258526,
+            "median_ms": 45.524,
+            "min_ms": 39.643,
+            "max_ms": 48.963,
+            "host_cpu_ms": 619.757,
+            "peak_rss_mib": 22.98
+          },
+          "matched": {
+            "bytes": 258526,
+            "median_ms": 44.43,
+            "min_ms": 40.123,
+            "max_ms": 48.92,
+            "host_cpu_ms": 606.753,
+            "peak_rss_mib": 23.47
+          },
+          "drift": {
+            "bytes": 261982,
+            "median_ms": 45.876,
+            "min_ms": 43.086,
+            "max_ms": 49.675,
+            "host_cpu_ms": 633.174,
+            "peak_rss_mib": 22.95
+          }
+        }
+      }
+    ]
+  },
+  "intermediate": {
+    "rows-initial": {
+      "passed": 173,
+      "failed": 2,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 170.73
+    },
+    "drag-first": {
+      "passed": 54,
+      "failed": 5,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 88.573
+    },
+    "cross-group": {
+      "passed": 2,
+      "failed": 2,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 4.063
+    },
+    "name-check": {
+      "passed": 108,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 87.168
+    },
+    "new-copy": {
+      "passed": 40,
+      "failed": 1,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 52.03
+    },
+    "copy-expiry": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 16.117
+    },
+    "candidate-pickers": {
+      "passed": 2,
+      "failed": 4,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 11.322
+    },
+    "pre-pick-16": {
+      "passed": 4,
+      "failed": 12,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 24.318
+    },
+    "verify-invite-owner": {
+      "passed": 1,
+      "failed": 1,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 3.529
+    },
+    "verify-local-owner": {
+      "passed": 0,
+      "failed": 4,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 5.899
+    },
+    "ext-watch": {
+      "passed": 145,
+      "failed": 0,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 163.96
+    },
+    "c52ac1f7e082": {
+      "collected": 637,
+      "passed": 637,
+      "failed": 0,
+      "seconds": 678.58,
+      "failures": [],
+      "skipped": 0,
+      "retries": 0
+    },
+    "b979bd85020b": {
+      "collected": 621,
+      "passed": 619,
+      "failed": 2,
+      "seconds": 675.823,
+      "failures": [
+        "catalog-sync.spec.mjs:15 离线移组并收到改名，首次编辑",
+        "catalog-sync.spec.mjs:15 离线改名并收到移组，首次编辑"
+      ],
+      "skipped": 0,
+      "retries": 0
+    }
+  },
+  "history": {
+    "bfeeb24": {
+      "commit": "bfeeb24142cdb2cbcbb75256395082eb78a7deea",
+      "driver": "fb08e4dde3fdfe86ba1673f197b29a92a26c8300d6472b877d7f3277501d8ac4",
+      "js": "6f810326518e8bd75b3a928442a97f1d4ace762ba25996cfe37bca91ff968c47",
+      "passed": 6,
+      "failed": 8,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 19.551
+    },
+    "7741cba": {
+      "commit": "7741cba995d7eafd1a3a63c589c8f05cbea87582",
+      "driver": "44d1ab91b4eb22aab52d8fca3a231078ce1c855f50bf3dfdf03fbcc344a8db63",
+      "js": "880d826c69d93200dadae076ac10f9c21b2cdd57569d91db8bd6c209bc5fbec0",
+      "passed": 11,
+      "failed": 9,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 28.163
+    },
+    "60c248b": {
+      "commit": "60c248b5cff74bafdb93038c4106f22e91b1278f",
+      "driver": "3d31c10f0aa7272d679d816bf0fb9744a4e836f7b27a1569de17bb22a04fe9c1",
+      "js": "20e028335b5a6a6e881a566964b84b8c6f08297ede6ddb3b8894cf15f8b73ced",
+      "passed": 11,
+      "failed": 9,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 26.529
+    }
+  },
+  "groups": {
+    "twenty": {
+      "before": {
+        "passed": 11,
+        "failed": 9,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 33.057
+      },
+      "after": {
+        "passed": 20,
+        "failed": 0,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 31.992
+      },
+      "titles_sha256": "65f0d8aec045b03240c59b4dfa7f23df7b6fdbba5df16aafb867a4a81eb5c27c",
+      "cases": [
+        {
+          "title": "calendar-scope.spec.mjs › 选路径时已跨月但时钟回执迟到 · pinned · 自动日期须重新预览，手选日期可用",
+          "id": "1d8e4e2cb8f22c205f66-1d840068565f3a21adaa",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 996
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 选路径时已跨月且时钟先到 · calendar · 自动日期须重新预览，手选日期可用",
+          "id": "1d8e4e2cb8f22c205f66-3e23cecb3bc63f8f21db",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 892
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 选路径时已跨月且时钟先到 · pinned · 自动日期须重新预览，手选日期可用",
+          "id": "1d8e4e2cb8f22c205f66-83d37ddb29024472b939",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 899
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 清单改名 · 首次移动前",
+          "id": "7d05ba8f7e646447a7ab-e4105a84e4e5c02971fa",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1197
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 清单改名 · 开始拖动后",
+          "id": "7d05ba8f7e646447a7ab-b26cf93fe17cec02ba49",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 926
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 清单改名 · 仅备注",
+          "id": "7d05ba8f7e646447a7ab-8cd6bfe9cd3db1b19820",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 681
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 并发重排 · 首次移动前",
+          "id": "7d05ba8f7e646447a7ab-42b356b38290c6c6eeb5",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1221
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 并发重排 · 开始拖动后",
+          "id": "7d05ba8f7e646447a7ab-f3f695e342b8166080da",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 942
+        },
+        {
+          "title": "drag-source.spec.mjs › 拖动来源 · 并发重排 · 仅备注",
+          "id": "7d05ba8f7e646447a7ab-2e8982bbb99299ab2f06",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 703
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 拒绝 · 不变",
+          "id": "d2844e0922669d442bc5-4241aa100ac975a50877",
+          "history": {
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1464
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 拒绝 · 移除无关设备",
+          "id": "d2844e0922669d442bc5-f46839c63374a8d90f13",
+          "history": {
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1565
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 拒绝 · 换码",
+          "id": "d2844e0922669d442bc5-5eaa57024e46ef96c1d3",
+          "history": {
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1556
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 成功 · 不变",
+          "id": "d2844e0922669d442bc5-0e49b2a316a05edefb33",
+          "history": {
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1454
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 成功 · 移除无关设备",
+          "id": "d2844e0922669d442bc5-cbe2dfe1c6d9566333d1",
+          "history": {
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1574
+        },
+        {
+          "title": "invitations.spec.mjs › 复制回执 · 成功 · 换码",
+          "id": "d2844e0922669d442bc5-87a117a27ca96f2932cc",
+          "history": {
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1556
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 单窗口恢复后搜索 · 目录就绪",
+          "id": "5a3fc6142ac72332513b-eeea98e7fa6709eb7bef",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 978
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 单窗口恢复后搜索 · 目录失败",
+          "id": "5a3fc6142ac72332513b-348e5c08dcaea8e8c69e",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1326
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录先到",
+          "id": "5a3fc6142ac72332513b-8e758fc86184b6d31888",
+          "history": {
+            "bfeeb24": "passed",
+            "7741cba": "passed",
+            "60c248b": "passed"
+          },
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 631
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录迟到",
+          "id": "5a3fc6142ac72332513b-9038e53720785cca7d70",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 562
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 目录失败后关闭提示",
+          "id": "5a3fc6142ac72332513b-177239059b01fe592ae1",
+          "history": {
+            "bfeeb24": "failed",
+            "7741cba": "failed",
+            "60c248b": "failed"
+          },
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 745
+        }
+      ]
+    },
+    "cross": {
+      "before": {
+        "passed": 8,
+        "failed": 12,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 25.295
+      },
+      "after": {
+        "passed": 20,
+        "failed": 0,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 29.773
+      },
+      "titles_sha256": "3278c6d3326d53e4922e613a77724c0dbfebb6346a17b08a49926c8ab82ea6ef",
+      "cases": [
+        {
+          "title": "calendar-scope.spec.mjs › 固定日期仍绑定时区 › 选路径期间系统换区，未等到通知也不覆盖文件，新预览按新时区写一次",
+          "id": "1d8e4e2cb8f22c205f66-a44ecf40ffb3c09af117",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1006
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 手选截止日期",
+          "id": "1d8e4e2cb8f22c205f66-e3de1345f89a56f25b5b",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1136
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 无日期",
+          "id": "1d8e4e2cb8f22c205f66-cd9eccf46c4e1da87dcb",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1174
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 固定筛选收到新日时钟后才点保存 · 列表日期区间",
+          "id": "1d8e4e2cb8f22c205f66-e25476922013603dc481",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1297
+        },
+        {
+          "title": "conflict-activation.spec.mjs › 回收站恢复后再合并独立恢复和重删，重启仍可核对冲突并单独解决",
+          "id": "528bd900509ae46c4619-58d26cafe07fa929378c",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1416
+        },
+        {
+          "title": "drag-source.spec.mjs › 重排在途只调整唯一名称清单的分组，原排列及新分组都保留",
+          "id": "7d05ba8f7e646447a7ab-6c443989aaae8fe2a273",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 726
+        },
+        {
+          "title": "drag-source.spec.mjs › 鼠标按下前已收到重排，按新首项开始的拖动仍能移动新首项",
+          "id": "7d05ba8f7e646447a7ab-095a652e88f80cd66455",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 627
+        },
+        {
+          "title": "drag-source.spec.mjs › 按下的任务移出清单，后继项不可接手，重新按下后可排序",
+          "id": "7d05ba8f7e646447a7ab-f17df9013c14b394e1cb",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1060
+        },
+        {
+          "title": "invitations.spec.mjs › 选区复制等待回执时消费，仅为核实有效的邀请反馈",
+          "id": "d2844e0922669d442bc5-8930cf8c32736c73ec7f",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1265
+        },
+        {
+          "title": "invitations.spec.mjs › 选区复制等待回执时过期，仅为核实有效的邀请反馈",
+          "id": "d2844e0922669d442bc5-5f70f107d09b752009b4",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 995
+        },
+        {
+          "title": "invitations.spec.mjs › 选区复制等待回执时切库，仅为核实有效的邀请反馈",
+          "id": "d2844e0922669d442bc5-a39c86305ec6f771eae8",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1444
+        },
+        {
+          "title": "invitations.spec.mjs › 选区复制等待回执时核对延迟，仅为核实有效的邀请反馈",
+          "id": "d2844e0922669d442bc5-196d272cdd7b26b7b05f",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 852
+        },
+        {
+          "title": "invitations.spec.mjs › 选区复制等待回执时核对失败，仅为核实有效的邀请反馈",
+          "id": "d2844e0922669d442bc5-932baf462b3a48d08c27",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 986
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 切库核对 · 搜索和恢复交错 · 旧回复最后到",
+          "id": "5a3fc6142ac72332513b-fec4b7039ef2dc9b1645",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 626
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 行操作送达前所属清单变化 · 只变更分组",
+          "id": "5a3fc6142ac72332513b-e5fa5d0f29cdbbd98df5",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 347
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 文件目标核对 · backup",
+          "id": "5a3fc6142ac72332513b-04dd4aa1e647701bed38",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 824
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 文件目标核对 · file_import",
+          "id": "5a3fc6142ac72332513b-dca1c8ea0d820daadbcb",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 911
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 文件目标核对 · 预览迟到",
+          "id": "5a3fc6142ac72332513b-bc501990408280ab391d",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 897
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 文件目标核对 · 选择备份后切库",
+          "id": "5a3fc6142ac72332513b-d87dc36dd74a9f76501c",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 876
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 选择备份路径时恢复已被窗口看到，返回后不再发令，另选一次可恢复实际文件",
+          "id": "5a3fc6142ac72332513b-02f8b09f811a6d31d43a",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 828
+        }
+      ]
+    },
+    "pick": {
+      "before": {
+        "passed": 4,
+        "failed": 12,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 24.176
+      },
+      "after": {
+        "passed": 16,
+        "failed": 0,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 33.317
+      },
+      "titles_sha256": "6ddec806415862e9907060e75b945f6cb44c61bdda1f0592d68577298134d353",
+      "cases": [
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 添加 · 移位",
+          "id": "24d3b87032d8632082de-ea67666d1c80c4c43807",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1150
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 添加 · 换写入者",
+          "id": "24d3b87032d8632082de-edd5eab2031c3330d288",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1695
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 添加 · 改名又改回",
+          "id": "24d3b87032d8632082de-20174915f51b8e3cd39a",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1191
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 添加 · 其他任务",
+          "id": "24d3b87032d8632082de-9e1b79fdacf9c2d2fe4d",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1148
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 另存 · 移位",
+          "id": "24d3b87032d8632082de-dcdbc3898e563d560690",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1161
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 另存 · 换写入者",
+          "id": "24d3b87032d8632082de-a3170fb59ad2acc2b816",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1758
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 另存 · 改名又改回",
+          "id": "24d3b87032d8632082de-842b400f9eaa753e4925",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1212
+        },
+        {
+          "title": "file-intent.spec.mjs › 附件选路径时 · 另存 · 其他任务",
+          "id": "24d3b87032d8632082de-552ee3760790794fbc52",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 1159
+        },
+        {
+          "title": "file-intent.spec.mjs › 另存请求送达前 · 移位",
+          "id": "24d3b87032d8632082de-78f20442bfac9b306259",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1042
+        },
+        {
+          "title": "file-intent.spec.mjs › 另存请求送达前 · 清单改名",
+          "id": "24d3b87032d8632082de-72d4caab8e09411fff5c",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 961
+        },
+        {
+          "title": "file-intent.spec.mjs › 另存请求送达前 · 仅改备注",
+          "id": "24d3b87032d8632082de-eba736b21fe3ea65a198",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 977
+        },
+        {
+          "title": "task-history.spec.mjs › 详情确认送达前改名 · 删除任务",
+          "id": "2506e852fd09f5d4e7a7-a5aed0f6d7618b1b98eb",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1084
+        },
+        {
+          "title": "task-history.spec.mjs › 详情确认送达前改名 · 恢复标题",
+          "id": "2506e852fd09f5d4e7a7-1a6fc5bd4b41bd7b055d",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1543
+        },
+        {
+          "title": "task-history.spec.mjs › 详情确认送达前改名 · 恢复清单",
+          "id": "2506e852fd09f5d4e7a7-db2079d3b6c3592f3da7",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1562
+        },
+        {
+          "title": "task-history.spec.mjs › 详情确认送达前改名 · 恢复标签",
+          "id": "2506e852fd09f5d4e7a7-876183c232caf6a704a6",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1561
+        },
+        {
+          "title": "task-history.spec.mjs › 详情确认送达前改名 · 无关清单",
+          "id": "2506e852fd09f5d4e7a7-a7debf8bde594c8c502c",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 862
+        }
+      ]
+    },
+    "local": {
+      "before": {
+        "passed": 1,
+        "failed": 5,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 8.829
+      },
+      "after": {
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 18.342
+      },
+      "titles_sha256": "355ff1fd7257478f7f78438f31ee4ab402f491be79e00299c9395bfe5e7eba04",
+      "cases": [
+        {
+          "title": "invitations.spec.mjs › 邀请等待回执 · 同快照换写入者",
+          "id": "d2844e0922669d442bc5-0fd4345f79e4f0f3fe9e",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1112
+        },
+        {
+          "title": "invitations.spec.mjs › 邀请等待回执 · 原写入者只改任务",
+          "id": "d2844e0922669d442bc5-c02e391f8f25b48f5a03",
+          "f3a8ec5": "passed",
+          "candidate": "passed",
+          "full_run_ms": 976
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · ai_create",
+          "id": "5a3fc6142ac72332513b-80a21dfe7ad10ee0c451",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 1047
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · reminder_set",
+          "id": "5a3fc6142ac72332513b-cdc31bc34132f8e3fb18",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 821
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · sync_auto",
+          "id": "5a3fc6142ac72332513b-f9eac1b5450120336ea7",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 898
+        },
+        {
+          "title": "workspace-rows.spec.mjs › 同快照换写入者 · 本机操作不可跨目录生效 · sync_invite",
+          "id": "5a3fc6142ac72332513b-b70eccdcd8440ef307a2",
+          "f3a8ec5": "failed",
+          "candidate": "passed",
+          "full_run_ms": 849
+        }
+      ]
+    },
+    "seventeen": {
+      "after": {
+        "passed": 17,
+        "failed": 0,
+        "skipped": 0,
+        "retries": 0,
+        "seconds": 27.774
+      },
+      "titles_sha256": "7672f1387740a678a79dca193d992e79a698ee84de54b5a66c049737d1af6a64",
+      "cases": [
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · single-window · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-d8f3e643453cab31a77b",
+          "candidate": "passed",
+          "full_run_ms": 2050
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · selected · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-0181b9daec1b6d116f66",
+          "candidate": "passed",
+          "full_run_ms": 1653
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · today · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-d7078c6f9928cf67f343",
+          "candidate": "passed",
+          "full_run_ms": 1200
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · undated · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-845dc450dafd5e5ca141",
+          "candidate": "passed",
+          "full_run_ms": 1469
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · prior-search · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-6cd097b414d164a0fd07",
+          "candidate": "passed",
+          "full_run_ms": 1472
+        },
+        {
+          "title": "calendar-scope.spec.mjs › 恢复工作区 · after-switch · 日历、当前筛选统计及 JSON 按同一任务 ID",
+          "id": "1d8e4e2cb8f22c205f66-64e31381a151c83424a4",
+          "candidate": "passed",
+          "full_run_ms": 1427
+        },
+        {
+          "title": "conflict-activation.spec.mjs › 确认移除 · 按住空格期间清单改名必须重新激活",
+          "id": "528bd900509ae46c4619-86a22f3962377915660f",
+          "candidate": "passed",
+          "full_run_ms": 844
+        },
+        {
+          "title": "conflict-activation.spec.mjs › 移除步骤 · 按住空格期间清单改名必须重新激活",
+          "id": "528bd900509ae46c4619-9c8aa2718ed1f2589b59",
+          "candidate": "passed",
+          "full_run_ms": 1018
+        },
+        {
+          "title": "detail-first-draft.spec.mjs › 首次修改步骤时收到清单改名 · input",
+          "id": "6e3e4dc0e952f9aefb3f-70fc6e0573c02fc7a226",
+          "candidate": "passed",
+          "full_run_ms": 814
+        },
+        {
+          "title": "detail-first-draft.spec.mjs › 首次修改步骤时收到清单改名 · keyup",
+          "id": "6e3e4dc0e952f9aefb3f-5070e3e36336324c612e",
+          "candidate": "passed",
+          "full_run_ms": 808
+        },
+        {
+          "title": "detail-first-draft.spec.mjs › 首次修改重复间隔时收到清单改名 · input",
+          "id": "6e3e4dc0e952f9aefb3f-61d41b2070b97bbeaeac",
+          "candidate": "passed",
+          "full_run_ms": 845
+        },
+        {
+          "title": "detail-first-draft.spec.mjs › 首次修改重复间隔时收到清单改名 · keyup",
+          "id": "6e3e4dc0e952f9aefb3f-8a53b95245fddb2c37ff",
+          "candidate": "passed",
+          "full_run_ms": 825
+        },
+        {
+          "title": "detail-retry.spec.mjs › 保存回执丢失后重试仍保留后来输入的未确认名称 · 新增标签",
+          "id": "3bb43083a4c8fabdc030-6c55e464bcc0768ef815",
+          "candidate": "passed",
+          "full_run_ms": 1517
+        },
+        {
+          "title": "detail-retry.spec.mjs › 保存回执丢失后重试仍保留后来输入的未确认名称 · 新建清单",
+          "id": "3bb43083a4c8fabdc030-0313146926d687778888",
+          "candidate": "passed",
+          "full_run_ms": 1526
+        },
+        {
+          "title": "forms.spec.mjs › 日历中同日只改备注，刷新结束后焦点回到原任务",
+          "id": "6ba52c100d3d0d15aee8-a957aefdb9fe0b78c655",
+          "candidate": "passed",
+          "full_run_ms": 677
+        },
+        {
+          "title": "invitations.spec.mjs › 确认后撤下单次邀请，原设备可续配，第三台设备和移除后的直连被拒",
+          "id": "d2844e0922669d442bc5-dc4cf9edc538cedcd7b6",
+          "candidate": "passed",
+          "full_run_ms": 938
+        },
+        {
+          "title": "time-zones.spec.mjs › 日历中跨午夜只改备注，刷新结束后仍选原日并聚焦原任务",
+          "id": "7d7463feeb5c01df8ba9-d4d306b8bb57a4d499b3",
+          "candidate": "passed",
+          "full_run_ms": 614
+        }
+      ]
+    }
+  },
+  "documentation_trial": {
+    "checkout": "f3a8ec5db3e6b765a95f29817e39c6db690e6f94",
+    "replaced": [
+      "tests/ui",
+      "crates/core/tests/concurrent_resolutions.rs"
+    ],
+    "build": {
+      "driver": "77c22a1240aa857fb3741478ed6a14b4f11920a32bd789893158b025a2194d17",
+      "index.html": "9dd7ac6f9656cb58fe9630e74d8ce0b929d5c7afe63e736de5a23aaf42d2fbf7",
+      "assets": {
+        "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+        "index-B9LrkUTx.js": "0f96ea877e1419918d032670621693538c14be4f9e2f1065e2aed60a0f7a4d04",
+        "index-D2UpAhQa.css": "257ee8c38f26158953d1164c3a718b814f3815d48251bbf03c9ff32986caca3d"
+      }
+    },
+    "ui": {
+      "passed": 24,
+      "failed": 38,
+      "skipped": 0,
+      "retries": 0,
+      "seconds": 78.978
+    },
+    "matched_per_case": 62,
+    "rust_exit": 101,
+    "missing_restoration_after": "[true,false]",
+    "excluded_attempt": "preview server could not bind loopback, no cases run, rejected by receipt check"
+  }
+}

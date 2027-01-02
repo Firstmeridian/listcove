@@ -1,0 +1,220 @@
+{
+  "platform": "macOS-26.1-arm64-arm-64bit-Mach-O",
+  "driver_sha256": "be5596bc59fea64fd5bcde13f9dde6f650563732942796434e8c6d1ae58227fe",
+  "assets": {
+    "128x128-raYl55rf.png": "a4703d5e6032cadc940acf841e0aa3eeb21d38e1ffde99689b3fabaf487ea33f",
+    "index-DRwB_5e0.js": "490b7c4b62d8b7d8d1d2a2cb4ba278ee4e1442d59ea1a10f3c5cd945c0f1e568",
+    "index-aw2J4tFM.css": "364a7dade0a8d9072b26d55cc63d18105be2a3f2956b40d87edf5fda2e9200bd"
+  },
+  "cases": {
+    "title": {
+      "webkit": "21622.2.11.11.9",
+      "submits": 1,
+      "errors": [],
+      "keys": [
+        [
+          "Enter",
+          true,
+          "text",
+          true
+        ]
+      ],
+      "save_requests": 1,
+      "saved_titles": [
+        "WK-Enter-title"
+      ]
+    },
+    "search": {
+      "submits": 0,
+      "keys": [
+        [
+          "Enter",
+          true,
+          "text",
+          true
+        ]
+      ],
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "checkbox": {
+      "submits": 0,
+      "keys": [
+        [
+          "Enter",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "radio": {
+      "keys": [
+        [
+          "Enter",
+          true,
+          "radio",
+          true
+        ]
+      ],
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "errors": [],
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "important": {
+      "keys": [
+        [
+          "Enter",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "submits": 0,
+      "save_requests": 0,
+      "saved_titles": []
+    },
+    "step-control": {
+      "keys": [
+        [
+          " ",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "click",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "initial": false,
+      "beforeRelease": false,
+      "submits": 0,
+      "webkit": "21622.2.11.11.9",
+      "errors": [],
+      "writes": [
+        "set_step"
+      ],
+      "steps": [
+        true
+      ],
+      "dates": []
+    },
+    "step-merge": {
+      "initial": false,
+      "webkit": "21622.2.11.11.9",
+      "beforeRelease": true,
+      "keys": [
+        [
+          " ",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "checkbox",
+          true
+        ],
+        [
+          "click",
+          true,
+          "checkbox",
+          true
+        ]
+      ],
+      "submits": 0,
+      "errors": [],
+      "writes": [],
+      "steps": [
+        true
+      ],
+      "dates": []
+    },
+    "generate-control": {
+      "beforeRelease": "weekly",
+      "keys": [
+        [
+          " ",
+          true,
+          "button",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "button",
+          true
+        ],
+        [
+          "click",
+          true,
+          "button",
+          true
+        ]
+      ],
+      "initial": "weekly",
+      "submits": 0,
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "writes": [
+        "generate_occurrences"
+      ],
+      "steps": [],
+      "dates": [
+        "2026-12-01",
+        "2026-12-08",
+        "2026-12-15"
+      ]
+    },
+    "generate-merge": {
+      "beforeRelease": "daily",
+      "errors": [],
+      "webkit": "21622.2.11.11.9",
+      "keys": [
+        [
+          " ",
+          true,
+          "button",
+          true
+        ],
+        [
+          "keyup",
+          true,
+          "button",
+          true
+        ],
+        [
+          "click",
+          true,
+          "button",
+          true
+        ]
+      ],
+      "submits": 0,
+      "initial": "weekly",
+      "writes": [],
+      "steps": [],
+      "dates": []
+    }
+  }
+}

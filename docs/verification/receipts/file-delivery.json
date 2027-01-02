@@ -1,0 +1,483 @@
+{
+  "baseline": {
+    "commit": "790a743a96a3c18593d7c835acd79bdd48548564",
+    "timeout_ms": 9800,
+    "start": "2027-01-02T06:18:50.926Z",
+    "milliseconds": 400035,
+    "cases": 64,
+    "passed": 2,
+    "retries": 0,
+    "skipped": 0,
+    "sha256": "4b46efaa1dba31bb7f8569c2ae0eb2ae4e9fdb8ac56fffbb1e6eeffa8fceb46f"
+  },
+  "candidate": {
+    "commit": "c78ae2f74dbd0329f2230841a9e2ce9ceb30011a",
+    "timeout_ms": 23000,
+    "start": "2027-01-02T06:22:09.482Z",
+    "milliseconds": 63278,
+    "cases": 66,
+    "passed": 66,
+    "retries": 0,
+    "skipped": 0,
+    "sha256": "c9c141597314d3593bfec122c60b7d2bee5231219fbac92d580040d2fbc154bf"
+  },
+  "scope": "Isolated production assets and matching Rust driver. Synthetic data and controlled picker/transport. Different assertion variants; failure and timeout counts are not issue counts. Pre-permit builds cannot exercise permit gates.",
+  "diagnostics": {
+    "adjacent": {
+      "start": "2027-01-02T05:57:56.633Z",
+      "milliseconds": 140160,
+      "cases": 133,
+      "passed": 132,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "22d33e792914662da586dcb6e16369182c0a96ee44fd5f408c59be192bf4324a",
+      "not_passed": [
+        "export-review.spec.mjs 相同数量也能核对实际导出内容 · 仅改范围外"
+      ]
+    },
+    "new": {
+      "start": "2027-01-02T06:05:04.557Z",
+      "milliseconds": 153279,
+      "cases": 131,
+      "passed": 128,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "c746a72029898447f84ea684f78d2bfa20508a14ca412484ae5b65b86e45486d",
+      "not_passed": [
+        "catalog-evidence.spec.mjs 明确选组 · 新建清单 · 原文接替短号 · 在途",
+        "catalog-sync.spec.mjs 清单明确选组 · 新建 · 在途交换",
+        "file-delivery.spec.mjs 同一文件不能被在途旧决定覆盖 · 另一窗口"
+      ]
+    },
+    "verify": {
+      "start": "2027-01-02T06:08:30.332Z",
+      "milliseconds": 106790,
+      "cases": 113,
+      "passed": 113,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "14f5acad9337f229ef55c0e35549a0ea411cd072e652f6d99be0d9683f48cd9a",
+      "not_passed": []
+    },
+    "green1": {
+      "start": "2027-01-02T06:10:33.564Z",
+      "milliseconds": 69753,
+      "cases": 74,
+      "passed": 74,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "0a1880b6bc2b7d7474f704269be8b7a75c17a1dcfb1b0cbd76b6fcd79e6a415f",
+      "not_passed": []
+    },
+    "before-order": {
+      "start": "2027-01-02T06:13:11.061Z",
+      "milliseconds": 13026,
+      "cases": 3,
+      "passed": 1,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "58dd16d674d670b5dff3c4949b5225b698aff6e3b82078a523402c94eb67aa2d",
+      "not_passed": [
+        "file-delivery.spec.mjs 两窗口选文件后旧许可请求迟到 · 同一路径保留较新范围",
+        "file-stages.spec.mjs 备份读取失败后取消创建，保留诊断且没有保存"
+      ]
+    },
+    "ordered": {
+      "start": "2027-01-02T06:15:10.005Z",
+      "milliseconds": 102768,
+      "cases": 101,
+      "passed": 101,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "066cf25847fd53c0128d95c96544a8e31bbb56dbd856ba283733f181010595de",
+      "not_passed": []
+    },
+    "green2": {
+      "start": "2027-01-02T06:16:59.954Z",
+      "milliseconds": 63929,
+      "cases": 64,
+      "passed": 64,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "1e894585405e432155490d51fc8eb8bbb249722c45c2f8fd93c8110209db8141",
+      "not_passed": []
+    },
+    "feedback": {
+      "start": "2027-01-02T06:20:11.173Z",
+      "milliseconds": 52970,
+      "cases": 48,
+      "passed": 48,
+      "retries": 0,
+      "skipped": 0,
+      "sha256": "099d4490252c17ca0a9a4d0925ee55b77d1216b5a762fb9e3eef7566aba858cc",
+      "not_passed": []
+    }
+  },
+  "suites": [
+    {
+      "file": "catalog-delivery.spec.mjs",
+      "before_test_sha256": "e06e75f7f30808895446ae1bf2ba99feb5ce1b8ab3c0f3dfceaf4c37d4a966fc",
+      "after_test_sha256": "e06e75f7f30808895446ae1bf2ba99feb5ce1b8ab3c0f3dfceaf4c37d4a966fc",
+      "cases": [
+        {
+          "title": "分类创建回执 · 标签 · 空回执",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 清单 · 缺字段",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 分组 · 错名",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 清单 · 错组",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 标签 · 空版本",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 分组 · 无身份",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执 · 标签 · 未送达",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "创建未送达时离开再返回 · 防止重发，其他分类和后续主动同名创建可用",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "两个分类同名请求待核对 · 按下后换页签不放弃另一请求，分别按原键重放",
+          "before": "timedOut",
+          "after": "passed"
+        },
+        {
+          "title": "清单回执在分类页卸载后损坏 · 原分组已删、清单已改名仍按原键取回",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "新建清单离页后原分组改名被明确拒绝，带回输入并按新选择提交",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "拒绝所选分组后不可重交旧选择 · 等到新目录再允许重选",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "拒绝所选分组后不可重交旧选择 · 已提前刷新，失败后同修订重读",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执迟到 · 切库",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "分类创建回执迟到 · 原库换写入者",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "原始名称回执按 Rust 裁剪边界空白，保留字面 BOM 和内部空格",
+          "before": "passed",
+          "after": "passed"
+        }
+      ]
+    },
+    {
+      "file": "export-facts.spec.mjs",
+      "before_test_sha256": "fc6fa88b3283ac5e12e60b53960292cbcbfa1fcd1ab41e4e28f8ab41f6ce819f",
+      "after_test_sha256": "fc6fa88b3283ac5e12e60b53960292cbcbfa1fcd1ab41e4e28f8ab41f6ce819f",
+      "cases": [
+        {
+          "title": "同一任务的清单改名、备注和步骤变化独立提示，纯移单不冒充内容变化",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "标签改名和删除无需任务写入也会更新预览，限定名和无关标签变化不算修改",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "同为包含规则也能识别规则内容更新，未请求的规则和附件不冒充任务变化",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "同为已完成但时刻变化，切换包含选项不能掩盖新的完成决定",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "移出范围的历史行按当前语言显示原目录限定名和日程，不混用新目录",
+          "before": "failed",
+          "after": "passed"
+        }
+      ]
+    },
+    {
+      "file": "export-validation.spec.mjs",
+      "before_test_sha256": "f9ccde59edc8b87e47f34cbfeb84fa747da5a46add06f8b9f7ca35624a31a966",
+      "after_test_sha256": "f9ccde59edc8b87e47f34cbfeb84fa747da5a46add06f8b9f7ca35624a31a966",
+      "cases": [
+        {
+          "title": "全部导出不沿用上次预览 · 重复成员",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "全部导出不沿用上次预览 · 纳入数量错误",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "全部导出不沿用上次预览 · 未提供排除依据",
+          "before": "passed",
+          "after": "passed"
+        },
+        {
+          "title": "预览的任务身份、归属和比较依据须完整，缺失修订不追加目录查询",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "双重排除也属于核对成员，零项写出仍合法",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "成员不在用户指定范围内 · list",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "成员不在用户指定范围内 · group",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "成员不在用户指定范围内 · selected",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "今天的筛选预览需要日期与截止投影，闰秒原值仍可导出",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "核对附件的独立内容、引用和关联，保留多次引用的同一份字节",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "移出同名项立即更新可见及读屏名称 · 直接移出",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "移出同名项立即更新可见及读屏名称 · 累计选择读取失败后重试",
+          "before": "failed",
+          "after": "passed"
+        }
+      ]
+    },
+    {
+      "file": "file-delivery.spec.mjs",
+      "before_test_sha256": "1398f32212cc983876af06026e5f68ecb1e0bef7845f40a538c44596ebc93bf8",
+      "after_test_sha256": "72576be1b641fabb9df0114d7d015570fc7592182d2bf2055bef8c6a040c002c",
+      "cases": [
+        {
+          "title": "同一文件不能被在途旧决定覆盖 · 许可回程",
+          "before": "timedOut",
+          "after": "passed"
+        },
+        {
+          "title": "同一文件不能被在途旧决定覆盖 · 请求送达前",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "同一文件不能被在途旧决定覆盖 · 已落盘",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "同一文件不能被在途旧决定覆盖 · 另一窗口",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "两个文件交错写入，较新路径保留反馈，较旧结果未知仍能核对",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导出丢回执后重选、取消、切页、重新预览均不能清除核对路径",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "备份回执交付前切页又取消另一选择器 · 成功",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "备份回执交付前切页又取消另一选择器 · 未知",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "另存后关闭重开原详情，保留结果且不串到另一任务 · 成功",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "另存后关闭重开原详情，保留结果且不串到另一任务 · 未知",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "附件另存与 JSON 共用目标保护，结束后可明确覆盖",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "首次发令失联后核销许可，晚到的原命令不能覆盖新文件",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "附件明确拒绝在关闭详情后仍可见，更换目标后保存到正确路径",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "两窗口选文件后旧许可请求迟到 · 同一路径保留较新范围",
+          "before": "timedOut",
+          "after": "passed"
+        },
+        {
+          "title": "两窗口选文件后旧许可请求迟到 · 不同路径分别保存",
+          "before": "timedOut",
+          "after": "passed"
+        },
+        {
+          "title": "已落盘后旧窗口的异常回执不能泄露路径 · 切换工作区",
+          "before": "not_run",
+          "after": "passed"
+        },
+        {
+          "title": "已落盘后旧窗口的异常回执不能泄露路径 · 原工作区换写入者",
+          "before": "not_run",
+          "after": "passed"
+        }
+      ]
+    },
+    {
+      "file": "file-stages.spec.mjs",
+      "before_test_sha256": "603b6459256b75c16ffa1266e2f8fc59695c2cf8352e60837d6db3cb3d30f646",
+      "after_test_sha256": "603b6459256b75c16ffa1266e2f8fc59695c2cf8352e60837d6db3cb3d30f646",
+      "cases": [
+        {
+          "title": "备份预览后取消 · 保留原决定并能按原文件恢复",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "备份预览后选择备份… · 保留原决定并能按原文件恢复",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "备份预览后创建备份… · 保留原决定并能按原文件恢复",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "保存 JSON 选择器失败 · 原预览可再次保存，不再读取预览",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "附件选择器失败 · 添加可直接重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "附件选择器失败 · 另存可直接重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入路径显示和选中均保留连续空格",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入选择器失败后仍能按原预览创建副本",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 警告非数组不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 缺少警告不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 缺少摘要不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 有任务没有清单不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 完成数超出任务数不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "导入预览回执 · 附件与文件数矛盾不发起作业，原文件可重试",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "勾选仍在核对时普通导出说明全部范围，核对完成后可仅导出已选",
+          "before": "failed",
+          "after": "passed"
+        },
+        {
+          "title": "备份读取失败后取消创建，保留诊断且没有保存",
+          "before": "failed",
+          "after": "passed"
+        }
+      ]
+    }
+  ]
+}

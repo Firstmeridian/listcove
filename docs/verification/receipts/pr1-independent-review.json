@@ -1,0 +1,731 @@
+{
+  "date": "2026-12-10",
+  "environment": "macOS 26.1 arm64, Chromium Playwright build 1223, WKWebView, Rust form_driver, isolated temporary workspaces",
+  "versions": {
+    "current": {
+      "commit": "6f938c9fa4f76e66a0007ba2faa76fd8590d094c",
+      "driver_sha256": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+      "frontend_sha256": "40e1fb7e0cfee0f6971e3edadd911adca1016c139bb868abb356b1933b862301"
+    },
+    "previous": {
+      "commit": "45aa1fcfcabcb21a7c6d148924e41f246974f82c",
+      "driver_sha256": "9e149b0ce6f6fce7312bd2dd13165b6407db4448eb3c5c67b802b99118618dab",
+      "frontend_sha256": "dc99a01eafd607a130e30f90d7d5aa9b017b9dfbe568f4d95ee56d237bdc87fe"
+    }
+  },
+  "scope": "Both versions reproduced BUG-0025 through BUG-0034. Examples below use the current version unless marked. Synthetic task IDs and content. No physical network retest.",
+  "checks": {
+    "cargo test --locked -p listcove-core -p listcove-host -p listcove-lan -- --include-ignored --test-threads=1 --nocapture": 52,
+    "npm run test:ui": 32
+  },
+  "controls": {
+    "stdio_MCP_50_tasks_256_scalar_key": {
+      "driver": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+      "rejected_last_item": {
+        "bytes": 13130387,
+        "code": "command_rejected",
+        "new_rows": 0,
+        "heads_changed": false
+      },
+      "accepted_bytes": 13130359,
+      "alternate_encoding_bytes": 7353651,
+      "same_session_after_parse_error": true,
+      "distinct_unicode_keys": 2,
+      "verified_task_bodies": 50,
+      "rows": 52,
+      "receipts": {
+        "create_tasks": 3,
+        "update_task": 1
+      },
+      "original_ids_replayed": true,
+      "subsequent_edit_preserved": true,
+      "unchanged_heads_on_replay": true
+    },
+    "file_replaced_after_preview": {
+      "name": "import",
+      "first": "file changed since preview",
+      "second": "文件中的 warnings 必须是字符串数组。请修正后重新选择文件。",
+      "reopened": 1
+    },
+    "replica_and_restore": {
+      "attachments": 3,
+      "branches": 3,
+      "distinct_blobs": 2,
+      "duplicate_deliveries_per_order": 3,
+      "instance_edits": [
+        "title",
+        "notes",
+        "planned_date"
+      ],
+      "old_source_records": 126,
+      "orders": 6,
+      "reimport_extended_series_total_tasks": 7,
+      "reopen_heads_and_rows_equal": true,
+      "restored_exact": true,
+      "restored_reimport_source_records": 127,
+      "steps": 3
+    }
+  },
+  "BUG-0025": {
+    "actions_and_restart_both_builds": [
+      {
+        "case": "restore_new_deletion",
+        "visible": "原稿",
+        "queued": "后来删除的版本",
+        "explicitStaleVersionRejected": true,
+        "click": {
+          "op": "restore_task",
+          "hasExpectedVersion": false,
+          "result": "ok"
+        },
+        "after": {
+          "title": "后来删除的版本",
+          "notes": "保留备注",
+          "deleted": false
+        }
+      },
+      {
+        "case": "delete_task",
+        "visible": "确认时版本",
+        "latest": "另一窗口已保存",
+        "explicitStaleVersionRejected": true,
+        "click": {
+          "op": "delete_task",
+          "hasExpectedVersion": false,
+          "result": "ok"
+        },
+        "after": {
+          "title": "另一窗口已保存",
+          "notes": "保留后改备注",
+          "deleted": true
+        },
+        "laterInHistory": true
+      },
+      {
+        "case": "restore_field",
+        "visible": "确认时版本",
+        "latest": "另一窗口已保存",
+        "explicitStaleVersionRejected": true,
+        "click": {
+          "op": "restore_field",
+          "hasExpectedVersion": false,
+          "result": "ok"
+        },
+        "after": {
+          "title": "最初标题",
+          "notes": "保留后改备注",
+          "deleted": false
+        },
+        "laterInHistory": true
+      },
+      {
+        "case": "set_task_completed",
+        "visible": "确认时版本",
+        "latest": "另一窗口已保存",
+        "explicitStaleVersionRejected": true,
+        "click": {
+          "op": "set_task_completed",
+          "hasExpectedVersion": true,
+          "result": "Error: stale_version"
+        },
+        "after": {
+          "title": "另一窗口已保存",
+          "notes": "保留后改备注",
+          "deleted": false
+        },
+        "laterInHistory": true
+      }
+    ]
+  },
+  "BUG-0026": {
+    "list_without_added_delay": {
+      "6f938c9": {
+        "time_after_pending_ms": [
+          39,
+          39,
+          38
+        ],
+        "wrong_task_after_restart": 3,
+        "first": {
+          "a": "dd761e82-c507-46e7-91f4-a53279e4930e",
+          "b": "523e631e-2963-4c3a-a1f5-6d90c39b02af",
+          "target": "523e631e-2963-4c3a-a1f5-6d90c39b02af",
+          "opened": "dd761e82-c507-46e7-91f4-a53279e4930e",
+          "during": "…",
+          "msSincePending": 39,
+          "wrong": true,
+          "actual": "dd761e82-c507-46e7-91f4-a53279e4930e"
+        }
+      },
+      "45aa1fc": {
+        "time_after_pending_ms": [
+          38,
+          39,
+          40
+        ],
+        "wrong_task_after_restart": 3,
+        "first": {
+          "a": "9fc39c85-5379-4273-b092-9aee8b4344b4",
+          "b": "7482b35c-58b3-4108-bf34-e8dfaf5ddd8c",
+          "target": "7482b35c-58b3-4108-bf34-e8dfaf5ddd8c",
+          "opened": "9fc39c85-5379-4273-b092-9aee8b4344b4",
+          "during": "…",
+          "msSincePending": 38,
+          "wrong": true,
+          "actual": "9fc39c85-5379-4273-b092-9aee8b4344b4"
+        }
+      }
+    },
+    "calendar_held_reply": {
+      "name": "calendar",
+      "selected": "day-2026-12-10",
+      "latestMatchesB": true,
+      "openedA": true,
+      "displayed": "2026-12-11"
+    },
+    "reopen": {
+      "name": "calendar-reopen",
+      "originalA": "当天编辑",
+      "targetB": ""
+    },
+    "controls_after_refresh": [
+      {
+        "name": "no-delay-calendar",
+        "aNotes": "",
+        "bNotes": "目标"
+      },
+      {
+        "name": "no-delay-list",
+        "aNotes": "",
+        "bNotes": "目标"
+      }
+    ]
+  },
+  "BUG-0027": [
+    {
+      "name": "active-group",
+      "groupStatus": "单窗口组\n1 个清单",
+      "includeDeleted": false,
+      "unassignedId": "2db92fcc-6469-485c-b949-28f4e47e00ad",
+      "currentId": "e383ca15-ae5d-43c8-b59e-8ffb9c5d48c0",
+      "exported": [
+        "2db92fcc-6469-485c-b949-28f4e47e00ad",
+        "e383ca15-ae5d-43c8-b59e-8ffb9c5d48c0"
+      ],
+      "containsUnassigned": true,
+      "exportedLists": [
+        {
+          "name": "在组内",
+          "deleted": false
+        },
+        {
+          "name": "原成员",
+          "deleted": true
+        }
+      ],
+      "sha256": "b1615ba819cb9da7786268a85b7d27d8ddf68e813f33f954accb8a9d1803b5de"
+    },
+    {
+      "name": "two-windows-list",
+      "visibleAfter": {
+        "id": "inbox",
+        "name": "收集箱"
+      },
+      "deletedScope": "31e10d1b-ebe3-467d-97bd-dcd6468c33d1",
+      "oldScope": "31e10d1b-ebe3-467d-97bd-dcd6468c33d1",
+      "actualScope": "31e10d1b-ebe3-467d-97bd-dcd6468c33d1",
+      "inboxTask": "48bbf52b-8c12-49ec-8a1f-1b73cb5f0cfb",
+      "otherTask": "67c999b8-c7b8-4972-8cd6-2af1b349a310",
+      "exported": [
+        "67c999b8-c7b8-4972-8cd6-2af1b349a310"
+      ],
+      "exportedAfterReentering": [
+        "48bbf52b-8c12-49ec-8a1f-1b73cb5f0cfb"
+      ],
+      "sha256": "8b6edb4d49cf38b25440a31d1be6eaf7802f575adc7f675b0a26cc4dc4932c01"
+    },
+    {
+      "name": "two-windows-group",
+      "visibleAfter": {
+        "id": "",
+        "name": "选择分组"
+      },
+      "deletedScope": "fe332dd8-efe7-458a-89f1-2b0871e761a6",
+      "oldScope": "fe332dd8-efe7-458a-89f1-2b0871e761a6",
+      "actualScope": "fe332dd8-efe7-458a-89f1-2b0871e761a6",
+      "inboxTask": "7641166b-000a-4f03-9483-1be35117ead4",
+      "otherTask": "807d72bc-9016-4d96-a42d-bf979b87df3d",
+      "exported": [
+        "807d72bc-9016-4d96-a42d-bf979b87df3d"
+      ],
+      "exportedAfterReentering": [
+        "7641166b-000a-4f03-9483-1be35117ead4"
+      ],
+      "sha256": "2236511126e475490ffa7329cc991aee32428ee6cc6153063d646d5850d0aad7"
+    }
+  ],
+  "time_zone_checks": {
+    "method": "Chromium via timezone emulation; calendar in WKWebView via system-zone selector override, explicit Intl time-zone conversions and month filtering by Rust unmodified. Independent native projection check uses no overrides. No machine setting changed.",
+    "inputs": [
+      "2016-12-31T23:59:60Z",
+      "2026-03-08T06:59:59.999999999Z",
+      "2026-03-08t07:00:00z",
+      "2026-11-01T05:30:31Z",
+      "2026-11-01T06:30:45Z",
+      "2026-01-01T05:46:02+05:45",
+      "2016-12-31"
+    ],
+    "matrix": {
+      "zones": 18,
+      "times": 108,
+      "unchanged_on_restart": 126,
+      "leap_days_ok": 18,
+      "minute_differences_vs_os_2026f": [
+        {
+          "at": "2026-11-01T05:30:31Z",
+          "system": "2026-11-01T05:30",
+          "chromium": "2026-11-01T06:30"
+        },
+        {
+          "at": "2026-11-01T06:30:45Z",
+          "system": "2026-11-01T06:30",
+          "chromium": "2026-11-01T07:30"
+        }
+      ],
+      "gaps": [
+        {
+          "probe": "gap",
+          "zone": "America/New_York",
+          "invalid": "2026-03-08T02:30",
+          "unchanged": true,
+          "valid": "2026-03-08T03:30",
+          "value": {
+            "at": "2026-03-08T07:30:00.000Z",
+            "timezone": "America/New_York"
+          }
+        },
+        {
+          "probe": "gap",
+          "zone": "Australia/Lord_Howe",
+          "invalid": "2026-10-04T02:15",
+          "unchanged": true,
+          "valid": "2026-10-04T02:30",
+          "value": {
+            "at": "2026-10-03T15:30:00.000Z",
+            "timezone": "Australia/Lord_Howe"
+          }
+        }
+      ],
+      "leap_minutes": {
+        "UTC": "2016-12-31T23:59",
+        "Asia/Hong_Kong": "2017-01-01T07:59",
+        "Europe/London": "2016-12-31T23:59",
+        "Europe/Berlin": "2017-01-01T00:59",
+        "America/New_York": "2016-12-31T18:59",
+        "America/Los_Angeles": "2016-12-31T15:59",
+        "America/St_Johns": "2016-12-31T20:29",
+        "Pacific/Marquesas": "2016-12-31T14:29",
+        "Asia/Kathmandu": "2017-01-01T05:44",
+        "Asia/Kolkata": "2017-01-01T05:29",
+        "Australia/Eucla": "2017-01-01T08:44",
+        "Australia/Lord_Howe": "2017-01-01T10:59",
+        "Pacific/Chatham": "2017-01-01T13:44",
+        "Pacific/Kiritimati": "2017-01-01T13:59",
+        "Pacific/Pago_Pago": "2016-12-31T12:59",
+        "Pacific/Apia": "2017-01-01T13:59",
+        "America/Santiago": "2016-12-31T20:59",
+        "Africa/Casablanca": "2016-12-31T23:59"
+      }
+    },
+    "minute_difference_zone": "Africa/Casablanca"
+  },
+  "BUG-0028": {
+    "edited_before_change": {
+      "probe": "live-change",
+      "variant": "before-change-edit",
+      "before": {
+        "label": "提醒时间 · America/New_York",
+        "alarm": "2026-12-10T15:30",
+        "due": "2026-12-10T15:00"
+      },
+      "after": {
+        "label": "提醒时间 · Asia/Hong_Kong",
+        "alarm": "2026-12-10T15:30",
+        "due": "2026-12-10T15:00"
+      },
+      "stored": {
+        "notes": "retain edits",
+        "reminder": {
+          "at": "2026-12-10T07:30:00.000Z",
+          "timezone": "Asia/Hong_Kong"
+        },
+        "due": {
+          "at": "2026-12-10T20:00:00Z",
+          "timezone": "UTC"
+        }
+      },
+      "reopened": {
+        "alarm": "2026-12-10T15:30",
+        "due": "2026-12-11T04:00"
+      },
+      "initialZone": "America/New_York",
+      "destination": "Asia/Hong_Kong"
+    },
+    "notes_only_current": {
+      "notes": "retain edits",
+      "reminder": {
+        "at": "2026-12-10T20:00:00Z",
+        "timezone": "UTC"
+      },
+      "due": {
+        "at": "2026-12-10T20:00:00Z",
+        "timezone": "UTC"
+      }
+    },
+    "notes_only_previous": {
+      "notes": "retain edits",
+      "reminder": {
+        "at": "2026-12-10T07:00:00.000Z",
+        "timezone": "Asia/Hong_Kong"
+      },
+      "due": {
+        "at": "2026-12-10T07:00:00.000Z",
+        "timezone": "Asia/Hong_Kong"
+      }
+    },
+    "separate_fold_risk": {
+      "probe": "fold",
+      "original": {
+        "at": "2026-11-01T06:30:00Z",
+        "timezone": "America/New_York"
+      },
+      "dueInputBefore": "2026-11-01T01:30",
+      "dueInputAfter": "2026-11-01T01:45",
+      "stored": {
+        "at": "2026-11-01T05:45:00.000Z",
+        "timezone": "America/New_York"
+      },
+      "changedMinutes": -45,
+      "unchangedReminder": {
+        "at": "2026-11-01T06:30:00Z",
+        "timezone": "America/New_York"
+      }
+    }
+  },
+  "BUG-0029": {
+    "native_projection": {
+      "browser": "Asia/Hong_Kong",
+      "macOS": "26.1",
+      "systemTzdb": "2026f",
+      "rustTzdb": "chrono-tz 0.10.4, 2025b",
+      "candidate": {
+        "host": "42c7fcc41497d93240d90fd003e5d3a625deb831387cb54495c580479412dde4",
+        "checked": 21,
+        "mismatch": [
+          {
+            "zone": "Africa/Casablanca",
+            "at": "2026-11-30T23:30:00Z",
+            "wkwebview": "2026-11-30",
+            "rust": "2026-12-01",
+            "November": false,
+            "December": true
+          }
+        ]
+      },
+      "control": {
+        "host": "9e149b0ce6f6fce7312bd2dd13165b6407db4448eb3c5c67b802b99118618dab",
+        "checked": 21,
+        "mismatch": [
+          {
+            "zone": "Africa/Casablanca",
+            "at": "2026-11-30T23:30:00Z",
+            "wkwebview": "2026-11-30",
+            "rust": "2026-12-01",
+            "November": false,
+            "December": true
+          }
+        ]
+      }
+    },
+    "month_queries_and_display": {
+      "queries": [
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-10",
+            "timezone": "Africa/Casablanca"
+          },
+          "titles": [
+            "November-control",
+            "month-end",
+            "December-control"
+          ]
+        },
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-10",
+            "timezone": "Africa/Casablanca",
+            "dimension": "due",
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "titles": [
+            "November-control"
+          ]
+        },
+        {
+          "q": {
+            "view": "all",
+            "sort": "created",
+            "today": "2026-12-10",
+            "timezone": "Africa/Casablanca",
+            "dimension": "due",
+            "from": "2026-12-01",
+            "to": "2026-12-31"
+          },
+          "titles": [
+            "month-end",
+            "December-control"
+          ]
+        }
+      ],
+      "errors": [],
+      "realZone": "Asia/Hong_Kong",
+      "requestedZone": "Africa/Casablanca",
+      "list": [
+        "November-control\n收集箱\n截止 2026年11月30日\n",
+        "month-end\n收集箱\n截止 2026年11月30日\n",
+        "December-control\n收集箱\n截止 2026年12月1日\n"
+      ],
+      "november": {
+        "day": "2026-11-30",
+        "selected": "true",
+        "aria": "2026年11月30日 · 1",
+        "rows": [
+          "November-control"
+        ],
+        "visibleCounts": [
+          [
+            "day-2026-11-30",
+            "1"
+          ]
+        ],
+        "header": "2026年11月30日"
+      },
+      "december": {
+        "day": "2026-12-01",
+        "selected": "true",
+        "aria": "2026年12月1日 · 1",
+        "rows": [
+          "December-control"
+        ],
+        "visibleCounts": [
+          [
+            "day-2026-12-01",
+            "1"
+          ]
+        ],
+        "header": "2026年12月1日"
+      }
+    }
+  },
+  "BUG-0030": {
+    "probe": "apia-same-name",
+    "listings": [
+      "同名提醒\n收集箱\n计划 2011年12月31日\n截止 2011年12月31日",
+      "同名提醒\n收集箱\n计划 2011年12月31日\n截止 2011年12月31日"
+    ],
+    "labels": [
+      {
+        "date": "2011-12-30",
+        "cell": "30\n1",
+        "aria": "2011年12月31日 · 1",
+        "header": "截止日期\n2011年12月31日\n添加任务",
+        "dueControl": "2011-12-30"
+      },
+      {
+        "date": "2011-12-31",
+        "cell": "31\n1",
+        "aria": "2011年12月31日 · 1",
+        "header": "截止日期\n2011年12月31日\n添加任务",
+        "dueControl": "2011-12-31"
+      }
+    ],
+    "saved": [
+      {
+        "sameId": true,
+        "due": "2011-12-30",
+        "notes": "ID check 30"
+      },
+      {
+        "sameId": true,
+        "due": "2011-12-31",
+        "notes": "ID check 31"
+      }
+    ]
+  },
+  "BUG-0031": {
+    "step_complete": {
+      "candidates": [
+        null,
+        {
+          "completed": true,
+          "title": "Ship"
+        }
+      ],
+      "conflicts_after_adding_same_title": null,
+      "extra_edit_before_delete": false,
+      "restore_step_error": "unknown_field: step.b9a49548-fdf4-45b2-a60f-aefb43cde103",
+      "retry_remove_error": null,
+      "retry_set_error": null,
+      "same_after_reopen": true,
+      "visible_steps": [
+        {
+          "completed": true,
+          "id": "b9a49548-fdf4-45b2-a60f-aefb43cde103",
+          "title": "Ship"
+        }
+      ]
+    },
+    "step_delete": {
+      "candidates": [
+        {
+          "completed": true,
+          "title": "Ship"
+        },
+        null
+      ],
+      "conflicts_after_adding_same_title": [
+        {
+          "completed": true,
+          "title": "Ship"
+        },
+        null
+      ],
+      "extra_edit_before_delete": true,
+      "restore_step_error": "unknown_field: step.ba9a8e0d-527a-495d-b6bd-4c80533dd998",
+      "retry_remove_error": "step_not_found",
+      "retry_set_error": "step_not_found",
+      "same_after_reopen": true,
+      "visible_steps": []
+    }
+  },
+  "BUG-0032": [
+    {
+      "name": "bounded-planned",
+      "userInput": [
+        "2026-12-11",
+        "2026-12-12"
+      ],
+      "matchingList": [
+        "T2",
+        "T3"
+      ],
+      "listSelectionExact": true,
+      "disjoint": [
+        {
+          "day": "2026-12-10",
+          "generated": [
+            "2026-12-11",
+            "2026-12-10"
+          ],
+          "alert": "inverted date interval",
+          "saveAvailable": false
+        },
+        {
+          "day": "2026-12-13",
+          "generated": [
+            "2026-12-13",
+            "2026-12-12"
+          ],
+          "alert": "inverted date interval",
+          "saveAvailable": false
+        }
+      ],
+      "inRangeSingleDay": [
+        "T2"
+      ]
+    },
+    {
+      "name": "bounded-due",
+      "userInput": [
+        "2026-12-11",
+        "2026-12-12"
+      ],
+      "matchingList": [
+        "T1",
+        "T2"
+      ],
+      "listSelectionExact": true,
+      "disjoint": [
+        {
+          "day": "2026-12-10",
+          "generated": [
+            "2026-12-11",
+            "2026-12-10"
+          ],
+          "alert": "inverted date interval",
+          "saveAvailable": false
+        },
+        {
+          "day": "2026-12-13",
+          "generated": [
+            "2026-12-13",
+            "2026-12-12"
+          ],
+          "alert": "inverted date interval",
+          "saveAvailable": false
+        }
+      ],
+      "inRangeSingleDay": [
+        "T2"
+      ]
+    }
+  ],
+  "BUG-0033": {
+    "task": {
+      "deleted": true,
+      "completed": true,
+      "attachments": 1
+    },
+    "duplicate_tag_preview": {
+      "ok": {
+        "digest": "868cb3a284c75de00fea8c8d6a7428ca994130d3beffc2ce978e2216ab56acaa",
+        "files": 1,
+        "groups": 0,
+        "lists": 1,
+        "tags": 1,
+        "tasks": 1,
+        "warnings": [
+          "snapshot_without_history_conflicts_or_views"
+        ]
+      }
+    },
+    "validity_error": "duplicate_tag",
+    "revision_unchanged": true,
+    "after_repair": 1
+  },
+  "BUG-0034": {
+    "input": {
+      "deleted": true,
+      "completed": true,
+      "attachments": 1
+    },
+    "report": {
+      "digest": "01185ef66ad29546c2cd470393a6841ca62cd7c64eb49e1df7c51e121730e335",
+      "files": 1,
+      "groups": 0,
+      "lists": 1,
+      "tags": 0,
+      "tasks": 1,
+      "warnings": [
+        "snapshot_without_history_conflicts_or_views"
+      ]
+    },
+    "preview": "[file]\n\n1 项任务 · 1 个清单 · 0 个标签\n\nsnapshot_without_history_conflicts_or_views\n\n导入为副本",
+    "unchanged_revision": true
+  }
+}

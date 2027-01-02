@@ -139,8 +139,11 @@ test("分类草稿、提交失败、中文输入与重启", async ({ app }) => {
   await page.locator("#quick-title").fill("超".repeat(1000));
   await draftCategory(q, "所属清单", "项目 A");
   await draftCategory(q, "标签", "核对");
+  const refused = app.observeReply("save_task");
   await q.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(q.getByRole("alert")).toContainText("title");
+  await expect(refused).rejects.toThrow("invalid_field: title");
+  await expect(q.getByRole("alert")).toContainText("标题过长，请缩短后再保存");
+  await expect(page.locator("#quick-title")).toHaveValue("超".repeat(1000));
   expect((await call("snapshot")).tags).toHaveLength(0);
   expect((await call("snapshot")).lists).toHaveLength(1);
   await page.locator("#quick-title").fill("从界面写入");

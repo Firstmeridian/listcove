@@ -127,22 +127,76 @@ test("a raw or mismatched response cannot open the editor or advance its basis",
     { ...row, reminder: { at: "now", timezone: "UTC" } },
   ])
     assert.throws(() => readResult(read, invalid), /invalid_task_detail/);
+  const saved = { ...row, notes: input.task.notes };
+  assert.equal(saveResult(input, saved).kind, "saved");
+  assert.throws(() => saveResult(input, row), /invalid_save_receipt/);
   for (const key of Object.keys(raw)) {
-    const copy = { ...row };
+    const copy = { ...saved };
     delete copy[key];
     assert.throws(() => readResult(read, copy), /invalid_task_detail/, key);
     assert.throws(() => saveResult(input, copy), /invalid_save_receipt/, key);
   }
   for (const invalid of [
-    { ...row, id: "wrong" },
-    { ...row, attachments: [{}] },
-    { ...row, steps: [false] },
-    { ...row, conflicts: { title: 3 } },
+    { ...saved, id: "wrong" },
+    { ...saved, attachments: [{}] },
+    { ...saved, steps: [false] },
+    { ...saved, conflicts: { title: 3 } },
   ]) {
     assert.throws(() => readResult(read, invalid));
     assert.throws(() => saveResult(input, invalid));
     assert.throws(() => extensionResult(basis, invalid));
   }
+});
+
+test("a complete save receipt must match the fields that were submitted", () => {
+  const task = {
+    title: "Submitted",
+    list_id: "L2",
+    priority: "important",
+    planned_date: "2027-01-01",
+    due: { date: "2027-01-03" },
+    reminder: { at: "2027-01-02T16:00:00.000Z", timezone: "UTC" },
+    notes: "submitted notes",
+  };
+  const request = { ...input, task };
+  const delta = { ...input, task: { add_tags: ["new"], remove_tags: ["old"] } };
+  const linked = { ...row, tag_ids: ["new", "other"] };
+  assert.equal(saveResult(delta, linked).kind, "saved");
+  for (const tag_ids of [["old", "new"], ["other"], ["new", "new"]]) {
+    assert.throws(
+      () => saveResult(delta, { ...row, tag_ids }),
+      /invalid_save_receipt/,
+    );
+  }
+  const create = {
+    ...delta,
+    id: undefined,
+    task: { title: row.title, add_tags: ["new"] },
+  };
+  assert.throws(() => saveResult(create, linked), /invalid_save_receipt/);
+  const withDraft = { ...create, new_tags: [{ name: "Draft" }] };
+  assert.equal(saveResult(withDraft, linked).kind, "saved");
+  assert.throws(
+    () => saveResult(withDraft, { ...linked, tag_ids: ["new"] }),
+    /invalid_save_receipt/,
+  );
+  const accepted = { ...row, ...task };
+  assert.equal(saveResult(request, accepted).kind, "saved");
+  for (const key of Object.keys(task))
+    assert.throws(
+      () => saveResult(request, { ...accepted, [key]: row[key] }),
+      /invalid_save_receipt/,
+      key,
+    );
+  for (const fields of [
+    { deleted: true },
+    { reminder: { ...task.reminder, timezone: "Asia/Hong_Kong" } },
+    { due: task.reminder },
+  ])
+    assert.throws(
+      () => saveResult(request, { ...accepted, ...fields }),
+      /invalid_save_receipt/,
+    );
 });
 
 test("only confirmed deletions can remove a tag from either side of an edit", () => {

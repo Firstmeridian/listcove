@@ -6,6 +6,7 @@ import type {
   CivilTime,
   EditorTimes,
   Lang,
+  ListQualifier,
   Query,
   StoredCategory,
   Task,
@@ -53,7 +54,7 @@ export type SaveInput = SaveBody &
     idempotency_key: string;
     expected_lists?: {
       lang: Lang;
-      items: Record<string, { name: string } | null>;
+      items: Record<string, { name: string; qualifier?: ListQualifier } | null>;
     };
     expected_tags?: Record<string, CategoryEvidence>;
   };
@@ -202,9 +203,36 @@ export function readResult(input: ReadInput, value: unknown): Detail {
 export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
   if (
     !taskRow(value) ||
+    value.deleted ||
     (input.id && value.id !== input.id) ||
-    (input.task.list_id && input.task.list_id !== value.list_id) ||
-    (input.task.title && input.task.title !== value.title)
+    (["list_id", "title", "notes", "priority", "planned_date"] as const).some(
+      (field) =>
+        input.task[field] !== undefined && input.task[field] !== value[field],
+    ) ||
+    (["due", "reminder"] as const).some((field) => {
+      const sent = input.task[field],
+        got = value[field];
+      if (sent === undefined) return false;
+      if (!sent || !got) return sent !== got;
+      return "date" in sent
+        ? !("date" in got) || sent.date !== got.date
+        : !("at" in got) ||
+            sent.at !== got.at ||
+            sent.timezone !== got.timezone;
+    })
+  )
+    throw Error("invalid_save_receipt");
+  // Only submitted links are known for edits. Unrelated links may have
+  // changed. A new task has no other source of associations.
+  const added = input.task.add_tags ?? [];
+  const tags = new Set(value.tag_ids);
+  const requested = added.length + input.new_tags.length;
+  if (
+    tags.size !== value.tag_ids.length ||
+    tags.size < requested ||
+    (!input.id && tags.size !== requested) ||
+    added.some((id) => !tags.has(id)) ||
+    input.task.remove_tags?.some((id) => tags.has(id))
   )
     throw Error("invalid_save_receipt");
   return { kind: "saved", input, task: value };

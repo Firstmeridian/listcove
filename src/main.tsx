@@ -64,6 +64,7 @@ import { TaskViewHelp } from "./page-help";
 import { Modal } from "./controls";
 import { ClockNotice, DesktopTime } from "./desktop-time";
 import { Editor } from "./editor";
+import { SaveFeedback, SaveInbox, type RecoveredSave } from "./save-feedback";
 import { getTask, type Detail } from "./task-command";
 import {
   applyCommit,
@@ -186,6 +187,7 @@ function PendingTaskChecks({
 }
 
 type Draft = {
+  recovery?: RecoveredSave;
   checkOnly?: boolean;
   session: number;
   detached?: EditorSnapshot;
@@ -439,6 +441,7 @@ function Workspace({
     data ? scopeOwner(data) : undefined,
   );
   const categoryCreations = useMemo(() => new CategoryCreations(), [workspace]);
+  const inbox = useMemo(() => new SaveInbox(), [workspace]);
   const outputs = useMemo(() => new FileOutputs(), [workspace]);
   const board = useBoardWrites(workspace, refresh);
   const taskRead = useTaskRead(
@@ -976,6 +979,22 @@ function Workspace({
             )}
           </div>
           <div className="workspace-status">
+            <SaveFeedback
+              key={workspace}
+              inbox={inbox}
+              refresh={refresh}
+              restore={(recovery) => {
+                if (
+                  sameWorkspace(latestMeta.current, data) &&
+                  !latestDetail.current
+                )
+                  openDetail({
+                    id: recovery.draft.input.id,
+                    recovery,
+                    fromCreation: true,
+                  });
+              }}
+            />
             {selectionFaults.size > 0 && (
               <SelectionNotice
                 failures={selectionFaults}
@@ -1171,6 +1190,7 @@ function Workspace({
                   <CategoryLabels.Provider value={previous?.labels ?? labels}>
                     <Editor
                       key={(previous?.workspace ?? workspace) + quickId}
+                      inbox={inbox}
                       snapshot={previous?.data ?? data}
                       defaultList={previous ? previous.list : list}
                       quick
@@ -1367,6 +1387,8 @@ function Workspace({
                       <CategoryLabels.Provider value={modalLabels}>
                         <Editor
                           key={detail.session}
+                          inbox={inbox}
+                          recovery={detail.recovery}
                           checkOnly={detail.checkOnly}
                           snapshot={detail.detached ?? data}
                           detached={!!detail.detached}
@@ -1378,23 +1400,13 @@ function Workspace({
                           due={detail.due}
                           close={closeDetail}
                           refresh={refreshDetail}
-                          saved={(version, ordinary) => {
+                          saved={(version) => {
                             if (sameWorkspace(latestMeta.current, data)) {
                               if (
                                 latestDetail.current?.session === detail.session
                               )
                                 saved();
-                              // Keep the ordinary-save acknowledgement promised
-                              // after Escape, without attributing it to the open draft.
-                              else if (ordinary)
-                                setMessage(
-                                  (current) =>
-                                    current ||
-                                    t(
-                                      "上一笔编辑 · 本机已保存",
-                                      "Previous edit saved on this device",
-                                    ),
-                                );
+                              else if (!detail.id) refresh();
                             }
                             finishDetail({ version });
                           }}

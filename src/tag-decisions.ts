@@ -12,8 +12,11 @@ export function useTagDecisions(
   selected: string[],
   drafts: Category[],
   lookup: Lookup,
+  recovered?: Record<string, CategoryEvidence>,
 ) {
-  const [observed, setObserved] = useState<Observed>(new Map());
+  const [observed, setObserved] = useState<Observed>(
+    () => new Map(Object.entries(recovered ?? {})),
+  );
   const delta = useMemo(() => {
     const saved = new Set(original);
     const checked = new Set(selected);

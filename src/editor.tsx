@@ -20,6 +20,16 @@ import {
   useCategoryLabels,
 } from "./category-labels";
 import { useTagDecisions } from "./tag-decisions";
+import { displayValue, historyLabels } from "./task-history";
+import {
+  recoverDraft,
+  refusalText,
+  sameCreation,
+  saveFailure,
+  type ClosedDraft,
+  type RecoveredSave,
+  type SaveInbox,
+} from "./save-feedback";
 import { useActivation } from "./activation";
 import { zoneLabel } from "./zone-picker";
 import {
@@ -35,8 +45,6 @@ import {
 } from "./controls";
 import {
   available,
-  errorMessage,
-  isRefusal,
   trimName,
   useClock,
   useLanguage,
@@ -110,6 +118,8 @@ function partialDates(form: HTMLFormElement | null) {
 }
 
 type Props = {
+  inbox?: SaveInbox;
+  recovery?: RecoveredSave;
   snapshot: EditorSnapshot;
   task?: Detail;
   readFailed?: boolean;
@@ -133,6 +143,8 @@ type Props = {
   refresh: Refresh;
 };
 export function Editor({
+  inbox,
+  recovery,
   snapshot,
   task,
   readFailed = false,
@@ -154,6 +166,18 @@ export function Editor({
     lang = useLanguage(),
     formatDate = useDate();
   const [original, setOriginal] = useState(task);
+  const [restored] = useState(() =>
+    recovery
+      ? recoverDraft(recovery.draft, task, snapshot.catalog.deleted)
+      : undefined,
+  );
+  const initial = restored?.intent;
+  const [reviewDraft, setReviewDraft] = useState(!!restored?.review);
+  // A loading or failed read must leave the recovery action available.
+  // Only this mounted editor takes over the failed attempt's draft.
+  useLayoutEffect(() => {
+    if (recovery) inbox?.dismiss(recovery);
+  }, [inbox, recovery]);
   const drafts = useExtraDrafts(snapshot.workspace_id, original?.id);
   const { pending: pendingExtra, setPending: setPendingExtra } = drafts;
   const [savedInPlace, setSavedInPlace] = useState(false),
@@ -166,8 +190,8 @@ export function Editor({
     : hasStep
       ? t("步骤尚未保存", "The step is unsaved")
       : "";
-  const [title, setTitle] = useState(original?.title ?? ""),
-    [notes, setNotes] = useState(original?.notes ?? "");
+  const [title, setTitle] = useState(initial?.title ?? original?.title ?? ""),
+    [notes, setNotes] = useState(initial?.notes ?? original?.notes ?? "");
   const pageList = defaultList ?? "inbox";
   const { day, zone, system, switching, failure } = useClock();
   const defaults = useMemo(
@@ -179,15 +203,21 @@ export function Editor({
     }),
     [pageList, quickView, day, switching, failure],
   );
-  const [chosenList, setChosenList] = useState(original?.list_id),
+  const [chosenList, setChosenList] = useState(
+      initial?.list_id ?? original?.list_id,
+    ),
     [quickDefaults, setQuickDefaults] = useState(defaults),
-    [chosenTags, setTags] = useState(original?.tag_ids ?? []);
-  const [newLists, setNewLists] = useState<Category[]>([]),
-    [newTags, setNewTags] = useState<Category[]>([]);
+    [chosenTags, setTags] = useState(
+      initial?.tag_ids ?? original?.tag_ids ?? [],
+    );
+  const [newLists, setNewLists] = useState<Category[]>(
+      restored?.newLists ?? [],
+    ),
+    [newTags, setNewTags] = useState<Category[]>(restored?.newTags ?? []);
   // Candidate names live with this editor, even when quick add unmounts
   // its pickers. Only confirmed choices can pin the list or enter a save.
-  const listName = useState(""),
-    tagName = useState("");
+  const listName = useState(initial?.categoryNames[0] ?? ""),
+    tagName = useState(initial?.categoryNames[1] ?? "");
   const pendingNames = !!(listName[0] || tagName[0]);
   // A normal task save does not consume any of these independent inputs.
   // Empty string means a partially filled native date. Null is an explicit
@@ -295,26 +325,36 @@ export function Editor({
     tags,
     newTags,
     labels.tagEvidence,
+    restored?.input.expected_tags,
   );
   const [checkSource, setCheckSource] = useState(false);
   // Explicit false and "" override a prefilled star or date. Keep defaults
   // outside the draft so that simply opening Quick Add never pins a view.
   const [chosenImportant, setImportant] = useState(
-    quick ? undefined : original?.priority === "important",
+    quick
+      ? undefined
+      : (initial?.priority ?? original?.priority === "important"),
   );
   const [chosenPlan, setPlan] = useState(
-    quick ? undefined : (original?.planned_date ?? planned ?? ""),
+    quick
+      ? undefined
+      : (initial?.planned_date ?? original?.planned_date ?? planned ?? ""),
   );
   const originalDue = original?.due ?? null,
     timedDue = originalDue && "at" in originalDue ? originalDue : null;
-  const [dueMode, setDueMode] = useState(timedDue ? "time" : "date");
+  const [dueMode, setDueMode] = useState(
+    initial?.due?.[0] ?? (timedDue ? "time" : "date"),
+  );
   const [dueDate, setDueDate] = useState(
-    originalDue && "date" in originalDue ? originalDue.date : (due ?? ""),
+    initial?.due?.[1] ??
+      (originalDue && "date" in originalDue ? originalDue.date : (due ?? "")),
   );
   const initialTimes = original?.editor_times;
-  const [dueField, setDueField] = useState(() => timeField(original, "due")),
-    [alarmField, setAlarmField] = useState(() =>
-      timeField(original, "reminder"),
+  const [dueField, setDueField] = useState(
+      () => restored?.dueField ?? timeField(original, "due"),
+    ),
+    [alarmField, setAlarmField] = useState(
+      () => restored?.alarmField ?? timeField(original, "reminder"),
     );
   const dueTime = dueField.local,
     reminder = alarmField.local;
@@ -376,11 +416,21 @@ export function Editor({
   const [expanded, setExpanded] = useState(!quick),
     [advanced, setAdvanced] = useState(!quick),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(() =>
+      recovery ? refusalText(recovery.reason, !recovery.draft.input.id, t) : "",
+    );
+  const flight = useRef<ClosedDraft | undefined>(undefined);
+  const [duplicate, setDuplicate] = useState<{
+    prior: SaveInput;
+    proposed: SaveInput;
+  }>();
+  const addingAnother = useRef(false);
   const inputLocked = busy || pendingExtra === "close";
   // A dismissal can race a write that changes list membership. Until the
   // receipt arrives, only a fresh read can vouch for the old entry.
   function close() {
+    if (!detached && flight.current) inbox?.park(flight.current, "pending");
+    else if (!detached && retry) inbox?.abandon(retry.input);
     dismiss(
       busy ||
         pendingExtra === "close" ||
@@ -390,6 +440,20 @@ export function Editor({
     );
   }
   function requestClose(cancel = false) {
+    if (
+      retry &&
+      !quick &&
+      inbox &&
+      !detached &&
+      !pendingExtra &&
+      !separate &&
+      !partialDates(form.current).length &&
+      (!original || !changedInputs(retry.intent, intent()).size)
+    ) {
+      if (busy) return close();
+      inbox.park(handoff(retry), "unknown");
+      return dismiss(true);
+    }
     if (
       quick ||
       !needsDecision ||
@@ -437,6 +501,7 @@ export function Editor({
     setIncomplete(partialDates(form.current).length > 0);
   }, [detached]);
   function readDateInput(e: SyntheticEvent) {
+    if (duplicate && e.type === "input") setDuplicate(undefined);
     if (e.target instanceof HTMLInputElement && e.target.dataset.timeField)
       readIncomplete();
   }
@@ -542,6 +607,19 @@ export function Editor({
     due: [dueMode, dueDate, dueTime, dueTime && dueZone],
     reminder: [reminder, reminder && alarmZone],
   });
+  function handoff(attempt: Attempt): ClosedDraft {
+    return {
+      input: attempt.input,
+      intent: attempt.intent,
+      original,
+      newLists,
+      newTags,
+      dueField,
+      alarmField,
+      destination: listLabels.get(attempt.intent.list_id),
+      tags: attempt.intent.tag_ids.map((id) => tagLabels.get(id) ?? id),
+    };
+  }
   const { guard, interruption } = useActivation();
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -552,6 +630,7 @@ export function Editor({
       resolving ||
       pendingExtra ||
       drafts.uncertain ||
+      reviewDraft ||
       retryConflict
     )
       return;
@@ -662,6 +741,29 @@ export function Editor({
       idempotency_key: crypto.randomUUID(),
       ...scopeOwner(snapshot),
     };
+    const prior = inbox?.duplicate(input);
+    if (
+      addingAnother.current &&
+      (!duplicate ||
+        duplicate.prior !== prior ||
+        !sameCreation(input, duplicate.proposed))
+    ) {
+      setDuplicate(undefined);
+      setError(
+        t(
+          "上次新增或当前输入已变化，请先核对。",
+          "The previous save or this draft changed. Review before continuing.",
+        ),
+      );
+      return;
+    }
+    if (prior && !addingAnother.current) {
+      setExpanded(true);
+      setDuplicate({ prior, proposed: input });
+      setError("");
+      return;
+    }
+    setDuplicate(undefined);
     if (task)
       setReview(
         propose(
@@ -718,6 +820,8 @@ export function Editor({
   async function send(attempt: Attempt, keep = new Set<keyof Intent>()) {
     if (detached || lock.current || pendingExtra || drafts.uncertain) return;
     lock.current = true;
+    inbox?.begin(attempt.input);
+    if (inbox) flight.current = handoff(attempt);
     setBusy(true);
     setSavedInPlace(false);
     setError("");
@@ -747,6 +851,10 @@ export function Editor({
     }
     try {
       const receipt = await saveTask(attempt.input);
+      inbox?.finish(attempt.input, {
+        state: "saved",
+        title: receipt.task.title,
+      });
       setRetry(undefined);
       if (!original || (!separate && !keep.size)) {
         const resume =
@@ -819,37 +927,13 @@ export function Editor({
       else setSavedInPlace(true);
     } catch (err) {
       setExpanded(true);
-      const message = errorMessage(err);
+      const failure = saveFailure(flight.current ?? handoff(attempt), err);
       refresh();
-      if (isRefusal(err) && message.startsWith("workspace_changed")) {
-        setRetry(undefined);
-        setError(
-          t(
-            "工作区已变更，未提交旧草稿。请刷新工作区。",
-            "Workspace changed. The previous draft was not saved. Refresh the workspace.",
-          ),
-        );
-      } else if (isRefusal(err)) {
+      if (inbox?.finish(attempt.input, failure)) return;
+      if (failure.state === "refused") {
         setRetry(undefined);
         setReview((r) => ({ ...r, proposal: undefined }));
-        setError(
-          quick && /^(stale_version|not_found)\b/.test(message)
-            ? t(
-                "清单或标签已变化，本次新增未执行。请核对后重试。",
-                "The list or tags changed. Review them before adding the task again.",
-              )
-            : message.includes("stale_version")
-              ? t(
-                  "任务已更新，本次保存未执行。请核对最新内容。",
-                  "The task changed. Review its latest contents before saving.",
-                )
-              : message.includes("invalid_local_time")
-                ? t(
-                    "此本地时间不存在，请另选时刻",
-                    "This local time does not exist. Choose a different time.",
-                  )
-                : message,
-        );
+        setError(refusalText(failure.reason, !attempt.input.id, t));
       } else {
         setRetry(attempt);
         setError(
@@ -860,6 +944,7 @@ export function Editor({
         );
       }
     } finally {
+      flight.current = undefined;
       continuation?.abort();
       lock.current = false;
       setBusy(false);
@@ -977,6 +1062,7 @@ export function Editor({
       disabled={
         inputLocked ||
         (!!retry && !original) ||
+        reviewDraft ||
         retryConflict ||
         !!drafts.uncertain ||
         resolving ||
@@ -1400,6 +1486,92 @@ export function Editor({
               {error}
             </div>
           )}
+          {duplicate && !detached && (
+            <div className="conflict" role="alert">
+              {t(
+                "相同内容的新增结果尚未确认。请先核对上次新增，或明确另建一项。",
+                "An identical task is awaiting confirmation. Check the previous save or add a separate task.",
+              )}
+              <button
+                type="button"
+                {...guard(
+                  () => [
+                    snapshot.workspace_id,
+                    snapshot.writer_id,
+                    duplicate.proposed.idempotency_key,
+                  ],
+                  () => {
+                    addingAnother.current = true;
+                    try {
+                      form.current?.requestSubmit();
+                    } finally {
+                      addingAnother.current = false;
+                    }
+                  },
+                )}
+              >
+                {t("仍要另建", "Add separately")}
+              </button>
+            </div>
+          )}
+          {reviewDraft && task && restored && (
+            <div className="conflict recovered-task">
+              {t(
+                "当前任务也有更新，请先核对已保存的内容。",
+                "Review the current task before using this draft.",
+              )}
+              {(
+                [
+                  "title",
+                  "list_id",
+                  "notes",
+                  "priority",
+                  "planned_date",
+                  "due",
+                  "reminder",
+                ] as const
+              )
+                .filter(
+                  (key) =>
+                    key === "title" ||
+                    key === "list_id" ||
+                    key in restored.input.task,
+                )
+                .map((key) => (
+                  <p key={key}>
+                    {historyLabels(t)[key]} ·{" "}
+                    {key === "list_id"
+                      ? (listLabels.get(task.list_id) ??
+                        t("未归属清单", "Unassigned"))
+                      : displayValue(key, task[key], t)}
+                  </p>
+                ))}
+              {task.deleted ? (
+                t(
+                  "任务已在回收站，请先复制需要保留的输入。",
+                  "Task is in the trash. Copy any input you need.",
+                )
+              ) : (
+                <button
+                  type="button"
+                  disabled={readFailed || task.version !== original?.version}
+                  {...guard(
+                    () => [
+                      task.id,
+                      task.version,
+                      task.active_list && labels.identity(task.active_list),
+                    ],
+                    () => {
+                      setReviewDraft(false);
+                      setError("");
+                    },
+                  )}
+                >
+                  {t("已核对，继续编辑", "Reviewed, continue editing")}
+                </button>
+              )}
+            </div>
+          )}
           {!original && !detached && pendingNameHint && (
             <p className="meta">
               {pendingNameHint}
@@ -1410,7 +1582,7 @@ export function Editor({
             </p>
           )}
           {interruption}
-          {!detached && !quick && (
+          {!detached && !quick && (!retry || original) && (
             <div className="actions">
               <button
                 type="button"
@@ -1487,7 +1659,7 @@ export function Editor({
               </button>
             </div>
           )}
-          {confirmClose && needsDecision && (
+          {confirmClose && needsDecision && (!retry || original) && (
             <div className="actions">
               <span role="status" className="meta">
                 {retry
@@ -1561,7 +1733,7 @@ export function Editor({
       onInput={confirmClose ? () => setConfirmClose(false) : undefined}
     >
       {!checkOnly && taskForm}
-      {original && (
+      {original && !reviewDraft && (
         <TaskExtras
           doneChecking={checkOnly ? () => dismiss(true) : undefined}
           review={seen}

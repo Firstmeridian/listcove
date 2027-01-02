@@ -233,6 +233,7 @@ export function TaskExtras({
   const t = useText(),
     lang = useLanguage();
   const outputs = useOutputs();
+  const attachmentSummary = useRef<HTMLElement>(null);
   const copyChannel = "attachment/" + task.id;
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
@@ -978,7 +979,7 @@ export function TaskExtras({
         </div>
       </details>
       <details>
-        <summary>
+        <summary ref={attachmentSummary}>
           <Paperclip size={17} />
           {t("附件", "Attachments")}{" "}
           <small>{task.attachments?.length || 0}</small>
@@ -1320,7 +1321,10 @@ export function TaskExtras({
             />
           )}
       </details>
-      <OutputResults channel={copyChannel} />
+      <OutputResults
+        channel={copyChannel}
+        returnFocus={() => attachmentSummary.current?.focus()}
+      />
       {interruption || (notice && <p role="status">{notice}</p>)}
       {err && (
         <p role="alert" className="error">

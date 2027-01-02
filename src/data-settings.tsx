@@ -620,7 +620,10 @@ function ExportPanel({
           </>
         )}
       </div>
-      <OutputResults channel="file_export" />
+      <OutputResults
+        channel="file_export"
+        returnFocus={() => scopeInput.ref.current?.focus()}
+      />
       {feedback.show("export")}
       {valid && <ExportReview review={preview.review} />}
     </fieldset>

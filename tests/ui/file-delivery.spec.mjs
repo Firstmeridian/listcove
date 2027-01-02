@@ -117,7 +117,19 @@ test("两个文件交错写入，较新路径保留反馈，较旧结果未知�
   await expect(status(p)).toContainText(second);
   expect(await fileIds(first)).toEqual([keep.id, exclude.id].sort());
   expect(await fileIds(second)).toEqual([keep.id]);
-  await button(p, "收起核对提示").click();
+  await p.setViewportSize({ width: 340, height: 360 });
+  const dismiss = button(p, "收起核对提示");
+  await expect(dismiss).toHaveAccessibleDescription(/甲 +文件.json/);
+  expect(
+    await warning.evaluate(
+      (el) =>
+        el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+    ),
+  ).toBe(true);
+  await dismiss.press("Enter");
+  await expect(
+    box(p).getByRole("combobox", { name: "范围", exact: true }),
+  ).toBeFocused();
   await expect(warning).toHaveCount(0);
   expect(app.requests("file_export")).toHaveLength(2);
 });
@@ -183,6 +195,10 @@ for (const unknown of [false, true]) {
           .getByRole(unknown ? "alert" : "status")
           .filter({ hasText: "实际备份.lcb" }),
       ).toBeVisible();
+      if (unknown) {
+        await button(p, "收起核对提示").press("Space");
+        await expect(button(p, "创建备份…")).toBeFocused();
+      }
       expect(app.requests("backup")).toHaveLength(1);
       await app.restart(true);
       await call("restore_backup", { path });
@@ -257,6 +273,10 @@ for (const unknown of [false, true]) {
         const alert = d.getByRole("alert");
         await expect(alert).toContainText("暂未收到保存结果");
         expect(await selectedText(alert)).toContain(output);
+        await button(d, "收起核对提示").press("Enter");
+        await expect(
+          d.locator("summary").filter({ hasText: "附件" }),
+        ).toBeFocused();
       } else await expect(d.getByRole("status")).toContainText("文件已保存");
       expect(await readFile(output, "utf8")).toBe("附件内容");
       expect(app.requests("file_attachment")).toHaveLength(1);

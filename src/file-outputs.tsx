@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   createContext,
   useContext,
+  useId,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
@@ -10,7 +11,7 @@ import {
 import { checkedAction, Unconfirmed } from "./checked-action";
 import type { WorkspaceOwner } from "./filter-scope";
 import { type FileOutput, isRefusal, useText } from "./model";
-import { fileWriteMessage } from "./file-info";
+import { fileWriteMessage, preventPickerRepeat } from "./file-info";
 
 // Start before asking the user for a destination. Another window may
 // choose and finish writing the same file before our permit request arrives.
@@ -177,7 +178,13 @@ export function useOutputs() {
   return outputs;
 }
 
-export function OutputResults({ channel }: { channel: string }) {
+export function OutputResults({
+  channel,
+  returnFocus,
+}: {
+  channel: string;
+  returnFocus: () => void;
+}) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -201,7 +208,10 @@ export function OutputResults({ channel }: { channel: string }) {
           key={c.path}
           reveal={mounted.current}
           value={c}
-          dismiss={() => store.dismiss(channel, c)}
+          dismiss={() => {
+            store.dismiss(channel, c);
+            returnFocus();
+          }}
         />
       ))}
       {latest && <Result value={latest} reveal={mounted.current} />}
@@ -217,6 +227,7 @@ function Result({
   dismiss?: () => void;
   reveal: boolean;
 }) {
+  const description = useId();
   const p = useRef<HTMLParagraphElement>(null),
     t = useText();
   useLayoutEffect(() => {
@@ -225,9 +236,16 @@ function Result({
   return (
     <>
       <p
+        id={description}
         ref={p}
         role={value.kind}
-        className={value.kind === "alert" ? "error file-result" : "file-result"}
+        className={
+          dismiss
+            ? "error file-result file-check"
+            : value.kind === "alert"
+              ? "error file-result"
+              : "file-result"
+        }
       >
         {value.kind === "status" ? (
           <>
@@ -240,7 +258,13 @@ function Result({
         )}
       </p>
       {dismiss && (
-        <button type="button" className="link" onClick={dismiss}>
+        <button
+          type="button"
+          className="link"
+          aria-describedby={description}
+          onKeyDown={preventPickerRepeat}
+          onClick={dismiss}
+        >
           {t("收起核对提示", "Dismiss file notice")}
         </button>
       )}

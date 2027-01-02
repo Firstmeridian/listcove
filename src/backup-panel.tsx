@@ -78,6 +78,7 @@ export function BackupPanel({
   const active = useRef<typeof owner | null>(null);
   const pending = useRef<Selection | undefined>(undefined);
   const previousPath = useRef<string | undefined>(undefined);
+  const createButton = useRef<HTMLButtonElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
   useLayoutEffect(() => {
@@ -327,6 +328,7 @@ export function BackupPanel({
       </p>
       <div className="inline wrap">
         <button
+          ref={createButton}
           disabled={!!busy || !!unconfirmed || (!!selection && !summary)}
           onKeyDown={preventPickerRepeat}
           onClick={() => void choose(true)}
@@ -436,7 +438,10 @@ export function BackupPanel({
         </button>
       )}
       {interruption}
-      <OutputResults channel="backup" />
+      <OutputResults
+        channel="backup"
+        returnFocus={() => createButton.current?.focus()}
+      />
       {feedback.show("backup")}
     </fieldset>
   );

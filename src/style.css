@@ -1390,6 +1390,11 @@ dialog.about {
   }
 }
 
+.file-result.file-check {
+  max-height: none;
+  overflow: visible;
+}
+
 .file-result {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

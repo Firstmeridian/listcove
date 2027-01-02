@@ -7,7 +7,11 @@ import { FileUp } from "lucide-react";
 import type { FilePanel, Announce } from "./file-feedback";
 import { call, errorMessage, isRefusal, useText } from "./model";
 import { useActivation } from "./activation";
-import { attachmentProblem, preventPickerRepeat } from "./file-info";
+import {
+  attachmentProblem,
+  preventPickerRepeat,
+  pickerFailure,
+} from "./file-info";
 
 type Counts = {
   tasks: number;
@@ -20,7 +24,7 @@ type Counts = {
   files: number;
   series_rules: number;
   digest: string;
-  warnings?: string[];
+  warnings: string[];
 };
 
 type Empty = { empty_slot: string };
@@ -33,13 +37,40 @@ type Job = {
   result: Copies | null;
 };
 
+function validCounts(r: Counts) {
+  const counts = [
+    r?.tasks,
+    r?.groups,
+    r?.tags,
+    r?.lists,
+    r?.completed,
+    r?.deleted,
+    r?.attachments,
+    r?.files,
+    r?.series_rules,
+  ];
+  return (
+    counts.every((v) => Number.isSafeInteger(v) && v >= 0) &&
+    r.completed <= r.tasks &&
+    r.deleted <= r.tasks &&
+    r.series_rules <= r.tasks &&
+    r.files <= r.attachments &&
+    r.files > 0 === r.attachments > 0 &&
+    (r.tasks > 0 ? r.lists > 0 : r.attachments === 0) &&
+    typeof r.digest === "string" &&
+    /^[a-f0-9]{64}$/.test(r.digest) &&
+    Array.isArray(r.warnings) &&
+    r.warnings.every((w) => typeof w === "string")
+  );
+}
+
 function Preview({ incoming }: { incoming: Choice }) {
   const t = useText();
   const count = (n: number, zh: string, en: string) =>
     n + " " + t(zh, n === 1 ? en : en + "s");
   return (
     <>
-      <code>{incoming.path}</code>
+      <code className="file-path">{incoming.path}</code>
       <p>
         {count(incoming.report.tasks, "项任务", "task")} ·{" "}
         {count(incoming.report.groups, "个分组", "group")} ·{" "}
@@ -77,7 +108,7 @@ function Preview({ incoming }: { incoming: Choice }) {
         )}
       </p>
       {incoming.report.warnings
-        ?.filter((w) => w !== "snapshot_without_history_conflicts_or_views")
+        .filter((w) => w !== "snapshot_without_history_conflicts_or_views")
         .map((w, index) => (
           <p key={index}>{w}</p>
         ))}
@@ -89,18 +120,21 @@ function copies(result: Copies) {
   return (
     Array.isArray(result?.ids) &&
     result.tasks === result.ids.length &&
-    result.ids.every((id) => typeof id === "string" && id)
+    result.ids.every((id) => typeof id === "string" && id) &&
+    new Set(result.ids).size === result.ids.length
   );
 }
 
 function verified(input: Job, job?: string, digest?: string) {
   if (
-    !input?.job_id ||
+    typeof input?.job_id !== "string" ||
+    !input.job_id ||
+    typeof input.digest !== "string" ||
     (job && input.job_id !== job) ||
     !/^[a-f0-9]{64}$/.test(input.digest) ||
     (digest && input.digest !== digest) ||
     typeof input.expired !== "boolean" ||
-    (input.result !== null && !copies(input.result))
+    (input.result !== null && (input.expired || !copies(input.result)))
   )
     throw Error("invalid_job_receipt");
   return input;
@@ -296,19 +330,33 @@ export function ImportPanel({ owner, refresh, feedback }: FilePanel) {
   }, []);
 
   async function choose(previous?: Job) {
-    const say = feedback.begin("import");
+    let say = feedback.begin("import", true);
     setBusy(true);
     setAbandon(undefined);
     try {
       const path = await open({
         multiple: false,
         filters: [{ name: "ListCove JSON", extensions: ["json"] }],
+      }).catch(() => {
+        if (live.current && feedback.current()) say(pickerFailure(t), "alert");
+        return null;
       });
       if (!path || !live.current || !feedback.current()) return;
+      say = feedback.begin("import");
       select(undefined);
       setBusy("preview");
       const report = await call<Counts>("file_preview", { path, ...owner });
       if (!live.current) return;
+      if (!validCounts(report)) {
+        say(
+          t(
+            "导入预览信息不完整或不一致，请重新选择文件。",
+            "The import preview is incomplete or inconsistent. Choose the file again.",
+          ),
+          "alert",
+        );
+        return;
+      }
       if (previous && report.digest !== previous.digest) {
         say(
           t(

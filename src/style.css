@@ -1494,6 +1494,7 @@ dialog.about {
 .attachment-item bdi,
 .member-review li > p bdi,
 .technical bdi,
+.file-path,
 .file-choice bdi {
   white-space: pre-wrap;
 }

@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { Unconfirmed, type ReloadCheck } from "./checked-action";
 
-export type PendingExtra = "edit" | "close" | null;
+export type PendingExtra = "edit" | "close" | "copy" | null;
 type Observation = { result: Unconfirmed; field?: string };
 export type Verification = Observation & {
   also?: Observation[];

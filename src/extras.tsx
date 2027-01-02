@@ -847,7 +847,7 @@ export function TaskExtras({
           </div>
         )
       )}
-      {drafts.pending && (
+      {drafts.pending && drafts.pending !== "copy" && (
         <p role="status">
           {t("正在等待本次操作结果…", "Waiting for the current operation…")}
         </p>
@@ -1007,7 +1007,7 @@ export function TaskExtras({
                     aria-describedby={"file-label-" + a.id}
                     {...guard(
                       () => [confirmationKey, a.id, a.name, a.sha256],
-                      () => void run(() => chooseFile(a)),
+                      () => void run(() => chooseFile(a), "copy"),
                     )}
                   >
                     <Download size={16} />

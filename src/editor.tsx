@@ -1174,7 +1174,7 @@ export function Editor({
                 !hasUnsavedChanges &&
                 t("任务已保存。", "Task saved. ")}
               {guidance}
-              {(busy || pendingExtra) &&
+              {(busy || (pendingExtra && pendingExtra !== "copy")) &&
                 t("正在处理，请稍候。", " Waiting for changes to save.")}
             </p>
           )}

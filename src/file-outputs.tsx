@@ -35,7 +35,12 @@ type Notice = {
   path: string;
   kind: "status" | "alert";
 };
-type Channel = { latest?: Notice; pending?: Notice; checks: Notice[] };
+type Channel = {
+  latest?: Notice;
+  pending?: Notice;
+  progress?: "backup" | "file_attachment";
+  checks: Notice[];
+};
 const empty: Channel = { checks: [] };
 
 export class OutputRefusal extends Error {
@@ -64,22 +69,28 @@ export class FileOutputs {
   };
   read = (channel: string) => this.channels.get(channel) ?? empty;
   private update(channel: string, next: Channel) {
-    if (next.latest || next.pending || next.checks.length)
+    if (next.latest || next.pending || next.progress || next.checks.length)
       this.channels.set(channel, next);
     else this.channels.delete(channel);
     for (const fn of this.listeners) fn();
   }
   dismiss(channel: string, notice: Notice) {
-    const { latest, checks, pending } = this.read(channel);
+    const record = this.read(channel);
+    const { latest, checks } = record;
     this.update(channel, {
-      pending,
+      ...record,
       latest: latest === notice ? undefined : latest,
       checks: checks.filter((x) => x !== notice),
     });
   }
   clear(channel: string) {
-    const { latest, checks, pending } = this.read(channel);
-    if (latest) this.update(channel, { checks, pending });
+    const record = this.read(channel);
+    if (record.latest || record.progress)
+      this.update(channel, {
+        ...record,
+        latest: undefined,
+        progress: undefined,
+      });
   }
   async write<T>(
     op: FileOutput,
@@ -117,7 +128,12 @@ export class FileOutputs {
     this.active.set(path, waiting);
     const token = Symbol();
     this.latest.set(channel, token);
-    this.update(channel, { checks: this.read(channel).checks });
+    // A component's local busy flag can lag an external store commit.
+    // Replace the progress announcement and the result in one snapshot.
+    this.update(channel, {
+      checks: this.read(channel).checks,
+      progress: op === "file_export" ? undefined : op,
+    });
     try {
       await checkedAction(
         op,
@@ -138,7 +154,7 @@ export class FileOutputs {
           record.latest?.path === path
         )
           this.update(name, {
-            pending: record.pending,
+            ...record,
             latest: record.latest?.path === path ? undefined : record.latest,
             checks: record.checks.filter((c) => c.path !== path),
           });
@@ -146,6 +162,7 @@ export class FileOutputs {
       if (this.latest.get(channel) === token)
         this.update(channel, {
           ...this.read(channel),
+          progress: undefined,
           latest: { path, kind: "status", text: success },
         });
     } catch (error) {
@@ -172,6 +189,8 @@ export class FileOutputs {
       const current = this.read(channel);
       this.update(channel, {
         ...current,
+        progress:
+          this.latest.get(channel) === token ? undefined : current.progress,
         checks: [
           ...current.checks.filter((c) => c.path !== path),
           {
@@ -190,7 +209,12 @@ export class FileOutputs {
         if (record.pending?.path === path)
           this.update(name, { ...record, pending: undefined });
       }
-      if (this.latest.get(channel) === token) this.latest.delete(channel);
+      if (this.latest.get(channel) === token) {
+        this.latest.delete(channel);
+        const record = this.read(channel);
+        if (record.progress)
+          this.update(channel, { ...record, progress: undefined });
+      }
     }
     return "saved";
   }
@@ -215,8 +239,10 @@ export function OutputResults({
     mounted.current = true;
   }, []);
   const store = useOutputs(),
-    { latest, checks, pending } = useSyncExternalStore(store.subscribe, () =>
-      store.read(channel),
+    t = useText(),
+    { latest, checks, pending, progress } = useSyncExternalStore(
+      store.subscribe,
+      () => store.read(channel),
     );
   // Only retire a known outcome that actually reached this panel.
   // In particular, closing the panel before delivery must not consume it.
@@ -228,6 +254,13 @@ export function OutputResults({
   );
   return (
     <>
+      {progress && (
+        <p role="status">
+          {progress === "backup"
+            ? t("正在创建备份…", "Creating backup…")
+            : t("正在等待本次操作结果…", "Waiting for the current operation…")}
+        </p>
+      )}
       {checks.map((c) => (
         <Result
           key={c.path}

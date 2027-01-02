@@ -464,3 +464,92 @@ for (const restored of [false, true]) {
     },
   );
 }
+
+// Observe intermediate DOM commits too. The final text alone misses a
+// successful receipt announced alongside the same operation's busy state.
+for (const action of ["创建备份", "另存附件", "步骤草稿下另存附件"]) {
+  test(action + "的进度与结果不会同时播报", async ({ app }) => {
+    const { page: p, files, directory } = app;
+    const backup = action === "创建备份",
+      draft = action.startsWith("步骤");
+    const path = backup
+      ? join(directory, "验收备份.lcb")
+      : (await attachment(app)).output;
+    const task = backup ? (await setup(app)).keep : null;
+    files.save = path;
+    const panel = backup
+      ? p.locator("fieldset").filter({
+          has: p.getByRole("heading", {
+            name: "完整备份与恢复",
+            exact: true,
+          }),
+        })
+      : p.getByRole("dialog");
+    if (draft) {
+      await panel.locator("summary").filter({ hasText: "任务步骤" }).click();
+      await panel.getByLabel("步骤名称").fill("等保存后继续");
+    }
+    const start = button(panel, backup ? "创建备份…" : "保存附件副本");
+    const gate = app.holdNextReply(backup ? "backup" : "file_attachment");
+    const track = await panel.evaluateHandle((el) => {
+      const collisions = [];
+      const observer = new MutationObserver(() => {
+        const status = Array.from(
+          el.querySelectorAll('[role="status"]'),
+          (p) => p.innerText,
+        );
+        // An independent draft may have its own guidance. Only compare
+        // announcements of this save and its duplicated progress.
+        const saving = status.filter((s) =>
+          /正在处理，请稍候|正在等待本次操作结果|正在创建备份|已保存完整备份|文件已保存/.test(
+            s,
+          ),
+        );
+        if (saving.length > 1) collisions.push(saving);
+      });
+      observer.observe(el, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["role"],
+      });
+      return () => {
+        observer.disconnect();
+        return collisions;
+      };
+    });
+    try {
+      await start.click();
+      await gate.received;
+      await expect(start).toBeDisabled();
+      await expect(
+        panel.getByRole("status").filter({
+          hasText: backup ? "正在创建备份" : "正在等待本次操作结果",
+        }),
+      ).toHaveCount(1);
+    } finally {
+      gate.release();
+    }
+    await gate.delivered;
+    await expect(start).toBeEnabled();
+    await expect(
+      panel.getByRole("status").filter({ hasText: path }),
+    ).toHaveCount(1);
+    expect(app.requests(backup ? "backup" : "file_attachment")).toHaveLength(1);
+    if (draft) {
+      await expect(
+        panel.getByRole("status").filter({ hasText: "步骤尚未保存" }),
+      ).toBeVisible();
+      await expect(panel.getByLabel("步骤名称")).toHaveValue("等保存后继续");
+    }
+    expect(await track.evaluate((f) => f())).toEqual([]);
+    if (backup) {
+      await app.restart(true);
+      await app.call("restore_backup", { path });
+      await app.restart();
+      await jump(p, "all");
+      await expect(p.locator("#task-entry-" + task.id)).toContainText("保留");
+    } else expect(await readFile(path, "utf8")).toBe("附件内容");
+  });
+}

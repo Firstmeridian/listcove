@@ -70,7 +70,7 @@ export function BackupPanel({
   const outputs = useOutputs();
   const { day, switching } = useClock();
   const key = ownerKey(owner);
-  const [local, setBusy] = useState<"picker" | "backup">();
+  const [local, setBusy] = useState(false);
   const operation = useOperation("restore_backup");
   const unconfirmed = operation.uncertain;
   const busy = local || operation.pending || unconfirmed?.phase === "retiring";
@@ -163,7 +163,7 @@ export function BackupPanel({
   async function choose(create: boolean) {
     if (busy || pending.current) return;
     let say = feedback.begin("backup", true);
-    setBusy("picker");
+    setBusy(true);
     let choice: Selection | undefined;
     let output: string | undefined;
     try {
@@ -187,7 +187,6 @@ export function BackupPanel({
       say = feedback.begin("backup");
       select(undefined);
       if (selected) {
-        setBusy("backup");
         output = path;
         await outputs.write<Summary & { path: string }>(
           "backup",
@@ -211,7 +210,7 @@ export function BackupPanel({
       choice = { path, label, check_id: crypto.randomUUID() };
       select(choice);
       pending.current = choice;
-      setBusy(undefined);
+      setBusy(false);
       const summary = await call<Summary>("preview_backup", {
         path,
         check_id: choice.check_id,
@@ -236,7 +235,7 @@ export function BackupPanel({
         else if (feedback.current()) say(message, "alert");
       } else report(error, say);
     } finally {
-      if (!choice) setBusy(undefined);
+      if (!choice) setBusy(false);
       else if (pending.current === choice) pending.current = undefined;
     }
   }
@@ -344,9 +343,6 @@ export function BackupPanel({
           {t("选择备份…", "Choose backup…")}
         </button>
       </div>
-      {local === "backup" && (
-        <p role="status">{t("正在创建备份…", "Creating backup…")}</p>
-      )}
       {selection && (
         <>
           <p className="file-choice">

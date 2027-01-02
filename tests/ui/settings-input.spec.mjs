@@ -28,7 +28,7 @@ test("输入客户端名称时后台刷新，签发与重启仍保留完整名�
   expect((await call("ai_state")).clients).toMatchObject([{ name: "助手甲" }]);
 });
 
-for (const label of ["允许访问所有清单", "update_task"]) {
+for (const label of ["允许访问所有清单", "修改任务"]) {
   for (const phase of ["pointerdown", "click"]) {
     test(`取消勾选「${label}」时 ${phase} 收到回执，重启后实际授权仍已收窄`, async ({
       app,
@@ -42,7 +42,7 @@ for (const label of ["允许访问所有清单", "update_task"]) {
       const profile = JSON.parse(await config.inputValue()).mcpServers.listcove;
       const row = page.locator("details.client");
       await row.locator("summary").click();
-      const write = row.getByLabel("update_task");
+      const write = row.getByLabel("修改任务");
       const all = row.getByLabel("允许访问所有清单");
       await write.check();
       const limitLists = label === "允许访问所有清单";
@@ -67,7 +67,7 @@ for (const label of ["允许访问所有清单", "update_task"]) {
       await expect(current).toContainText(
         limitLists ? "无可访问清单" : "所有清单",
       );
-      await expect(current).toContainText(limitLists ? "update_task" : "只读");
+      await expect(current).toContainText(limitLists ? "修改任务" : "只读");
       const requests = app.requests("ai_grant");
       expect(requests).toHaveLength(limitLists ? 1 : 2);
       const check = (grant) => {
@@ -117,6 +117,7 @@ test("输入邀请与手工端点时后台刷新，提交保留末位且失败�
   await jump(page, "devices");
   await expect(page.getByLabel("自动同步")).toBeEnabled();
   const join = page.getByLabel("在新设备粘贴邀请");
+  await page.getByText("连接设置", { exact: true }).click();
   const endpoint = page.getByLabel("手工端点");
   await append(app, join, "test-", "8");
   await append(app, endpoint, "127.0.0.1:500", "8");

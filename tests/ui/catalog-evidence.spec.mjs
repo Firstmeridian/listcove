@@ -1,4 +1,5 @@
-import { test, expect, jump, hold, quick } from "./fixture.mjs";
+import { join } from "node:path";
+import { test, expect, jump, hold, quick, startHost } from "./fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const names = { tag: "标签", group: "分组", list: "清单" };
@@ -258,11 +259,86 @@ for (const changed of [false, true]) {
   );
 }
 
+for (const sameCount of [false, true])
+  test(
+    "三方改名按后续字符核对原值再合并 · " +
+      (sameCount ? "数量相同" : "数量不同"),
+    async ({ app }) => {
+      const { call, page } = app;
+      const host = startHost(join(app.directory, "same-prefix"));
+      const peer = host.command;
+      try {
+        for (const run of [call, peer])
+          await run("sync_auto", { enabled: false });
+        const { id } = await call("create_tag", { name: "原名" });
+        const { invitation } = await call("sync_invite");
+        const request = {
+          invitation,
+          expected_workspace_id: (await peer("workspace_meta")).workspace_id,
+        };
+        expect((await peer("sync_join", request)).status).toBe("pending");
+        const { pending } = await call("sync_status");
+        await call("sync_confirm", pending[0]);
+        expect((await peer("sync_join", request)).status).toBe("paired");
+        // Each replica renames the same tag before seeing either of the others.
+        const other = sameCount ? "收件\u200b箱\u200b" : "收件\u200b箱",
+          two = "收件\u200b\u200b箱";
+        await call("test_prepare_peer", [
+          { op: "rename_tag", input: { id, name: other } },
+        ]);
+        await call("rename_tag", { id, name: "收件箱" });
+        await peer("rename_tag", { id, name: two });
+        await call("test_merge_peer");
+        await peer("sync_now");
+        const values = (await get(app, "tag", id)).conflicts.name;
+        expect(values.slice().sort()).toEqual(["收件箱", other, two].sort());
+        const rows = await catalog(page, "tag");
+        const conflict = rows.locator("fieldset.conflict");
+        const choices = conflict.locator("label");
+        await expect(choices).toHaveCount(3);
+        const shown = await choices.allInnerTexts();
+        expect(shown.filter((s) => s.includes("2 个零宽空格"))).toHaveLength(
+          sameCount ? 2 : 1,
+        );
+        if (sameCount) expect(shown.join(" ")).toContain("第 4 位 U+200B");
+        await conflict.locator("summary").click();
+        const details = await conflict.locator("details p").allTextContents();
+        expect(details.find((x) => x.startsWith(two))).toContain(
+          "第 4 位 U+200B",
+        );
+        expect(details.find((x) => x.startsWith(other))).toContain(
+          "第 4 位 U+7BB1",
+        );
+        await choices
+          .filter({ hasText: sameCount ? "第 4 位 U+200B" : "2 个零宽空格" })
+          .click();
+        const accepted = app.observeReply("resolve_category");
+        await button(rows, "确认名称").click();
+        await accepted;
+        expect(
+          app.requests("resolve_category").map((r) => r.candidate),
+        ).toEqual([two]);
+        await peer("sync_now");
+        expect(
+          (await peer("workspace_meta")).tags.find((t) => t.id === id),
+        ).toMatchObject({ name: two, conflicts: {} });
+        await app.restart();
+        expect(await get(app, "tag", id)).toMatchObject({
+          name: two,
+          conflicts: {},
+        });
+      } finally {
+        await host.stop();
+      }
+    },
+  );
+
 const fold = (s) => s.normalize("NFC").replace(/\s+/gu, " ").trim();
 for (const kind of ["tag", "list", "group"])
   for (const [name, values] of [
     ["空格", ["客户  一", "客户 一"]],
     ["规范等价", ["Cafe\u0301", "Café"]],
+    ["零宽", ["客户\u200b一", "客户一"]],
     ["不同", ["客户一", "客户二"]],
   ]) {
     test(
@@ -276,6 +352,21 @@ for (const kind of ["tag", "list", "group"])
         expect(new Set(shown).size).toBe(2);
         if (name === "不同")
           expect(shown.slice().sort()).toEqual(values.slice().sort());
+        else {
+          const description = shown.join(" ");
+          expect(description).not.toContain("U+");
+          if (name === "空格") {
+            expect(description).toContain("1 个空格");
+            expect(description).toContain("2 个空格");
+          } else if (name === "规范等价") {
+            expect(description).toContain("单个字符");
+            expect(description).toContain("组合字符");
+          } else expect(description).toContain("零宽空格");
+          const details = rows.locator("fieldset.conflict details");
+          await details.locator("summary").press("Enter");
+          await expect(details).toContainText("第 ");
+          await expect(details).toContainText("U+");
+        }
         for (const label of await options.allInnerTexts())
           await expect(
             rows.getByRole("radio", {

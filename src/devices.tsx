@@ -4,6 +4,7 @@ import { RefreshCw, Link2, Monitor } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { call, errorMessage, useText, useClock, useLanguage } from "./model";
 import { ActionCheckbox, useDraftInput } from "./controls";
+import { categoryKey, rowHints } from "./category-labels";
 import { useActivation } from "./activation";
 import type { WorkspaceOwner } from "./filter-scope";
 
@@ -134,7 +135,7 @@ function WorkspaceDevices({
     [operation, setOperation] = useState<"auto" | "other" | null>(null),
     [error, setError] = useState(""),
     [readError, setReadError] = useState(""),
-    [message, setMessage] = useState("");
+    [syncFinished, setSyncFinished] = useState(false);
   const [removing, setRemoving] = useState<{
       id: string;
       revision: number;
@@ -248,7 +249,7 @@ function WorkspaceDevices({
     setOperation(auto === undefined ? "other" : "auto");
     setPaired(null);
     setError("");
-    setMessage("");
+    setSyncFinished(false);
     setReceipt(null);
     try {
       await fn();
@@ -326,15 +327,23 @@ function WorkspaceDevices({
         ...(endpoint.trim() ? { endpoint: endpoint.trim() } : {}),
       });
       refresh();
-      setMessage(
-        t(
-          "同步请求已处理，请查看设备状态。",
-          "Sync attempt finished. Check the device status below.",
-        ),
-      );
+      setSyncFinished(true);
     });
+  const states: Record<string, string> = {
+    waiting: t("等待对端", "Waiting for peer"),
+    syncing: t("同步中", "Syncing"),
+    synced: t("双方已确认", "Acknowledged by both devices"),
+    unreachable: t("无法连接", "Unreachable"),
+  };
+  const namesakes = rowHints(status?.peers ?? [], (d) =>
+    categoryKey(d.name || d.endpoint),
+  );
+  const pairing =
+    (invite && invite !== "withdrawn") ||
+    pendingSince !== null ||
+    status?.pending.length;
   return (
-    <div className="page-stack">
+    <div className="page-stack device-settings">
       <section className="panel section-body">
         <h2>
           <Monitor />
@@ -343,19 +352,15 @@ function WorkspaceDevices({
         {status && (
           <>
             <b>{status.name}</b>
-            <code>{status.device_id}</code>
+            {pairing ? <code>{status.device_id}</code> : null}
             {status.discovery_error && (
               <p role="status">
                 {t(
-                  "自动发现不可用，可填写手工端点。",
-                  "Discovery is unavailable. Enter a manual endpoint.",
-                )}{" "}
-                {status.discovery_error}
+                  "自动发现不可用，可在连接设置中填写手工端点。",
+                  "Discovery is unavailable. Enter a manual endpoint in connection settings.",
+                )}
               </p>
             )}
-            <p className="meta">
-              {t("本机端点", "Local endpoint")} · {status.endpoint}
-            </p>
             <label className="check" {...press}>
               <ActionCheckbox
                 checked={status.auto_sync}
@@ -378,12 +383,50 @@ function WorkspaceDevices({
             {interruption}
           </>
         )}
+        <details className="technical">
+          <summary>
+            {t("连接设置", "Connection settings")}
+            {endpoint.trim() && " · " + endpoint.trim()}
+          </summary>
+          {status && (
+            <>
+              {!pairing && <code>{status.device_id}</code>}
+              <p className="meta">
+                {t("本机端点", "Local endpoint")} · {status.endpoint}
+              </p>
+              {status.discovery_error && <p>{status.discovery_error}</p>}
+            </>
+          )}
+          <label>
+            {t("手工端点（可选）", "Manual endpoint (optional)")}
+            <input
+              list="discovered"
+              disabled={busy}
+              {...endpointInput}
+              placeholder="192.168.1.10:4567"
+              onChange={(e) => setEndpoint(e.target.value)}
+            />
+            <datalist id="discovered">
+              {status?.discovered.map((d) => (
+                <option key={d.id} value={d.endpoint} />
+              ))}
+            </datalist>
+          </label>
+          <p className="meta">
+            {t(
+              "通常无需填写。手工端点用于本页的配对与同步。",
+              "Usually not needed. This endpoint applies to pairing and sync on this page.",
+            )}
+          </p>
+        </details>
         {readError && (
           <div className="error line" role="alert">
-            <span>
-              {t("尚未核对同步状态。", "Sync status is unverified.")}{" "}
-              {readError}
-            </span>
+            <details className="technical">
+              <summary>
+                {t("尚未核对同步状态。", "Sync status is unverified.")}
+              </summary>
+              <code>{readError}</code>
+            </details>
             <button disabled={busy} onClick={() => void load()}>
               {t("重试", "Retry")}
             </button>
@@ -393,12 +436,115 @@ function WorkspaceDevices({
           <RefreshCw size={15} />
           {t("立即同步", "Sync now")}
         </button>
+        {syncFinished && (
+          <p role="status">
+            {t(
+              "同步请求已处理，请查看设备状态。",
+              "Sync attempt finished. Check the device status.",
+            )}
+          </p>
+        )}
       </section>
+      {status && status.peers.length > 0 && (
+        <section className="panel section-body">
+          <h2>{t("已配对设备", "Paired devices")}</h2>
+          {status.peers.map((d) => (
+            <div className="section-body device" key={d.id}>
+              <b>{d.name || d.endpoint}</b>
+              {paired?.workspace_id === workspaceId && paired.id === d.id && (
+                <p role="status">{t("已配对", "Paired")}</p>
+              )}
+              <span>
+                {states[d.state || ""] || t("状态待核对", "Status unverified")}
+              </span>
+              {d.last_sync != null && (
+                <p className="meta">
+                  {t("最近同步", "Last synced")} ·{" "}
+                  {new Date(d.last_sync * 1000).toLocaleString(lang, {
+                    timeZone: zone,
+                  })}
+                </p>
+              )}
+              {(namesakes.has(d.id) || removing?.id === d.id) && (
+                <code>{d.id}</code>
+              )}
+              <details className="technical">
+                <summary>
+                  {d.last_error
+                    ? t("连接问题详情", "Connection issue details")
+                    : t("连接详情", "Connection details")}
+                </summary>
+                {!namesakes.has(d.id) && removing?.id !== d.id && (
+                  <code>{d.id}</code>
+                )}
+                {d.name && <code>{d.endpoint}</code>}
+                {d.last_error && <p>{d.last_error}</p>}
+              </details>
+              {removing?.id === d.id && (
+                <p className="meta">
+                  {t(
+                    "仅移除本机与此设备的直接连接，保留已同步的任务。",
+                    "Only this direct connection will be removed. Synced tasks will remain.",
+                  )}
+                </p>
+              )}
+              <div className="inline wrap">
+                <button disabled={busy} onClick={() => void sync(d.id)}>
+                  {t("连接并同步", "Connect and sync")}
+                </button>
+                {removing?.id === d.id ? (
+                  <>
+                    <button onClick={() => setRemoving(null)}>
+                      {t("取消", "Cancel")}
+                    </button>
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await call(
+                            "sync_remove",
+                            {
+                              ...target,
+                              id: d.id,
+                              expected_trust_revision: removing.revision,
+                            },
+                            origin,
+                          );
+                          setRemoving(null);
+                        })
+                      }
+                    >
+                      {t("确认移除此直连设备", "Remove direct connection")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={() =>
+                      setRemoving({ id: d.id, revision: status.trust_revision })
+                    }
+                  >
+                    {t("移除", "Remove")}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="panel section-body">
         <h2>
           <Link2 />
           {t("配对设备", "Pair devices")}
         </h2>
+        {status && !status.peers.length && (
+          <p className="meta">
+            {t(
+              "尚无配对设备。请在已有任务的设备上创建邀请。",
+              "No paired devices. Create an invitation on the device with your tasks.",
+            )}
+          </p>
+        )}
         <button
           disabled={busy || !status}
           onClick={() =>
@@ -464,33 +610,25 @@ function WorkspaceDevices({
             )}
           </div>
         )}
-        <label>
+        <label className="receive-invite">
           {t("在新设备粘贴邀请", "Paste invitation on the new device")}
           <textarea
             disabled={busy}
             {...joinInput}
             onChange={(e) => {
               setJoin(e.target.value);
-              if (pendingSince !== null) setMessage("");
               setPendingSince(null);
             }}
           />
         </label>
-        <label>
-          {t("手工端点（可选）", "Manual endpoint (optional)")}
-          <input
-            list="discovered"
-            disabled={busy}
-            {...endpointInput}
-            placeholder="192.168.1.10:4567"
-            onChange={(e) => setEndpoint(e.target.value)}
-          />
-          <datalist id="discovered">
-            {status?.discovered.map((d) => (
-              <option key={d.id} value={d.endpoint} />
-            ))}
-          </datalist>
-        </label>
+        {pendingSince !== null && (
+          <p role="status">
+            {t(
+              "请在发起设备上确认，然后在此完成配对。",
+              "Confirm on the inviting device, then finish pairing here.",
+            )}
+          </p>
+        )}
         {quickDraft && join.trim() && (
           <p className="meta" role="status">
             {t(
@@ -516,13 +654,6 @@ function WorkspaceDevices({
                 origin,
               );
               setPendingSince(r.status === "pending" ? revision : null);
-              if (r.status === "pending")
-                setMessage(
-                  t(
-                    "请在发起设备上确认，然后在此完成配对。",
-                    "Confirm on the inviting device, then finish pairing here.",
-                  ),
-                );
               if (r.status === "paired") {
                 setPaired(r);
                 setJoin("");
@@ -561,98 +692,30 @@ function WorkspaceDevices({
           </div>
         ))}
       </section>
-      <section className="panel section-body">
-        <h2>{t("已配对设备", "Paired devices")}</h2>
-        {status && !status.peers.length && (
-          <p className="empty">{t("尚无配对设备", "No paired devices")}</p>
-        )}
-        {status?.peers.map((d) => (
-          <div className="section-body device" key={d.id}>
-            <b>{d.name || d.endpoint}</b>
-            <code>{d.id}</code>
-            <span>
-              {
-                (
-                  {
-                    waiting: t("等待对端", "Waiting for peer"),
-                    syncing: t("同步中", "Syncing"),
-                    synced: t("双方已确认", "Acknowledged by both devices"),
-                    unreachable: t("无法连接", "Unreachable"),
-                  } as Record<string, string>
-                )[d.state || ""]
-              }{" "}
-              ·{" "}
-              {d.last_error ||
-                (d.last_sync
-                  ? t("最近同步", "Last synced") +
-                    " · " +
-                    new Date(d.last_sync * 1000).toLocaleString(lang, {
-                      timeZone: zone,
-                    })
-                  : t("等待对端", "Waiting for peer"))}
-            </span>
-            <div className="inline wrap">
-              <button disabled={busy} onClick={() => void sync(d.id)}>
-                {t("连接并同步", "Connect and sync")}
-              </button>
-              {removing?.id === d.id ? (
-                <>
-                  <button onClick={() => setRemoving(null)}>
-                    {t("取消", "Cancel")}
-                  </button>
-                  <button
-                    className="danger"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await call(
-                          "sync_remove",
-                          {
-                            ...target,
-                            id: d.id,
-                            expected_trust_revision: removing.revision,
-                          },
-                          origin,
-                        );
-                        setRemoving(null);
-                      })
-                    }
-                  >
-                    {t("确认移除此直连设备", "Remove direct connection")}
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={() =>
-                    setRemoving({ id: d.id, revision: status.trust_revision })
-                  }
-                >
-                  {t("移除", "Remove")}
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </section>
-      {message && <p role="status">{message}</p>}
-      {paired?.workspace_id === workspaceId &&
-        status?.peers.some((p) => p.id === paired.id) && (
-          <p role="status">{t("已配对", "Paired")}</p>
-        )}
       {error && (
-        <p className="error" role="alert">
-          {error === "stale_pairing"
-            ? t(
-                "配对信息已变化，请核对设备后重试。",
-                "Pairing changed. Review the device and try again.",
-              )
-            : error === "stale_auto_sync"
-              ? t(
-                  "自动同步设置已变化，请核对当前开关后重试。",
-                  "Automatic sync changed. Review the current setting and try again.",
-                )
-              : error}
-        </p>
+        <div className="error" role="alert">
+          {error === "stale_pairing" ? (
+            t(
+              "配对信息已变化，请核对设备后重试。",
+              "Pairing changed. Review the device and try again.",
+            )
+          ) : error === "stale_auto_sync" ? (
+            t(
+              "自动同步设置已变化，请核对当前开关后重试。",
+              "Automatic sync changed. Review the current setting and try again.",
+            )
+          ) : (
+            <details className="technical">
+              <summary>
+                {t(
+                  "无法确认本次操作，请核对设备状态。",
+                  "Could not confirm the operation. Check the device status.",
+                )}
+              </summary>
+              <code>{error}</code>
+            </details>
+          )}
+        </div>
       )}
     </div>
   );

@@ -2,12 +2,16 @@ import { spawnSync } from "node:child_process";
 import { expect } from "@playwright/test";
 
 export function readTool(profile, app, name) {
+  return callTool(profile, app, name, {});
+}
+
+export function callTool(profile, app, name, input) {
   const commands = [
     { id: 1, method: "initialize", params: {} },
     {
       id: 2,
       method: "tools/call",
-      params: { name, arguments: {} },
+      params: { name, arguments: input },
     },
   ];
   const child = spawnSync(profile.command, profile.args, {

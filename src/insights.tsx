@@ -10,7 +10,13 @@ import {
   type IssueReply,
   type Issuance,
 } from "./issuance";
-import { categoryCaption, useCategoryLabels } from "./category-labels";
+import {
+  categoryCaption,
+  categoryKey,
+  rowHints,
+  useCategoryLabels,
+} from "./category-labels";
+import "./management.css";
 import { useQueryRead } from "./query-read";
 import { scopeOwner, useScopeQuery, type FilterScope } from "./filter-scope";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +43,30 @@ import {
 
 const readTools = ["list_lists", "list_tags", "search_tasks", "get_task"];
 const workspaceTools = ["create_list", "create_tag"];
+function toolName(id: string, t: ReturnType<typeof useText>) {
+  switch (id) {
+    case "list_lists":
+      return t("查看清单", "View lists");
+    case "list_tags":
+      return t("查看标签", "View tags");
+    case "search_tasks":
+      return t("搜索任务", "Search tasks");
+    case "get_task":
+      return t("查看任务", "View tasks");
+    case "create_tasks":
+      return t("创建任务", "Create tasks");
+    case "update_task":
+      return t("修改任务", "Edit tasks");
+    case "set_task_completed":
+      return t("完成或重开任务", "Complete or reopen tasks");
+    case "create_list":
+      return t("创建清单", "Create lists");
+    case "create_tag":
+      return t("创建标签", "Create tags");
+    default:
+      return id;
+  }
+}
 type Client = {
   id: string;
   name: string;
@@ -67,22 +97,39 @@ function matchesGrant(client: Client, tools: string[], lists: string[] | null) {
     sameSelection(tools, client.tools) && sameSelection(lists, client.list_ids)
   );
 }
+function grantNames(
+  ids: string[],
+  names: ReadonlyMap<string, string>,
+  t: ReturnType<typeof useText>,
+) {
+  // A single literal can itself be a quoted placeholder or the joined
+  // names of several lists. Use the same escaping as the multi-picker.
+  const empty = t("未选择清单", "No lists selected");
+  return ids
+    .map((id) => categoryCaption(names.get(id) ?? id, true, empty))
+    .join(t("、", ", "));
+}
+
 // Show the last verified grant separately from the editable selection.
 // A missing directory entry can also mean metadata has not arrived yet.
 function EffectiveGrant({
   client,
   deleted,
+  compact = false,
 }: {
   client: Client;
   deleted: Set<string>;
+  compact?: boolean;
 }) {
   const t = useText();
   const labels = useCategoryLabels();
   const lists = client.list_ids?.filter((id) => !deleted.has(id));
   const writes = client.tools.filter((tool) => !readTools.includes(tool));
+  const Box = compact ? "span" : "div";
+  const Line = compact ? "span" : "p";
   return (
-    <div className="effective-grant" style={{ overflowWrap: "anywhere" }}>
-      <p>
+    <Box className="effective-grant">
+      <Line>
         {t("生效范围", "Current access")} ·{" "}
         {!lists
           ? t("所有清单", "All lists")
@@ -91,21 +138,20 @@ function EffectiveGrant({
             : t(
                 `指定清单（${lists.length}）`,
                 `Selected lists (${lists.length}) `,
-              ) +
-              lists
-                .map((id) => categoryCaption(labels.lists.get(id) ?? id))
-                .join(t("、", ", "))}
-      </p>
-      <p className="meta">
+              ) + grantNames(lists, labels.lists, t)}
+      </Line>
+      <Line className="meta">
         {t("写入权限", "Write permissions")} ·{" "}
-        {writes.join(", ") || t("无（只读）", "None (read-only)")}
-      </p>
-    </div>
+        {writes.map((id) => toolName(id, t)).join(t("、", ", ")) ||
+          t("无（只读）", "None (read-only)")}
+      </Line>
+    </Box>
   );
 }
 function Grant({
   client,
   tools,
+  namesake,
   active,
   verifying,
   save,
@@ -113,6 +159,7 @@ function Grant({
 }: {
   client: Client;
   tools: string[];
+  namesake: boolean;
   active: {
     lists: WorkspaceMeta["lists"];
     ids: Set<string>;
@@ -167,15 +214,25 @@ function Grant({
       }}
     >
       <summary>
-        {client.name} <small>{client.id}</small>
-        {!verifying && held && <small>{t("草稿待核对", "Review draft")}</small>}
-        {!verifying && changed && <small>{t("待保存", "Unsaved")}</small>}
+        <span className="client-heading">
+          <bdi>{client.name}</bdi>
+          {namesake && <small>{client.id}</small>}
+          {verifying ? (
+            <small>{t("授权待核对", "Access not verified")}</small>
+          ) : (
+            <EffectiveGrant compact client={client} deleted={active.deleted} />
+          )}
+          {!verifying && held && (
+            <small>{t("草稿待核对", "Review draft")}</small>
+          )}
+          {!verifying && changed && <small>{t("待保存", "Unsaved")}</small>}
+        </span>
       </summary>
       <div className="section-body">
-        {verifying ? (
-          <p>{t("授权待核对", "Access not verified")}</p>
-        ) : (
-          <EffectiveGrant client={client} deleted={active.deleted} />
+        {!namesake && (
+          <small>
+            {t("客户端 ID", "Client ID")} · {client.id}
+          </small>
         )}
         {held && (
           <div className="section-body">
@@ -204,7 +261,10 @@ function Grant({
         )}
         <fieldset className="bare section-body" disabled={!!held || missing}>
           <p className="meta">
-            {t("基础读取工具", "Read tools")} · {readTools.join(", ")}
+            {t(
+              "在授权范围内可读取清单、标签与任务。可额外允许以下写入操作。",
+              "Clients can read lists, tags and tasks in scope. Allow additional writes below.",
+            )}
           </p>
           <div className="columns">
             {tools
@@ -213,6 +273,7 @@ function Grant({
                 <label key={id} className="check">
                   <DraftChoice
                     type="checkbox"
+                    aria-description={id}
                     checked={grantedTools.includes(id)}
                     disabled={!all && workspaceTools.includes(id)}
                     onChange={(e) =>
@@ -223,7 +284,7 @@ function Grant({
                       )
                     }
                   />
-                  <code>{id}</code>
+                  {toolName(id, t)}
                 </label>
               ))}
           </div>
@@ -249,9 +310,7 @@ function Grant({
               {selected.length > 0 && (
                 <p className="meta">
                   {t("所选清单", "Selected lists")} ·{" "}
-                  {selected
-                    .map((id) => categoryCaption(labels.lists.get(id) ?? id))
-                    .join(t("、", ", "))}
+                  {grantNames(selected, labels.lists, t)}
                 </p>
               )}
               {missing ? (
@@ -352,10 +411,17 @@ export function AiAccess({
   const unverified = issue && "id" in issue && revoking.includes(issue.id);
   const config =
     !verifying && !unverified && issue?.kind === "config" ? issue : undefined;
-  const configured = config && state?.clients.find((c) => c.id === config.id);
+  const directory = useMemo(() => {
+    const clients = state?.clients ?? [];
+    return {
+      byId: new Map(clients.map((c) => [c.id, c])),
+      hints: rowHints(clients, (c) => categoryKey(c.name)),
+    };
+  }, [state]);
+  const configured = config && directory.byId.get(config.id);
   const review =
     !verifying && !unverified && issue?.kind === "review" ? issue : undefined;
-  const target = review && state?.clients.find((c) => c.id === review.id);
+  const target = review && directory.byId.get(review.id);
   const pending = issue?.kind === "pending" ? issue.input : undefined;
   const nameInput = useDraftInput(pending?.name ?? name);
   useEffect(() => {
@@ -539,9 +605,20 @@ export function AiAccess({
           </button>
         </div>
         {state && (
-          <p className="meta">
-            {t("服务可用", "Service available")} · stdio · {state.executable}
-          </p>
+          <div className="inline wrap service-info">
+            <span className="meta">{t("服务可用", "Service available")}</span>
+            <details className="technical">
+              <summary>
+                {t("服务与工具详情", "Service and tool details")}
+              </summary>
+              <code>stdio · {state.executable}</code>
+              {state.tools.map((tool) => (
+                <p key={tool}>
+                  {toolName(tool, t)} · <code>{tool}</code>
+                </p>
+              ))}
+            </details>
+          </div>
         )}
         <p className="meta">
           {t(
@@ -718,6 +795,7 @@ export function AiAccess({
           <Grant
             key={c.id}
             client={c}
+            namesake={directory.hints.has(c.id)}
             tools={state.tools}
             active={active}
             verifying={verifying || revoking.includes(c.id)}
@@ -805,16 +883,29 @@ export function AiAccess({
         {state?.calls.length === 0 && (
           <p className="empty">{t("尚无调用记录", "No recorded calls")}</p>
         )}
-        {state?.calls.map((c, i) => (
-          <div className="log-entry" key={i}>
-            <b>{c.tool}</b>
-            <span>{c.result}</span>
-            <small>
-              {format(c.at)} · {c.client}
-            </small>
-            {c.object_ids.length > 0 && <code>{c.object_ids.join(", ")}</code>}
-          </div>
-        ))}
+        {state?.calls.map((c, i) => {
+          const client = directory.byId.get(c.client);
+          return (
+            <details className="technical call-log" key={c.at + c.client + i}>
+              <summary>
+                {toolName(c.tool, t)} ·{" "}
+                {c.result === "ok"
+                  ? t("成功", "Succeeded")
+                  : t("未完成", "Not completed")}
+                <small>
+                  {format(c.at)} · {client?.name ?? c.client}{" "}
+                  {directory.hints.get(c.client)}
+                </small>
+              </summary>
+              <code>
+                {c.tool} · {c.result} · {c.client}
+              </code>
+              {c.object_ids.length > 0 && (
+                <code>{c.object_ids.join(", ")}</code>
+              )}
+            </details>
+          );
+        })}
       </section>
       {(readError || error) && (
         <p role="alert" className="error">

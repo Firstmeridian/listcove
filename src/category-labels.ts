@@ -24,12 +24,13 @@ export function categoryCaption(name: string, joined = true, empty?: string) {
 }
 
 // Single and repeated spaces collapse in a label. Composed and decomposed
-// characters can render identically too. Compare code points at the first
-// difference. Never use a display hint as the value to resolve.
+// characters can render identically too. Never use a display hint as
+// the value to resolve.
 export function conflictNames(
   values: readonly (string | null)[],
   t: (zh: string, en: string) => string,
-  normalize = visibleKey,
+  normalize = categoryKey,
+  characterDetails?: Map<string, string>,
 ) {
   const groups = new Map<string, string[]>();
   for (const value of values) {
@@ -44,34 +45,95 @@ export function conflictNames(
   for (const values of groups.values()) {
     if (values.length < 2) continue;
     const rows = values.sort().map((value) => Array.from(value));
-    let index = 0;
-    while (
-      index < rows[0].length &&
-      rows.every((row) => row[index] === rows[0][index])
-    )
-      index++;
+    // Each pair of neighbours in lexical order contributes its first
+    // differing position. These positions separate every distinct pair,
+    // including candidates that share the first difference in a larger set.
+    const splits = new Set<number>();
+    for (let i = 1; i < rows.length; i++) {
+      const left = rows[i - 1],
+        right = rows[i];
+      let at = 0;
+      while (at < left.length && left[at] === right[at]) at++;
+      splits.add(at);
+    }
+    const positions = [...splits].sort((a, b) => a - b);
+    const index = positions[0];
+    // A shorter run of spaces ends on an ordinary letter. Show the run,
+    // not the code point of the letter after it.
+    let start = index;
+    while (start > 0 && rows[0][start - 1] === " ") start--;
+    const spaces = rows.some((row) => row[index] === " ");
+    const invisible = rows.some((row) => /[\u200b\u2060]/u.test(row[index]));
+    const canonical = values[0].normalize("NFC");
+    const composed = values.every(
+      (value) => value.normalize("NFC") === canonical,
+    );
+    const hints = rows.map((row) => {
+      if (spaces) {
+        let end = start;
+        while (row[end] === " ") end++;
+        const n = end - start;
+        return t(
+          `第 ${start + 1} 位起 ${n} 个空格`,
+          `${n} ${n === 1 ? "space" : "spaces"} at position ${start + 1}`,
+        );
+      }
+      if (invisible) {
+        const mark = row[index];
+        if (mark !== "\u200b" && mark !== "\u2060")
+          return t("此处无隐形字符", "No invisible character here");
+        const n = row.reduce((total, c) => total + Number(c === mark), 0);
+        return mark === "\u200b"
+          ? t(
+              `含 ${n} 个零宽空格`,
+              n === 1
+                ? "Contains a zero-width space"
+                : `Contains ${n} zero-width spaces`,
+            )
+          : t(
+              `含 ${n} 个不可见连接符`,
+              n === 1 ? "Contains a word joiner" : `Contains ${n} word joiners`,
+            );
+      }
+      if (composed)
+        return /\p{M}/u.test(row[index + 1])
+          ? t("组合字符", "Combining sequence")
+          : t("单个字符", "Single character");
+      return "";
+    });
+    const ambiguous = collisions(hints);
     values.forEach((value, i) => {
-      const symbol = rows[i][index];
-      const code =
-        symbol === undefined
-          ? t("末尾", "end")
-          : symbol === " "
-            ? t("空格", "space")
-            : "U+" +
-              symbol
-                .codePointAt(0)!
-                .toString(16)
-                .toUpperCase()
-                .padStart(4, "0");
-      const detail = t(
-        `第 ${index + 1} 位 ${code}`,
-        `Position ${index + 1} · ${code}`,
-      );
-      const base = value + " · " + detail;
+      const parts = [];
+      for (const position of positions) {
+        if (position > rows[i].length) break;
+        const symbol = rows[i][position];
+        const code =
+          symbol === undefined
+            ? t("末尾", "end")
+            : symbol === " "
+              ? t("空格", "space")
+              : "U+" +
+                symbol
+                  .codePointAt(0)!
+                  .toString(16)
+                  .toUpperCase()
+                  .padStart(4, "0");
+        parts.push(
+          t(
+            `第 ${position + 1} 位 ${code}`,
+            `Position ${position + 1} · ${code}`,
+          ),
+        );
+      }
+      const detail = parts.join(" · ");
+      const hint = hints[i];
+      const exact = !hint || ambiguous.has(hint) || !characterDetails;
+      const base = [value, hint, exact && detail].filter(Boolean).join(" · ");
       let label = base;
       for (let n = 2; used.has(normalize(label)); n++) label = base + " · " + n;
       labels.set(value, label);
       used.add(normalize(label));
+      characterDetails?.set(label, exact ? "" : detail);
     });
   }
   return labels;

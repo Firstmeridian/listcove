@@ -66,7 +66,7 @@ for (const [expand, fault, applied] of [
       await select(page, "外部");
       const save = button(row(page), "保存授权");
       const all = row(page).getByLabel("允许访问所有清单");
-      const write = row(page).getByLabel("update_task");
+      const write = row(page).getByLabel("修改任务");
       if (expand) {
         await save.click();
         await expect(row(page)).not.toHaveAttribute("open");
@@ -110,7 +110,7 @@ for (const [expand, fault, applied] of [
       const current = expectedAll ? "所有清单" : "指定清单（1）外部";
       await expect(effective(page)).toContainText("生效范围 · " + current);
       await expect(effective(page)).toContainText(
-        applied ? "update_task" : "只读",
+        applied ? "修改任务" : "只读",
       );
       if (applied) await edit(page);
       await expect(row(page).locator(".effective-grant")).toContainText(
@@ -201,7 +201,7 @@ test("另一窗口收窄授权后保留旧草稿，载入核对不会扩大权�
   const profile = await issue(page);
   await call("test_start_mcp");
   await edit(page);
-  await row(page).getByLabel("update_task").check();
+  await row(page).getByLabel("修改任务").check();
   await button(page, "撤销客户端").click();
   await visit(other);
   await edit(other);
@@ -220,7 +220,7 @@ test("另一窗口收窄授权后保留旧草稿，载入核对不会扩大权�
   await expect(button(page, "撤销客户端")).toBeEnabled();
   await expect(button(page, "保存授权")).toBeDisabled();
   await button(page, "载入旧选择").click();
-  await expect(row(page).getByLabel("update_task")).toBeChecked();
+  await expect(row(page).getByLabel("修改任务")).toBeChecked();
   await expect(row(page).getByLabel("允许访问所有清单")).toBeChecked();
   await expect(row(page).getByText(/选择尚未保存/)).toBeVisible();
   await expect(effective(page)).toContainText("只读");
@@ -239,7 +239,7 @@ test("另一窗口新增同名客户端，核对期间保留原输入、焦点�
   await visit(other);
   await edit(page);
   const client = row(page).filter({ hasText: id });
-  const toggle = client.getByLabel("update_task");
+  const toggle = client.getByLabel("修改任务");
   await toggle.check();
   await toggle.focus();
   const hold = app.holdNextReply("ai_state");
@@ -297,7 +297,7 @@ for (const mode of ["同一客户端", "其他客户端", "离页后重新打开
       for (const checked of [true, false]) {
         await target.locator("summary").click();
         await target
-          .getByLabel(other === page ? "允许访问所有清单" : "update_task")
+          .getByLabel(other === page ? "允许访问所有清单" : "修改任务")
           .setChecked(checked);
         await button(target, "保存授权").click();
         await expect(target).not.toHaveAttribute("open");
@@ -370,6 +370,9 @@ test("选择摘要 · 授权区分未选择、字面提示与包含顿号的清�
     "甲、甲",
     "甲、甲、甲",
     "甲、甲、甲、甲",
+    '"未选择清单"',
+    "乙",
+    "甲、乙",
   ]) {
     const item = await call("create_list", { name });
     lists.push(item);
@@ -386,7 +389,7 @@ test("选择摘要 · 授权区分未选择、字面提示与包含顿号的清�
   await call("test_start_mcp");
   const captions = [];
   let last = [];
-  for (const next of [[0], [1, 4], [2, 3]]) {
+  for (const next of [[0], [5], [7], [1, 6], [1, 4], [2, 3]]) {
     await edit(page);
     const client = row(page);
     if (!last.length) await client.getByLabel("允许访问所有清单").uncheck();
@@ -410,6 +413,9 @@ test("选择摘要 · 授权区分未选择、字面提示与包含顿号的清�
   await app.restart();
   await call("test_start_mcp");
   expect(readable(profile, app)).toEqual(last.map((i) => tasks[i]).sort());
-  for (const field of ["draft", "active"])
-    expect.soft(captions[1][field]).not.toEqual(captions[2][field]);
+  for (const field of ["draft", "active"]) {
+    expect.soft(captions[0][field]).not.toEqual(captions[1][field]);
+    expect.soft(captions[2][field]).not.toEqual(captions[3][field]);
+    expect.soft(captions[4][field]).not.toEqual(captions[5][field]);
+  }
 });

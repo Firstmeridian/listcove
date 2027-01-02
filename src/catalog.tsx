@@ -99,7 +99,10 @@ function ConflictChoice({
       interrupt();
     }
   }, [stale]);
-  const hints = isGroup ? null : conflictNames(candidates, t, categoryKey);
+  const characters = new Map<string, string>();
+  const hints = isGroup
+    ? null
+    : conflictNames(candidates, t, categoryKey, characters);
   const missing = (value: string | null) =>
     isGroup && value !== null && !groups.has(value);
   const options = candidates.every(missing)
@@ -151,6 +154,17 @@ function ConflictChoice({
           </label>
         );
       })}
+      {characters.size > 0 && (
+        <details className="technical">
+          <summary>{t("字符详情", "Character details")}</summary>
+          {Array.from(characters, ([label, detail]) => (
+            <p key={label}>
+              <bdi>{label}</bdi>
+              {detail && " · " + detail}
+            </p>
+          ))}
+        </details>
+      )}
       <button
         type="button"
         disabled={

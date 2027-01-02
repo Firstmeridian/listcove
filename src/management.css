@@ -1,0 +1,41 @@
+.client-heading,
+.effective-grant,
+.client small,
+.call-log summary,
+.service-info,
+.device-settings,
+.service-info .technical {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.client-heading,
+.effective-grant {
+  display: grid;
+  gap: 0.18rem;
+}
+.client-heading .effective-grant {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 400;
+}
+.call-log summary small {
+  display: block;
+  margin: 0.22rem 0 0 1rem;
+}
+.service-info .technical[open] {
+  width: 100%;
+}
+.service-info .technical p code {
+  display: inline;
+}
+.device-settings .technical label {
+  margin-block: 0.7rem;
+}
+.device-settings .device {
+  gap: 0.45rem;
+}
+.receive-invite {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+}

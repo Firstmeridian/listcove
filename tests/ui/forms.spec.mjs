@@ -844,7 +844,7 @@ test("旧授权草稿不能恢复另一窗口已收窄的访问范围", async ({
   await jump(page, "ai");
   const client = page.locator("details.client");
   await client.locator("summary").click();
-  await client.getByLabel("update_task").check();
+  await client.getByLabel("修改任务").check();
   await call("ai_grant", { id, tools: [], list_ids: ["inbox"] });
   const save = client.getByRole("button", { name: "保存授权" });
   await save.click();
@@ -860,8 +860,8 @@ test("旧授权草稿不能恢复另一窗口已收窄的访问范围", async ({
   await expect(client.getByLabel("允许访问所有清单")).not.toBeChecked();
   await expect(save).toBeDisabled();
   await client.getByRole("button", { name: "放弃旧选择" }).click();
-  await expect(client.getByLabel("create_list")).toBeDisabled();
-  await client.getByLabel("update_task").check();
+  await expect(client.getByLabel("创建清单")).toBeDisabled();
+  await client.getByLabel("修改任务").check();
   await save.click();
   await expect.poll(grant).toMatchObject({
     tools: ["update_task"],
@@ -913,9 +913,7 @@ test("授权配置、撤销和当前完成数与历史动作", async ({ app }) =
   await page.getByRole("button", { name: "完成并隐藏" }).click();
   await expect(config).toHaveCount(0);
   await page.locator("details.client summary").click();
-  await page
-    .getByRole("checkbox", { name: "create_tasks", exact: true })
-    .check();
+  await page.getByRole("checkbox", { name: "创建任务", exact: true }).check();
   await page
     .getByRole("checkbox", { name: "允许访问所有清单", exact: true })
     .uncheck();

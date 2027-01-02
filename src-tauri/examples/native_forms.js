@@ -82,9 +82,12 @@
     const {id} = await invoke("dispatch", {op:"ai_create", origin, input:{
       name:"native-event-client", expected_workspace_id, request_id:crypto.randomUUID()
     }});
-    await wait(() => client(id));
+    // Unique names keep the exact ID in the expandable client details.
+    const issued = () => [...document.querySelectorAll("details.client")].find(node =>
+      node.querySelector("summary")?.textContent.includes("native-event-client") && node.textContent.includes(id));
+    await wait(issued);
     await invoke("dispatch", {op:"ai_revoke", origin, input:{id, expected_workspace_id}});
-    await wait(() => !client(id) && client("native-window-acceptance"));
+    await wait(() => !issued() && !client("native-event-client") && client("native-window-acceptance"));
     await emit("qc-native-result", {passed:true, accessEvents:true, entryVersion, aboutMenu, aboutSettings, displayed_times:times, mcp_task_id:mcpRows[0].id, detail_notes:notes, page_url:location.href, window_title:document.title, form_task_id:task.id,
       mcp_task_opened:detail.value, viewport:[window.innerWidth,window.innerHeight]});
   } catch (error) {

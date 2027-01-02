@@ -102,8 +102,10 @@ let notify,
   serial = 0,
   dropSave = mode === "retry-name";
 let saveCalls = 0;
-let inFlight = 0;
+let inFlight = 0,
+  dispatched = 0;
 async function sendToHost(args, control) {
+  dispatched++;
   inFlight++;
   try {
     const response = await fetch("/form", {
@@ -979,7 +981,15 @@ async function fixedTargets(title) {
     // Do not close WebKit mid-request when the last action refreshes a view.
     // Leave the host and the page error listeners live through the drain.
     try {
-      await waitFor(() => !inFlight);
+      // An idle instant may precede a refresh scheduled by the last reply.
+      // Observe two consecutive quiet intervals, bounded by waitFor.
+      let previous = dispatched;
+      let quiet = 0;
+      await waitFor(() => {
+        quiet = !inFlight && dispatched === previous ? quiet + 1 : 0;
+        previous = dispatched;
+        return quiet >= 3;
+      });
     } catch {
       trace.errors.push("Native host requests still pending at teardown");
     }

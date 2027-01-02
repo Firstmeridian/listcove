@@ -137,6 +137,15 @@ def run_case(tmp, driver, mode):
 
     # Serialize requests to the same Rust host. Only the isolated test page
     # may call the small subset of commands needed to exercise this form.
+    class FormServer(HTTPServer):
+        failed = False
+
+        def handle_error(self, request, client_address):
+            # A worker exception otherwise prints to stderr but leaves the
+            # acceptance process green even for truncated form requests.
+            self.failed = True
+            super().handle_error(request, client_address)
+
     class Page(SimpleHTTPRequestHandler):
         timeout = 10
 
@@ -196,7 +205,7 @@ def run_case(tmp, driver, mode):
         if mode.startswith("decision"):
             prepare("remove_step", item)
             prepare("test_merge_peer", {})
-        with HTTPServer(("127.0.0.1", 0), Page) as server:
+        with FormServer(("127.0.0.1", 0), Page) as server:
             origin = f"http://127.0.0.1:{server.server_port}"
             worker = threading.Thread(target=server.serve_forever, args=(0.05,))
             worker.start()
@@ -211,6 +220,8 @@ def run_case(tmp, driver, mode):
             finally:
                 server.shutdown()
                 worker.join()
+            if server.failed:
+                raise RuntimeError(f"Native test HTTP transport failed during {mode}")
     if host.returncode:
         raise RuntimeError(f"Rust host exited with code {host.returncode}")
     if trace.get("timeout"):

@@ -532,8 +532,15 @@ for (const pause of ["reserve_action", "prepare_import"])
     },
   );
 
-for (const action of ["核对上次导入", "继续上次导入", "确认放弃", "导入为副本"])
-  test("已知换库后目录首读失败不开放旧入口 · " + action, async ({ app }) => {
+// Preserve the case identity across changes to the visible button label.
+for (const scenario of [
+  "核对上次导入",
+  "沿用原作业导入",
+  "确认放弃",
+  "导入为副本",
+])
+  test("已知换库后目录首读失败不开放旧入口 · " + scenario, async ({ app }) => {
+    const action = scenario === "沿用原作业导入" ? "继续上次导入" : scenario;
     const { page, call, files, directory } = app;
     const backup = join(directory, "isolated.lcb");
     const x = await setup(app, true, backup);

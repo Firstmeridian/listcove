@@ -72,8 +72,8 @@ export function fileWriteMessage(error: unknown, path: string, t: Text) {
     );
   if (message === "output_pending")
     return t(
-      "此文件仍有保存操作，请稍后重试或另选文件名。",
-      "A save to this file is pending. Try again later or choose another name.",
+      "选择时此文件仍有保存操作，本次未写入。请稍后重试或另选文件名。",
+      "Another save was pending. Nothing was written this time. Retry or choose another name.",
     );
   if (
     [

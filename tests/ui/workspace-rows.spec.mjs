@@ -665,7 +665,12 @@ for (const late of ["旧成功", "旧拒绝"]) {
       const saved = app.observeReply("backup", () => true, old);
       await create.click();
       await saved;
-      await expect(old.getByText(/已保存完整备份/)).toContainText(current);
+      await expect(
+        old
+          .getByRole("status")
+          .filter({ hasText: "已保存完整备份" })
+          .locator("bdi"),
+      ).toHaveText(current);
     } finally {
       held.release();
     }
@@ -678,7 +683,12 @@ for (const late of ["旧成功", "旧拒绝"]) {
       await expect(held.delivered).rejects.toThrow("workspace_changed");
       await expect(readFile(earlier)).rejects.toMatchObject({ code: "ENOENT" });
     }
-    await expect(old.getByText(/已保存完整备份/)).toContainText(current);
+    await expect(
+      old
+        .getByRole("status")
+        .filter({ hasText: "已保存完整备份" })
+        .locator("bdi"),
+    ).toHaveText(current);
     await expect(create).toBeEnabled();
     expect(app.requests("backup", old).map((x) => x.path)).toEqual([
       earlier,

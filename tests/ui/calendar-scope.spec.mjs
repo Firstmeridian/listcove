@@ -775,72 +775,98 @@ test("旧日历的统计请求送达前切库，新目录回执迟到时也不�
   await exportOne(app, row, query, true);
 });
 
-test("另一个目录恢复相同快照，工作区和修订相同也须拒绝原写入者的统计、预览和保存", async ({
-  app,
-  source,
-}) => {
-  const { page, files, directory } = app;
-  await app.call("restore_backup", source.backup);
-  const first = await app.call("workspace_meta");
-  // Keep a second window on its old renderer while the fixture replaces
-  // the writer. Restoring over a live workspace is deliberately forbidden.
-  await expect(app.call("restore_backup", source.backup)).rejects.toThrow(
-    "restore_requires_fresh_workspace",
+for (const issued of [false, true])
+  test(
+    issued
+      ? "取得许可后同快照换写入者仍须拒绝真正的写出请求"
+      : "另一个目录恢复相同快照，工作区和修订相同也须拒绝原写入者的统计、预览和保存",
+    async ({ app, source }) => {
+      const { page, files, directory } = app;
+      await app.call("restore_backup", source.backup);
+      const first = await app.call("workspace_meta");
+      // Keep a second window on its old renderer while the fixture replaces
+      // the writer. Restoring over a live workspace is deliberately forbidden.
+      await expect(app.call("restore_backup", source.backup)).rejects.toThrow(
+        "restore_requires_fresh_workspace",
+      );
+      const old = await app.openWindow();
+      await jump(old, "planned");
+      await jump(old, "stats");
+      await expect(old.locator(".metric strong").first()).toHaveText("3");
+      await old.getByLabel("统计范围").selectOption("true");
+      await expect(old.locator(".metric strong").first()).toHaveText("1");
+      await jump(old, "data");
+      await scopePicker(old).selectOption("filter");
+      await button(old, "预览范围").click();
+      const save = button(old, "保存 JSON…");
+      await expect(save).toBeVisible();
+      files.save = join(directory, "protected.json");
+      await writeFile(files.save, "保留原文");
+      // An obsolete writer must be rejected on both sides of admission.
+      // Freeze the actual write only when its permit was already granted.
+      const held = app.holdNextRequest(
+        issued ? "file_export" : "reserve_action",
+        () => true,
+        old,
+      );
+      try {
+        if (issued) {
+          await save.click();
+          expect(await held.received).toMatchObject({
+            expected_writer_id: first.writer_id,
+            expected_revision: first.revision,
+            path: files.save,
+          });
+        }
+        await app.restart(true, { keepOtherWindows: true });
+        await app.call("restore_backup", source.backup);
+        const next = await app.call("workspace_meta");
+        expect(next.workspace_id).toBe(first.workspace_id);
+        expect(next.revision).toBe(first.revision);
+        expect(next.writer_id).not.toBe(first.writer_id);
+        for (const op of ["stats", "preview_export"]) {
+          await expect(
+            app.call(op, app.requests(op, old).at(-1)),
+          ).rejects.toThrow("workspace_changed");
+        }
+        if (!issued) {
+          await save.click();
+          expect(await held.received).toMatchObject({
+            action: "file_export",
+            id: files.save,
+            expected_writer_id: first.writer_id,
+            expected_workspace_id: first.workspace_id,
+          });
+        }
+      } finally {
+        held.release();
+      }
+      await expect(held.delivered).rejects.toThrow("workspace_changed");
+      await expect(save).toHaveCount(0);
+      await expect(button(old, "预览范围")).toBeDisabled();
+      expect(await readFile(files.save, "utf8")).toBe("保留原文");
+      expect(
+        app
+          .requests("reserve_action", old)
+          .filter((x) => x.action === "file_export"),
+      ).toHaveLength(1);
+      expect(app.requests("file_export", old)).toHaveLength(Number(issued));
+      await page.reload();
+      await jump(page, "planned");
+      await expect(page.locator(".task-content")).toHaveAttribute(
+        "id",
+        "task-entry-" + source.rows[0].id,
+      );
+      await jump(page, "data");
+      await scopePicker(page).selectOption("filter");
+      await button(page, "预览范围").click();
+      await button(page, "保存 JSON…").click();
+      await expect(exportResult(page)).toContainText("protected.json");
+      const doc = JSON.parse(await readFile(files.save, "utf8"));
+      expect(doc.tasks.map((t) => t.id)).toEqual([source.rows[0].id]);
+      expect(app.requests("file_export")).toHaveLength(1);
+    },
   );
-  const old = await app.openWindow();
-  await jump(old, "planned");
-  await jump(old, "stats");
-  await expect(old.locator(".metric strong").first()).toHaveText("3");
-  await old.getByLabel("统计范围").selectOption("true");
-  await expect(old.locator(".metric strong").first()).toHaveText("1");
-  await jump(old, "data");
-  await scopePicker(old).selectOption("filter");
-  await button(old, "预览范围").click();
-  const save = button(old, "保存 JSON…");
-  await expect(save).toBeVisible();
-  files.save = join(directory, "protected.json");
-  await writeFile(files.save, "保留原文");
-  await app.restart(true);
-  await app.call("restore_backup", source.backup);
-  const next = await app.call("workspace_meta");
-  expect(next.workspace_id).toBe(first.workspace_id);
-  expect(next.revision).toBe(first.revision);
-  expect(next.writer_id).not.toBe(first.writer_id);
-  for (const op of ["stats", "preview_export"]) {
-    await expect(app.call(op, app.requests(op, old).at(-1))).rejects.toThrow(
-      "workspace_changed",
-    );
-  }
-  const held = app.holdNextRequest("file_export", () => true, old);
-  try {
-    await save.click();
-    expect(await held.received).toMatchObject({
-      expected_writer_id: first.writer_id,
-      expected_revision: next.revision,
-    });
-  } finally {
-    held.release();
-  }
-  await expect(held.delivered).rejects.toThrow("workspace_changed");
-  await expect(save).toHaveCount(0);
-  await expect(button(old, "预览范围")).toBeDisabled();
-  expect(await readFile(files.save, "utf8")).toBe("保留原文");
-  expect(app.requests("file_export", old)).toHaveLength(1);
-  await page.reload();
-  await jump(page, "planned");
-  await expect(page.locator(".task-content")).toHaveAttribute(
-    "id",
-    "task-entry-" + source.rows[0].id,
-  );
-  await jump(page, "data");
-  await scopePicker(page).selectOption("filter");
-  await button(page, "预览范围").click();
-  await button(page, "保存 JSON…").click();
-  await expect(exportResult(page)).toContainText("protected.json");
-  const doc = JSON.parse(await readFile(files.save, "utf8"));
-  expect(doc.tasks.map((t) => t.id)).toEqual([source.rows[0].id]);
-  expect(app.requests("file_export")).toHaveLength(1);
-});
 
 for (const fast of [false, true])
   for (const mode of ["calendar", "today", "pinned"]) {

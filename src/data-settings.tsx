@@ -575,7 +575,7 @@ function ExportPanel({
                       if (scope === "filter" && query) await verifyClock();
                       ensureCurrent();
                       writing(path);
-                      const confirmed = await outputs.write<{ tasks: number }>(
+                      const outcome = await outputs.write<{ tasks: number }>(
                         "file_export",
                         {
                           path,
@@ -596,7 +596,7 @@ function ExportPanel({
                         ),
                         t,
                       );
-                      if (!confirmed) setPreview(null);
+                      if (outcome === "unconfirmed") setPreview(null);
                     } catch (e) {
                       if (
                         !isRefusal(e) ||

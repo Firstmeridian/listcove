@@ -35,7 +35,7 @@ type Notice = {
   path: string;
   kind: "status" | "alert";
 };
-type Channel = { latest?: Notice; checks: Notice[] };
+type Channel = { latest?: Notice; pending?: Notice; checks: Notice[] };
 const empty: Channel = { checks: [] };
 
 export class OutputRefusal extends Error {
@@ -52,7 +52,7 @@ export class OutputRefusal extends Error {
 // preview is not a new write decision. Only a confirmed replacement at
 // the same path, or dismissing the notice, retires an uncertain result.
 export class FileOutputs {
-  private active = new Set<string>();
+  private active = new Map<string, Set<string>>();
   private channels = new Map<string, Channel>();
   private listeners = new Set<() => void>();
   private latest = new Map<string, symbol>();
@@ -64,20 +64,22 @@ export class FileOutputs {
   };
   read = (channel: string) => this.channels.get(channel) ?? empty;
   private update(channel: string, next: Channel) {
-    if (next.latest || next.checks.length) this.channels.set(channel, next);
+    if (next.latest || next.pending || next.checks.length)
+      this.channels.set(channel, next);
     else this.channels.delete(channel);
     for (const fn of this.listeners) fn();
   }
   dismiss(channel: string, notice: Notice) {
-    const { latest, checks } = this.read(channel);
+    const { latest, checks, pending } = this.read(channel);
     this.update(channel, {
+      pending,
       latest: latest === notice ? undefined : latest,
       checks: checks.filter((x) => x !== notice),
     });
   }
   clear(channel: string) {
-    const { latest, checks } = this.read(channel);
-    if (latest) this.update(channel, { checks });
+    const { latest, checks, pending } = this.read(channel);
+    if (latest) this.update(channel, { checks, pending });
   }
   async write<T>(
     op: FileOutput,
@@ -94,9 +96,25 @@ export class FileOutputs {
     const { since, ...command } = input;
     const { path, expected_workspace_id, expected_writer_id } = command;
     // Cover the gap before the host even receives the reservation.
-    if (this.active.has(path))
-      throw { kind: "refused", message: "output_pending" };
-    this.active.add(path);
+    const blocked = this.active.get(path);
+    if (blocked) {
+      blocked.add(channel);
+      this.update(channel, {
+        ...this.read(channel),
+        pending: {
+          path,
+          kind: "alert",
+          text: fileWriteMessage(
+            { kind: "refused", message: "output_pending" },
+            path,
+            t,
+          ),
+        },
+      });
+      return "pending";
+    }
+    const waiting = new Set<string>();
+    this.active.set(path, waiting);
     const token = Symbol();
     this.latest.set(channel, token);
     this.update(channel, { checks: this.read(channel).checks });
@@ -120,6 +138,7 @@ export class FileOutputs {
           record.latest?.path === path
         )
           this.update(name, {
+            pending: record.pending,
             latest: record.latest?.path === path ? undefined : record.latest,
             checks: record.checks.filter((c) => c.path !== path),
           });
@@ -162,12 +181,18 @@ export class FileOutputs {
           },
         ],
       });
-      return false;
+      return "unconfirmed";
     } finally {
       this.active.delete(path);
+      // Only this write can retire its busy notices, even across panels.
+      for (const name of waiting) {
+        const record = this.read(name);
+        if (record.pending?.path === path)
+          this.update(name, { ...record, pending: undefined });
+      }
       if (this.latest.get(channel) === token) this.latest.delete(channel);
     }
-    return true;
+    return "saved";
   }
 }
 
@@ -190,7 +215,7 @@ export function OutputResults({
     mounted.current = true;
   }, []);
   const store = useOutputs(),
-    { latest, checks } = useSyncExternalStore(store.subscribe, () =>
+    { latest, checks, pending } = useSyncExternalStore(store.subscribe, () =>
       store.read(channel),
     );
   // Only retire a known outcome that actually reached this panel.
@@ -215,6 +240,7 @@ export function OutputResults({
         />
       ))}
       {latest && <Result value={latest} reveal={mounted.current} />}
+      {pending && <Result value={pending} reveal={mounted.current} />}
     </>
   );
 }

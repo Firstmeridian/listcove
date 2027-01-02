@@ -69,6 +69,8 @@ for (const phase of ["许可回程", "请求送达前", "已落盘", "另一窗�
     }
     await gate.delivered;
     await expect(status(page)).toContainText("已导出 2 项任务");
+    if (second === page)
+      await expect(box(page).getByRole("alert")).toHaveCount(0);
     expect(await fileIds(path)).toEqual([keep.id, exclude.id].sort());
     await write(app, second);
     await expect(status(second)).toContainText("已导出 1 项任务");
@@ -302,6 +304,7 @@ test("附件另存与 JSON 共用目标保护，结束后可明确覆盖", async
   }
   await gate.delivered;
   expect(await readFile(output, "utf8")).toBe("附件内容");
+  await expect(box(p).getByRole("alert")).toHaveCount(0);
   await write(app, p);
   expect(await fileIds(output)).toEqual([id]);
 });

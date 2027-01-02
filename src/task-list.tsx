@@ -380,7 +380,11 @@ type Props = {
   selected: ReadonlyMap<string, "checking" | "selected">;
   select: (task: Task, checked: boolean, identity: RowIdentity) => void;
   open: (t: Task) => void;
-  write: (op: ListWrite, input: Record<string, unknown>) => Promise<void>;
+  write: (
+    op: ListWrite,
+    input: Record<string, unknown>,
+    caption?: string,
+  ) => Promise<void>;
   ready: boolean;
 };
 export function TaskList({
@@ -787,7 +791,11 @@ export function TaskList({
                   {...guard(
                     () => [...target(), task.version],
                     () =>
-                      void write("restore_task", rowContext(task, identity)),
+                      void write(
+                        "restore_task",
+                        rowContext(task, identity),
+                        task.title,
+                      ),
                     () => !ready,
                   )}
                 >
@@ -811,10 +819,14 @@ export function TaskList({
                       JSON.stringify(task.conflicts?.decision),
                     ],
                     () =>
-                      void write("set_task_completed", {
-                        ...rowContext(task, identity),
-                        completed: !done,
-                      }),
+                      void write(
+                        "set_task_completed",
+                        {
+                          ...rowContext(task, identity),
+                          completed: !done,
+                        },
+                        task.title,
+                      ),
                     () => !ready,
                   )}
                 >
@@ -889,13 +901,17 @@ export function TaskList({
                       JSON.stringify(task.conflicts?.priority),
                     ],
                     () =>
-                      void write("update_task", {
-                        ...rowContext(task, identity),
-                        priority:
-                          task.priority === "important"
-                            ? "normal"
-                            : "important",
-                      }),
+                      void write(
+                        "update_task",
+                        {
+                          ...rowContext(task, identity),
+                          priority:
+                            task.priority === "important"
+                              ? "normal"
+                              : "important",
+                        },
+                        task.title,
+                      ),
                     () => !ready,
                   )}
                 >

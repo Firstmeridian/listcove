@@ -218,3 +218,45 @@ for (const reverse of [false, true])
       await exportSelection(app, [retry.id]);
     },
   );
+
+for (const lost of [false, true])
+  test(
+    "首行标星" + (lost ? "结果未知" : "被拒绝") + "仍能按原位置操作其他行",
+    async ({ app }) => {
+      const { page: p, call } = app;
+      await setup(app);
+      await button(p, "完成选择").click();
+      const [a, , c] = await points(p, ".star");
+      if (!lost) await call("update_task", { id: a.id, notes: "来自另一窗口" });
+      const first = lost
+        ? app.dropNextReply("update_task")
+        : app.observeReply("update_task");
+      const refreshed = app.observeReply("search_tasks");
+      await hit(p, a);
+      if (lost) await first;
+      else await expect(first).rejects.toThrow("stale_version");
+      await refreshed;
+      await expect(p.locator(".tasks")).toHaveAttribute("aria-busy", "false");
+      const moved = (await points(p, ".star"))[2];
+      const alert = p.getByRole("alert");
+      await expect(alert).toContainText(lost ? "核对时" : "内容已更新");
+      const next = app.observeReply("update_task");
+      await hit(p, c);
+      await next;
+      const sent = app.requests("update_task").map((r) => r.id);
+      const kept = await alert.allInnerTexts();
+      if (lost) await button(p, "已核对当前状态").click();
+      await app.restart();
+      const { tasks } = await call("snapshot");
+      expect(
+        tasks
+          .filter((t) => t.priority === "important")
+          .map((t) => t.id)
+          .sort(),
+      ).toEqual((lost ? [a.id, c.id] : [c.id]).sort());
+      expect(sent).toEqual([a.id, c.id]);
+      expect(moved).toEqual(c);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]).toContain(a.id.slice(-8));
+    },
+  );

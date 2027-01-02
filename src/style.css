@@ -1816,3 +1816,22 @@ dialog.about {
 .selection-failures .line > div {
   min-width: 0;
 }
+
+.board-results {
+  max-height: min(34vh, 14rem);
+  flex: none;
+  overflow: auto;
+  padding: 0.35rem var(--gutter);
+  border-top: 1px solid var(--line);
+}
+.board-results .error {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.board-results .error > span {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.board-results .error + .error {
+  margin-top: 0.35rem;
+}

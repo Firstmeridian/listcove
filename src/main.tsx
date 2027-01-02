@@ -56,7 +56,6 @@ import {
   useText,
   type Query,
   type ListWrite,
-  actionMessage,
   type Task,
   type WorkspaceMeta,
   type Prefs,
@@ -543,38 +542,31 @@ function Workspace({
     refresh();
     setMessage(t("本机已保存", "Saved on this device"));
   };
-  const write = async (op: ListWrite, input: Record<string, unknown>) => {
+  const write = async (
+    op: ListWrite,
+    input: Record<string, unknown>,
+    caption?: string,
+  ) => {
     setError("");
-    try {
-      if (!data || !sameWorkspace(latestMeta.current, data)) return;
-      if ((await board.run(op, { ...input, ...scopeOwner(data) })) !== "saved")
-        return;
-      if (!sameWorkspace(latestMeta.current, data)) return;
-      if (op === "save_view")
-        setSort((current) => {
-          const key = "list/" + input.list_id;
-          if (!current[key] || current[key] !== sortChoice[key]) return current;
-          const next = { ...current };
-          delete next[key];
-          return next;
-        });
-      saved();
-    } catch (e) {
-      if (!sameWorkspace(latestMeta.current, data)) return;
-      if (
-        /stale_version|task_left_query|workspace_changed|wrong_list|not_found|manual_sort_required/.test(
-          errorMessage(e),
-        )
-      ) {
-        refresh();
-        setError(
-          t(
-            "内容已更新，请核对后重试。",
-            "The data changed. Review it and try again.",
-          ),
-        );
-      } else setError(actionMessage(e, t));
-    }
+    if (!data || !sameWorkspace(latestMeta.current, data)) return;
+    if (
+      (await board.run(
+        op,
+        { ...input, ...scopeOwner(data) },
+        caption ?? labels.lists.get(String(input.list_id)),
+      )) !== "saved"
+    )
+      return;
+    if (!sameWorkspace(latestMeta.current, data)) return;
+    if (op === "save_view")
+      setSort((current) => {
+        const key = "list/" + input.list_id;
+        if (!current[key] || current[key] !== sortChoice[key]) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    saved();
   };
   const nav = (
     id: string,
@@ -1111,7 +1103,6 @@ function Workspace({
                 open={(id) => openDetail({ id, checkOnly: true })}
               />
             )}
-            {board.notice}
             {error && (
               <div role="alert" className="error line">
                 <span>{error}</span>
@@ -1416,6 +1407,7 @@ function Workspace({
             )}
           </div>
         </main>
+        {board.notice}
       </div>
     </WorkspaceShell>
   );

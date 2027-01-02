@@ -1,8 +1,9 @@
+import { X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { checkedAction, Unconfirmed, type BoardAction } from "./checked-action";
 import { type WorkspaceOwner } from "./filter-scope";
-import { call, useText, type WorkspaceMeta } from "./model";
+import { call, errorMessage, useText, type WorkspaceMeta } from "./model";
 import { readTaskState } from "./task-command";
 
 type Kind = "task" | "view" | "list" | "tag" | "group";
@@ -19,7 +20,8 @@ type Text = ReturnType<typeof useText>;
 export type BoardWrite = (
   op: BoardAction,
   input: Request,
-) => Promise<"saved" | "busy" | "checking">;
+  caption?: string,
+) => Promise<"saved" | "busy" | "checking" | "refused">;
 
 function kindOf(op: BoardAction, input: Request): Kind {
   if (op === "save_view" || op === "reorder") return "view";
@@ -90,7 +92,16 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
   const entries = useMemo(() => new Map<string, Entry>(), [workspace]);
   const active = useRef(entries);
   const [, render] = useReducer((n) => n + 1, 0);
-  const feedback = useRef<HTMLDivElement>(null);
+  // Separate from the execution lock. A refusal must not block another
+  // action or disappear when an unrelated row is changed.
+  const failures = useMemo(
+    () =>
+      new Map<
+        string,
+        { id: string; caption?: string; stale: boolean; op: BoardAction }
+      >(),
+    [workspace],
+  );
   useLayoutEffect(() => {
     active.current = entries;
   }, [entries]);
@@ -111,7 +122,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
       render();
     }
   }
-  const run: BoardWrite = async (op, input) => {
+  const run: BoardWrite = async (op, input, caption) => {
     const kind = kindOf(op, input);
     const id = kind === "view" ? input.list_id : input.id;
     if (typeof id !== "string" || !id) throw Error("invalid_target");
@@ -121,6 +132,7 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
     const owner = { expected_workspace_id, expected_writer_id };
     const entry: Entry = { kind, id, owner, phase: "sending" };
     entries.set(key, entry);
+    const decision = op + "/" + id;
     try {
       await checkedAction(op, { ...owner, id }, async (ticket) => {
         const row = await invoke<{ id: string; version: string }>("dispatch", {
@@ -130,9 +142,23 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
         });
         if (row?.id !== id || !row.version) throw Error("invalid_item_receipt");
       });
+      if (active.current === entries && failures.delete(decision)) render();
       return "saved";
     } catch (error) {
-      if (!(error instanceof Unconfirmed)) throw error;
+      if (!(error instanceof Unconfirmed)) {
+        if (kind !== "task" && kind !== "view") throw error;
+        if (active.current === entries) {
+          const stale =
+            /stale_version|task_left_query|workspace_changed|wrong_list|not_found|manual_sort_required/.test(
+              errorMessage(error),
+            );
+          failures.set(decision, { op, id, caption, stale });
+          if (stale) refresh();
+          render();
+        }
+        return "refused";
+      }
+      failures.delete(decision);
       entry.uncertain = error;
       void check(entry);
       return "checking";
@@ -141,11 +167,10 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
     }
   };
   const notices = Array.from(entries).filter(([, entry]) => entry.uncertain);
-  useLayoutEffect(() => {
-    if (notices.length) feedback.current?.scrollIntoView({ block: "nearest" });
-  }, [notices.length]);
-  const notice = notices.length > 0 && (
-    <div ref={feedback}>
+  // The feedback area can grow below the scrollable page. Inserting it
+  // above the list would move a different button under the next click.
+  const notice = (notices.length > 0 || failures.size > 0) && (
+    <div className="board-results">
       {notices.map(([key, entry]) => (
         <div key={key} className="error inline wrap" role="alert">
           <span>
@@ -184,6 +209,51 @@ export function useBoardWrites(workspace: string, refresh: () => void) {
           )}
         </div>
       ))}
+      {Array.from(failures, ([decision, { op, id, caption, stale }]) => {
+        const action =
+          op === "update_task"
+            ? t("重要标记", "Priority")
+            : op === "set_task_completed"
+              ? t("完成状态", "Completion")
+              : op === "restore_task"
+                ? t("恢复任务", "Restore task")
+                : t("排序", "Order");
+        const dismiss = () => {
+          failures.delete(decision);
+          render();
+        };
+        return (
+          <div className="error inline wrap" key={decision} role="alert">
+            <span>
+              {action} · <bdi>{caption}</bdi> #{id.slice(-8)} ·{" "}
+              {stale
+                ? t(
+                    "内容已更新，请核对后重试。",
+                    "The data changed. Review it and try again.",
+                  )
+                : t(
+                    "本次操作未执行。请核对后重试。",
+                    "Nothing was applied. Review and try again.",
+                  )}
+            </span>
+            <button
+              onClick={() => {
+                dismiss();
+                refresh();
+              }}
+            >
+              {t("刷新工作区", "Refresh workspace")}
+            </button>
+            <button
+              className="icon"
+              aria-label={t("关闭错误", "Dismiss error")}
+              onClick={dismiss}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
   return { run, notice };

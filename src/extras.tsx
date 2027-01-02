@@ -663,25 +663,30 @@ export function TaskExtras({
       expected_names?: Record<string, string>;
       expected_tags?: Record<string, CategoryEvidence>;
     },
+    reviewedValue?: unknown,
   ) => {
     try {
       const restored =
         restoration?.field === "list_id" && restoration.expected_names
           ? Object.keys(restoration.expected_names)[0]
           : undefined;
-      const receipt = await changeTask(op, {
-        ...(restored && restored !== task.list_id
-          ? listEvidence(lang, [
-              [task.list_id, currentList],
-              [restored, directory.lists.find((l) => l.id === restored)],
-            ])
-          : listTarget()),
-        ...scopeOwner(snapshot),
-        id: task.id,
-        expected_version: version,
-        expected_list_name: currentList?.name ?? null,
-        ...restoration,
-      });
+      const receipt = await changeTask(
+        op,
+        {
+          ...(restored && restored !== task.list_id
+            ? listEvidence(lang, [
+                [task.list_id, currentList],
+                [restored, directory.lists.find((l) => l.id === restored)],
+              ])
+            : listTarget()),
+          ...scopeOwner(snapshot),
+          id: task.id,
+          expected_version: version,
+          expected_list_name: currentList?.name ?? null,
+          ...restoration,
+        },
+        reviewedValue,
+      );
       saved(receipt.version);
     } catch (error) {
       if (!isRefusal(error)) throw error;
@@ -1324,15 +1329,26 @@ export function TaskExtras({
               }
               discardWarning={discardWarning}
               refresh={refresh}
-              restore={(event_id, field, expected_names, expected_tags) =>
+              restore={(
+                event_id,
+                field,
+                value,
+                expected_names,
+                expected_tags,
+              ) =>
                 void run(
                   () =>
-                    confirmChange("restore_field", task.version, {
-                      event_id,
-                      field,
-                      expected_names,
-                      expected_tags,
-                    }),
+                    confirmChange(
+                      "restore_field",
+                      task.version,
+                      {
+                        event_id,
+                        field,
+                        expected_names,
+                        expected_tags,
+                      },
+                      value,
+                    ),
                   "close",
                   field,
                 )

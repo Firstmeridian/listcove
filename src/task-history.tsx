@@ -322,6 +322,7 @@ export function TaskHistory({
   restore: (
     eventId: string,
     field: string,
+    value: unknown,
     names?: Record<string, string>,
     tags?: Record<string, CategoryEvidence>,
   ) => void;
@@ -641,6 +642,7 @@ export function TaskHistory({
                           restore(
                             eventId,
                             field,
+                            value,
                             reviewedNames(),
                             reviewedTags(),
                           ),

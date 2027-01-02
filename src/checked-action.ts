@@ -7,7 +7,7 @@ import {
   type FileOutput,
   type ListWrite,
 } from "./model";
-import { taskRow, type Edits } from "./task-command";
+import { restoredField, taskRow, type Edits } from "./task-command";
 
 export type BoardAction = ListWrite | Exclude<CatalogWrite, `create_${string}`>;
 type Action =
@@ -131,13 +131,16 @@ export function changeTask(
     expected_names?: Record<string, string>;
     expected_tags?: Record<string, CategoryEvidence>;
   },
+  reviewedValue?: unknown,
 ) {
   return checkedAction(op, input, async (ticket) => {
     const value = await invoke("dispatch", { op, input, ticket });
     if (
       !taskRow(value) ||
       value.id !== input.id ||
-      (op === "delete_task" && !value.deleted)
+      (op === "delete_task"
+        ? !value.deleted
+        : !restoredField(value, input.field, reviewedValue))
     )
       throw Error("invalid_task_receipt");
     return value;
@@ -160,7 +163,10 @@ export function generate(
     });
     if (
       !Array.isArray(result?.ids) ||
-      result.ids.some((id) => typeof id !== "string" || !id)
+      result.ids.some(
+        (id) => typeof id !== "string" || !id || id === input.id,
+      ) ||
+      new Set(result.ids).size !== result.ids.length
     )
       throw Error("invalid_generation_receipt");
     return result;

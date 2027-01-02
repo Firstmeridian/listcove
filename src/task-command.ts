@@ -200,6 +200,62 @@ export function readResult(input: ReadInput, value: unknown): Detail {
   }
   throw Error("invalid_task_detail");
 }
+function sameTime(expected: unknown, saved: Task["due"]) {
+  if (!saved || !object(expected)) return saved === expected;
+  return "date" in saved
+    ? saved.date === expected.date
+    : saved.at === expected.at && saved.timezone === expected.timezone;
+}
+function sameRule(expected: unknown, saved: Task["recurrence"]) {
+  if (!saved || !object(expected)) return !saved && expected === null;
+  return (
+    saved.frequency === expected.frequency &&
+    saved.start === expected.start &&
+    saved.timezone === expected.timezone &&
+    saved.interval === (expected.interval ?? 1) &&
+    (saved.until ?? null) === (expected.until ?? null)
+  );
+}
+
+// Compare against the actual selected event, not its formatted preview or a
+// later read. Tag restoration replaces an unordered set, not a sequence.
+export function restoredField(
+  row: RawTask,
+  field: string | undefined,
+  expected: unknown,
+) {
+  if (row.deleted) return false;
+  switch (field) {
+    case "title":
+    case "list_id":
+    case "notes":
+    case "priority":
+    case "planned_date":
+      return row[field] === expected;
+    case "due":
+    case "reminder":
+      return sameTime(expected, row[field]);
+    case "recurrence":
+      return sameRule(expected, row.recurrence);
+    case "decision":
+      return (
+        object(expected) &&
+        row.state === expected.state &&
+        row.completed_at === expected.completed_at
+      );
+    case "tag_ids": {
+      if (!Array.isArray(expected)) return false;
+      const tags = new Set(expected);
+      return (
+        row.tag_ids.length === tags.size &&
+        row.tag_ids.every((id) => tags.delete(id))
+      );
+    }
+    default:
+      return false;
+  }
+}
+
 export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
   if (
     !taskRow(value) ||
@@ -209,17 +265,11 @@ export function saveResult(input: SaveInput, value: unknown): SaveReceipt {
       (field) =>
         input.task[field] !== undefined && input.task[field] !== value[field],
     ) ||
-    (["due", "reminder"] as const).some((field) => {
-      const sent = input.task[field],
-        got = value[field];
-      if (sent === undefined) return false;
-      if (!sent || !got) return sent !== got;
-      return "date" in sent
-        ? !("date" in got) || sent.date !== got.date
-        : !("at" in got) ||
-            sent.at !== got.at ||
-            sent.timezone !== got.timezone;
-    })
+    (["due", "reminder"] as const).some(
+      (field) =>
+        input.task[field] !== undefined &&
+        !sameTime(input.task[field], value[field]),
+    )
   )
     throw Error("invalid_save_receipt");
   // Only submitted links are known for edits. Unrelated links may have
@@ -322,8 +372,11 @@ export async function editTask<K extends keyof Edits>(
     !(basis.expected_list_version === null || text(basis.expected_list_version))
   )
     throw Error("invalid_task_basis");
-  return extensionResult(
+  const receipt = extensionResult(
     basis,
     await invoke("dispatch", { op, input: { ...change, ...basis }, ticket }),
   );
+  if (op === "set_recurrence" && !sameRule(change, receipt.patch.recurrence))
+    throw Error("invalid_extension_receipt");
+  return receipt;
 }

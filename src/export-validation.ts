@@ -1,4 +1,4 @@
-import { hostZones } from "./host-zones";
+import { hostZones, invalidateHostZones } from "./host-zones";
 import type { useCategoryLabels } from "./category-labels";
 import type { ExportReport } from "./export-members";
 import { storedName, validCivilDay, type Query } from "./model";
@@ -80,7 +80,10 @@ export async function previewRevision(report: ExportReport) {
   for (const m of report.members) {
     if (m?.due && typeof m.due === "object" && "at" in m.due) {
       zones ??= await hostZones();
-      check(zones.has(m.due.timezone));
+      if (!zones.has(m.due.timezone)) {
+        invalidateHostZones(zones);
+        throw new InvalidExportReport("invalid_export_preview");
+      }
     }
   }
   return report.revision;

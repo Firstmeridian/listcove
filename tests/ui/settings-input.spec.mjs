@@ -28,7 +28,7 @@ test("输入客户端名称时后台刷新，签发与重启仍保留完整名�
   expect((await call("ai_state")).clients).toMatchObject([{ name: "助手甲" }]);
 });
 
-for (const label of ["允许访问所有清单", "修改任务"]) {
+for (const label of ["允许访问所有清单", "update_task"]) {
   for (const phase of ["pointerdown", "click"]) {
     test(`取消勾选「${label}」时 ${phase} 收到回执，重启后实际授权仍已收窄`, async ({
       app,
@@ -52,7 +52,7 @@ for (const label of ["允许访问所有清单", "修改任务"]) {
         await row.locator("summary").click();
         await expect(write).toBeChecked();
       }
-      const field = row.getByLabel(label);
+      const field = limitLists ? all : write;
       await refreshDuringInput(app, field, "workspace_meta", phase);
       await field.click();
       await expect(field).toHaveAttribute(

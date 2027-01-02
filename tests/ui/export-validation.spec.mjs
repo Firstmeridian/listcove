@@ -512,3 +512,41 @@ for (const badRead of [false, true]) {
     },
   );
 }
+
+test("宿主时区目录首次缺项时阻止保存，人工重试只重读一次且后续复用", async ({
+  app,
+}) => {
+  const { page, call } = app;
+  const due = { at: "2027-01-02T12:15:00+08:00", timezone: "Asia/Hong_Kong" };
+  await call("create_tasks", {
+    tasks: Array.from({ length: 12 }, (_, i) => ({ title: "会议" + i, due })),
+  });
+  await page.reload();
+  await jump(page, "data");
+  await page.evaluate(() => {
+    const send = window.listcoveTestTransport;
+    window.listcoveTestTransport = async (cmd, args) => {
+      const result = await send(cmd, args);
+      if (cmd === "dispatch" && args.op === "list_timezones") {
+        window.listcoveTestTransport = send;
+        result.result = result.result.filter(
+          (zone) => zone !== "Asia/Hong_Kong",
+        );
+      }
+      return result;
+    };
+  });
+  await preview(page).click();
+  await expect(page.locator(".export-panel").getByRole("alert")).toContainText(
+    "重新预览",
+  );
+  await expect(save(page)).toHaveCount(0);
+  expect(app.requests("list_timezones")).toHaveLength(1);
+  expect(app.requests("file_export")).toHaveLength(0);
+  await preview(page).click();
+  await expect(save(page)).toBeEnabled();
+  expect((await write(app)).tasks.map((row) => row.due)).toEqual(
+    Array(12).fill(due),
+  );
+  expect(app.requests("list_timezones")).toHaveLength(2);
+});

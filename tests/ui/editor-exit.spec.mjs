@@ -63,7 +63,12 @@ for (const entry of ["筛选", "搜索", "标题", "星标", "完成"]) {
       await page.keyboard.press("Escape");
     }
     await expect(page.locator("#quick-title")).toHaveValue("保留草稿");
+    if (["星标", "完成", "标题"].includes(entry)) {
+      await expect(quick(page).locator(".form-body")).toBeVisible();
+      await button(quick(page), "展开或收起草稿").click();
+    }
     await expect(quick(page).locator(".form-body")).toHaveCount(0);
+    await expect(page.locator("#quick-title")).toHaveValue("保留草稿");
     for (const [name, op] of [
       ["星标", "update_task"],
       ["完成", "set_task_completed"],

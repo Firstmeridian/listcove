@@ -872,6 +872,12 @@ async function fixedTargets(title) {
   }
   (await find(".list-tools button")).click();
   await find(".task-row input");
+  if (mode === "fixed-selection-expanded") {
+    title.focus();
+    await waitFor(() =>
+      document.querySelector(".composer [aria-expanded=true]"),
+    );
+  }
   await frame();
   const first = [...document.querySelectorAll(".task-row input")].slice(0, 2);
   trace.expected = first.map(id);

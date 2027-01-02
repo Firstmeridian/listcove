@@ -540,7 +540,8 @@ function Workspace({
     );
   }
   const saved = () => {
-    setCreated(undefined);
+    // A row or an older detail can finish after a quick-add receipt.
+    // Only another creation, dismissal or navigation retires its shortcut.
     refresh();
     setMessage(t("本机已保存", "Saved on this device"));
   };
@@ -977,12 +978,13 @@ function Workspace({
             {selectionFault && (
               <div role="alert" className="selection-alert">
                 <bdi title={selectionFault.title}>{selectionFault.title}</bdi>
-                {selectionFault.stale
-                  ? t(
-                      "已更新，未选中该任务。请重选。",
-                      "Task changed. Select it again.",
-                    )
-                  : t("未选中该任务。请重试。", "Not selected. Try again.")}
+                <span>
+                  {selectionFault.stale && t("已更新，", "Task changed. ")}
+                  {t("未选中该任务。请重选。", "Not selected. Try again.")}
+                </span>
+                <strong aria-hidden="true">
+                  {t("未选中", "Not selected")}
+                </strong>
                 <button
                   className="icon"
                   aria-label={t("关闭错误", "Dismiss error")}
@@ -992,7 +994,7 @@ function Workspace({
                 </button>
               </div>
             )}
-            {created && !message && (
+            {created && (
               <div className="save-feedback created-result" role="status">
                 <Check size={15} />
                 <span title={created.title}>
@@ -1025,9 +1027,9 @@ function Workspace({
               </div>
             )}
             {message && (
-              <div className="save-feedback" role="status">
+              <div className="save-feedback saved-note" role="status">
                 <Check size={15} />
-                {message}
+                <span title={message}>{message}</span>
               </div>
             )}
             <button className="subtle status" onClick={() => go("devices")}>

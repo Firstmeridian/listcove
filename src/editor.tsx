@@ -453,6 +453,13 @@ export function Editor({
       if (
         form.current &&
         !e.composedPath().includes(form.current) &&
+        // Completion, star and selection are often consecutive clicks.
+        // Waiting for click only protects the first of those gestures.
+        !e
+          .composedPath()
+          .some(
+            (el) => el instanceof Element && el.hasAttribute("data-keep-entry"),
+          ) &&
         outsideControl(form.current, e)
       )
         collapse();

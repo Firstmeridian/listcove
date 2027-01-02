@@ -51,35 +51,35 @@ export function zoneLabel(zone: string, lang: Lang) {
 
 // The bundled name set and the WebView's capabilities are fixed for this
 // window. Do not recalculate them per task, per keystroke or per clock tick.
-let directory: Promise<{ all: string[]; display: string[] }> | undefined;
-function availableZones() {
-  directory ??= hostZones()
-    .then((names) => {
-      const all = Array.from(names);
-      const known = new Set<string>();
-      try {
-        for (const name of Intl.supportedValuesOf?.("timeZone") ?? [])
-          known.add(name);
-      } catch {
-        // Some WebViews provide the method but not this key. Check each ID below.
-      }
-      const display = all.filter((id) => {
-        if (id === "UTC" || known.has(id)) return true;
-        // The WebView can support aliases omitted by supportedValuesOf.
-        try {
-          new Intl.DateTimeFormat("en", { timeZone: id });
-          return true;
-        } catch {
-          return false;
-        }
-      });
-      return { all, display };
-    })
-    .catch((err) => {
-      directory = undefined;
-      throw err;
-    });
-  return directory;
+const directories = new WeakMap<
+  ReadonlySet<string>,
+  { all: string[]; display: string[] }
+>();
+async function availableZones() {
+  const names = await hostZones();
+  const loaded = directories.get(names);
+  if (loaded) return loaded;
+  const all = Array.from(names);
+  const known = new Set<string>();
+  try {
+    for (const name of Intl.supportedValuesOf?.("timeZone") ?? [])
+      known.add(name);
+  } catch {
+    // Some WebViews provide the method but not this key. Check each ID below.
+  }
+  const display = all.filter((id) => {
+    if (id === "UTC" || known.has(id)) return true;
+    // The WebView can support aliases omitted by supportedValuesOf.
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: id });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const result = { all, display };
+  directories.set(names, result);
+  return result;
 }
 
 type ZoneProps = { onOpen?: () => void } & (

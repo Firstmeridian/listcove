@@ -1713,7 +1713,7 @@ dialog.about {
   font-weight: 600;
 }
 .selection-alert bdi {
-  max-width: 25vw;
+  max-width: min(12rem, 13vw);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1721,12 +1721,67 @@ dialog.about {
   min-height: 1.9rem;
   padding: 0.25rem;
 }
-.workspace-status:has(.selection-alert) > :not(.selection-alert) {
+.selection-alert strong,
+.workspace-status:has(.selection-alert) .status {
   display: none;
 }
 @media (max-width: 720px) {
   .selection-alert bdi,
   .top-bar:has(.selection-alert) .eyeline {
+    display: none;
+  }
+}
+
+.top-bar .selection-alert span {
+  color: inherit;
+}
+@media (max-width: 1050px) {
+  .workspace-status:has(.save-feedback) .selection-alert bdi {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .workspace-status:has(.save-feedback) .selection-alert strong {
+    display: inline;
+  }
+  .workspace-status:has(.save-feedback) .selection-alert span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .top-bar:has(.selection-alert):has(.save-feedback) .eyeline {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .top-bar .inline:has(button) {
+    flex-shrink: 0;
+  }
+  .workspace-status:has(.selection-alert),
+  .workspace-status:has(.selection-alert)
+    :is(.selection-alert, .created-result) {
+    gap: 0.15rem;
+  }
+  .workspace-status:has(.selection-alert) .created-result span {
+    display: none;
+  }
+}
+.saved-note {
+  min-width: 0;
+}
+.saved-note span {
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top-bar .inline > button {
+  flex: none;
+}
+@media (max-width: 900px) {
+  .workspace-status:has(.saved-note) .created-result > span,
+  .workspace-status:has(.saved-note) .created-result > svg {
     display: none;
   }
 }

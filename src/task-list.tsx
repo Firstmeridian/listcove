@@ -694,6 +694,7 @@ export function TaskList({
           preceding revision's controls available to the mouse or keyboard. */}
       <div
         className="tasks"
+        data-keep-entry=""
         ref={container}
         hidden={failed}
         inert={!ready && !grip}

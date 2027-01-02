@@ -137,6 +137,7 @@ fn handle(
     if matches!(
         op,
         "window_checkpoint"
+            | "output_checkpoint"
             | "acknowledge_action"
             | "begin_window"
             | "reserve_action"

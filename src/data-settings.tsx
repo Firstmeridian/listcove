@@ -1,3 +1,9 @@
+import {
+  chooseOutput,
+  OutputRefusal,
+  OutputResults,
+  useOutputs,
+} from "./file-outputs";
 import { InvalidExportReport, previewRevision } from "./export-validation";
 import {
   ExportReview,
@@ -11,6 +17,7 @@ import {
 import { ScopeSummary } from "./scope-summary";
 import {
   preventPickerRepeat,
+  pickerFailure,
   fileWriteMessage,
   attachmentProblem,
 } from "./file-info";
@@ -27,7 +34,6 @@ import {
   type WorkspaceOwner,
 } from "./filter-scope";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
 import { FileDown } from "lucide-react";
 import {
   call,
@@ -101,6 +107,7 @@ function ExportPanel({
   scope: string;
   setScope: (scope: string) => void;
 }) {
+  const outputs = useOutputs();
   const t = useText(),
     labels = useCategoryLabels();
   const [chosenList, setList] = useState(scope === "list" ? "" : "inbox"),
@@ -217,12 +224,13 @@ function ExportPanel({
     let destination: string | undefined;
     setBusy(true);
     const say = feedback.begin("export");
-    const setError = (message: string) => say(message, "alert");
     try {
       await fn(say, (path) => {
         destination = path;
       });
     } catch (e) {
+      const setError = (message: string) =>
+        e instanceof OutputRefusal ? e.report(message) : say(message, "alert");
       const message = e instanceof ReviewError || isRefusal(e) ? e.message : "";
       // An earlier reader must not publish a stale preview or a stale path
       // after another workspace has been adopted.
@@ -395,6 +403,14 @@ function ExportPanel({
         </p>
       )}
       {scope === "filter" && <ScopeSummary current={current} />}
+      {scope === "all" && selected === null && (
+        <p className="meta scope-choice">
+          {t(
+            "正在核对勾选项。当前范围为全部任务，不限于已勾选项。",
+            "Checking your selection. This export includes all tasks, not just checked tasks.",
+          )}
+        </p>
+      )}
       {scope === "all" && !!selected?.length && (
         <div className="inline wrap scope-choice">
           <span>
@@ -470,6 +486,7 @@ function ExportPanel({
           disabled={!canPreview}
           onClick={() =>
             void run(async () => {
+              outputs.clear("file_export");
               setPreview(null);
               if (scope === "filter" && query) await verifyClock();
               ensureCurrent();
@@ -541,19 +558,28 @@ function ExportPanel({
               onKeyDown={preventPickerRepeat}
               onClick={() =>
                 void run(async (say, writing) => {
-                  const path = await save({
-                    defaultPath: "ListCove.json",
-                    filters: jsonFilter,
+                  const choice = await chooseOutput(
+                    {
+                      defaultPath: "ListCove.json",
+                      filters: jsonFilter,
+                    },
+                    () => active.current === binding && feedback.current(),
+                  ).catch(() => {
+                    if (active.current === binding && feedback.current())
+                      say(pickerFailure(t), "alert");
+                    return null;
                   });
-                  if (path) {
+                  if (choice) {
+                    const { path, since } = choice;
                     try {
                       if (scope === "filter" && query) await verifyClock();
                       ensureCurrent();
                       writing(path);
-                      const receipt = await call<{ tasks: number }>(
+                      const confirmed = await outputs.write<{ tasks: number }>(
                         "file_export",
                         {
                           path,
+                          since,
                           ...owner,
                           expected_revision: preview.report.revision,
                           ...(preview.report.host_day
@@ -561,23 +587,30 @@ function ExportPanel({
                             : {}),
                           ...options,
                         },
+                        (receipt) => receipt?.tasks === preview.report.tasks,
+                        t(
+                          `已导出 ${preview.report.tasks} 项任务`,
+                          preview.report.tasks === 1
+                            ? "Exported 1 task"
+                            : `Exported ${preview.report.tasks} tasks`,
+                        ),
+                        t,
                       );
-                      if (receipt?.tasks !== preview.report.tasks)
-                        throw Error("invalid_receipt");
+                      if (!confirmed) setPreview(null);
                     } catch (e) {
-                      setPreview(null);
+                      if (
+                        !isRefusal(e) ||
+                        ![
+                          "output_pending",
+                          "output_changed",
+                          "action_not_issued",
+                          "action_expired",
+                          "pending_action_limit",
+                        ].includes(e.message)
+                      )
+                        setPreview(null);
                       throw e;
                     }
-                    say(
-                      t(
-                        `已导出 ${preview.report.tasks} 项任务`,
-                        preview.report.tasks === 1
-                          ? "Exported 1 task"
-                          : `Exported ${preview.report.tasks} tasks`,
-                      ) +
-                        "\n" +
-                        path,
-                    );
                   }
                 })
               }
@@ -587,6 +620,7 @@ function ExportPanel({
           </>
         )}
       </div>
+      <OutputResults channel="file_export" />
       {feedback.show("export")}
       {valid && <ExportReview review={preview.review} />}
     </fieldset>

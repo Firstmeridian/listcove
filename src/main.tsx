@@ -1,3 +1,4 @@
+import { FileOutputs, OutputContext } from "./file-outputs";
 import { CategoryCreations } from "./category-creations";
 import {
   categoryLabels,
@@ -417,6 +418,7 @@ function Workspace({
     data ? scopeOwner(data) : undefined,
   );
   const categoryCreations = useMemo(() => new CategoryCreations(), [workspace]);
+  const outputs = useMemo(() => new FileOutputs(), [workspace]);
   const board = useBoardWrites(workspace, refresh);
   const taskRead = useTaskRead(
     taskPage && !unavailable ? query : null,
@@ -909,6 +911,7 @@ function Workspace({
   return (
     <WorkspaceShell
       operations={operations}
+      outputs={outputs}
       navigation={navigation}
       labels={labels}
       narrow={narrow}
@@ -1321,6 +1324,7 @@ function Workspace({
 // React reuse the workspace children, even with thousands of visible tasks.
 function WorkspaceShell({
   operations,
+  outputs,
   labels,
   navigation,
   children,
@@ -1329,6 +1333,7 @@ function WorkspaceShell({
   closeDrawer,
 }: {
   operations: Operations;
+  outputs: FileOutputs;
   labels: ReturnType<typeof categoryLabels>;
   navigation: ReactNode;
   children: ReactNode;
@@ -1374,7 +1379,9 @@ function WorkspaceShell({
       )}
       <CategoryLabels.Provider value={labels}>
         <OperationContext.Provider value={operations}>
-          {children}
+          <OutputContext.Provider value={outputs}>
+            {children}
+          </OutputContext.Provider>
         </OperationContext.Provider>
       </CategoryLabels.Provider>
     </div>

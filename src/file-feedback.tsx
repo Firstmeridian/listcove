@@ -44,9 +44,9 @@ export function useFileFeedback(visible: boolean, owner?: WorkspaceOwner) {
   useLayoutEffect(() => {
     if (!visible) setMessages({});
   }, [visible]);
-  const begin = (area: Area): Announce => {
+  const begin = (area: Area, keep = false): Announce => {
     const id = ++latest.current[area];
-    setMessages((m) => ({ ...m, [area]: undefined }));
+    if (!keep) setMessages((m) => ({ ...m, [area]: undefined }));
     return (text, kind = "status", accepted) => {
       if (accepted && accepted !== key && current()) {
         active.current = "";

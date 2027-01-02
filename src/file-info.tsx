@@ -10,6 +10,12 @@ export function preventPickerRepeat(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
+export function pickerFailure(t: Text) {
+  return t(
+    "无法选择文件，请重新打开文件选择器。",
+    "Could not select a file. Open the file picker again.",
+  );
+}
 export function fileSize(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -59,6 +65,28 @@ export function fileWriteMessage(error: unknown, path: string, t: Text) {
       path
     );
   const message = error.message;
+  if (message === "output_changed")
+    return t(
+      "此文件已有新的保存操作，或选择已过期。请重新选择文件后再保存。",
+      "Another save intervened or this selection expired. Choose the file again.",
+    );
+  if (message === "output_pending")
+    return t(
+      "此文件仍有保存操作，请稍后重试或另选文件名。",
+      "A save to this file is pending. Try again later or choose another name.",
+    );
+  if (
+    [
+      "action_not_issued",
+      "action_expired",
+      "action_changed",
+      "pending_action_limit",
+    ].includes(message)
+  )
+    return t(
+      "本次保存未执行，请稍后重试。",
+      "The save did not run. Try again later.",
+    );
   if (message === "choose a file outside the active workspace")
     return t(
       "请选择当前工作区以外的文件。",

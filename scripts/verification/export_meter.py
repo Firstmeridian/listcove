@@ -4,7 +4,7 @@ from backup_cost import replace_once
 MARKS = (
     "list_reads", "tag_reads", "group_reads", "task_reads", "selected_queries", "task_rows",
     "directory_builds", "queries", "query_rows", "scopes", "members", "decisions",
-    "attachment_refs", "blob_reads", "blob_bytes",
+    "attachment_refs", "blob_reads", "blob_bytes", "preview_digests",
 )
 
 
@@ -54,6 +54,9 @@ pub fn export_take() -> Vec<usize> {
     after(exchange, 'fn export_json(&self, v: &Value, preview: bool) -> Result<Value> {', count("scopes"))
     after(exchange, '_ => anyhow::bail!("invalid export scope"),\n        };', count("members", "rows.len()"))
     after(exchange, 'for mut row in rows {' if candidate else '.filter(|r| {', count("decisions"))
+    if candidate and 'fn preview_digest(' in exchange.read_text():
+        after(exchange, 'fn preview_digest(value: impl serde::Serialize, notes: &str) -> Result<String> {',
+              count("preview_digests"))
     after(exchange, 'for a in objects(row, "attachments")? {', count("attachment_refs"))
     after(core / "transfer.rs", 'file.take(limit as u64 + 1).read_to_end(&mut data)?;',
           count("blob_reads") + count("blob_bytes", "data.len()"))

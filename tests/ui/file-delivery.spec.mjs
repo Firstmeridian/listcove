@@ -1,0 +1,383 @@
+import { test, expect, jump } from "./fixture.mjs";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const save = (p) => button(p, "保存 JSON…");
+const box = (p) => p.locator(".export-panel");
+const status = (p) => box(p).getByRole("status");
+async function preview(p, completed = true) {
+  await p.getByLabel("包含已完成任务").setChecked(completed);
+  await button(p, "预览范围").click();
+  await expect(save(p)).toBeEnabled();
+}
+async function setup(app) {
+  const { call, page } = app;
+  const {
+    tasks: [keep, exclude],
+  } = await call("create_tasks", {
+    tasks: [{ title: "保留" }, { title: "不要分享" }],
+  });
+  await call("set_task_completed", { id: exclude.id, completed: true });
+  await page.reload();
+  await jump(page, "data");
+  await preview(page);
+  return { keep, exclude };
+}
+async function fileIds(path) {
+  return JSON.parse(await readFile(path, "utf8"))
+    .tasks.map((t) => t.id)
+    .sort();
+}
+async function write(app, p) {
+  const done = app.observeReply("file_export", () => true, p);
+  await save(p).click();
+  await done;
+}
+for (const phase of ["许可回程", "请求送达前", "已落盘", "另一窗口"]) {
+  test("同一文件不能被在途旧决定覆盖 · " + phase, async ({ app }) => {
+    const { page, files, directory } = app;
+    const second = phase === "另一窗口" ? await app.openWindow() : page;
+    const { keep, exclude } = await setup(app);
+    const path = (files.save = join(directory, "交付.json"));
+    await writeFile(path, "原始内容");
+    const reserved = phase === "许可回程",
+      written = phase === "已落盘";
+    const gate = reserved
+      ? app.holdNextReply("reserve_action")
+      : written
+        ? app.holdNextReply("file_export")
+        : app.holdNextRequest("file_export");
+    try {
+      await save(page).click();
+      await gate.received;
+      if (second === page) await jump(page, "all");
+      await jump(second, "data");
+      await preview(second, false);
+      await save(second).click();
+      await expect(box(second).getByRole("alert")).toContainText(
+        "此文件仍有保存操作",
+      );
+      expect(app.requests("file_export", second)).toHaveLength(
+        second === page && !reserved ? 1 : 0,
+      );
+      if (written)
+        expect(await fileIds(path)).toEqual([keep.id, exclude.id].sort());
+      else expect(await readFile(path, "utf8")).toBe("原始内容");
+    } finally {
+      gate.release();
+    }
+    await gate.delivered;
+    await expect(status(page)).toContainText("已导出 2 项任务");
+    expect(await fileIds(path)).toEqual([keep.id, exclude.id].sort());
+    await write(app, second);
+    await expect(status(second)).toContainText("已导出 1 项任务");
+    expect(await fileIds(path)).toEqual([keep.id]);
+    if (second !== page) await second.close();
+  });
+}
+
+test("两个文件交错写入，较新路径保留反馈，较旧结果未知仍能核对", async ({
+  app,
+}) => {
+  const { page: p, directory, files } = app;
+  const { keep, exclude } = await setup(app);
+  const first = (files.save = join(directory, "甲  文件.json")),
+    second = join(directory, "乙.json");
+  await p.evaluate(() => {
+    const prior = window.listcoveTestTransport;
+    window.listcoveTestTransport = async (cmd, args) => {
+      const value = await prior(cmd, args);
+      if (
+        cmd === "dispatch" &&
+        args.op === "file_export" &&
+        args.input.include_completed
+      )
+        value.result = null;
+      return value;
+    };
+  });
+  const gate = app.holdNextRequest("file_export");
+  try {
+    await save(p).click();
+    await gate.received;
+    await jump(p, "all");
+    await jump(p, "data");
+    await preview(p, false);
+    files.save = second;
+    await write(app, p);
+    await expect(status(p)).toContainText(second);
+  } finally {
+    gate.release();
+  }
+  await gate.delivered;
+  const warning = box(p).getByRole("alert");
+  await expect(warning).toContainText("暂未收到保存结果");
+  expect(await warning.innerText()).toContain(first);
+  await expect(status(p)).toContainText(second);
+  expect(await fileIds(first)).toEqual([keep.id, exclude.id].sort());
+  expect(await fileIds(second)).toEqual([keep.id]);
+  await button(p, "收起核对提示").click();
+  await expect(warning).toHaveCount(0);
+  expect(app.requests("file_export")).toHaveLength(2);
+});
+test("导出丢回执后重选、取消、切页、重新预览均不能清除核对路径", async ({
+  app,
+}) => {
+  const { page: p, files, directory } = app;
+  const { keep } = await setup(app);
+  const path = (files.save = join(directory, "结果  A.json"));
+  const dropped = app.dropNextReply("file_export");
+  await save(p).click();
+  await dropped;
+  const alert = box(p).getByRole("alert");
+  await expect(alert).toContainText("暂未收到保存结果");
+  await preview(p, false);
+  await expect(alert).toContainText(path);
+  files.save = null;
+  await save(p).click();
+  await expect(save(p)).toBeEnabled();
+  await jump(p, "settings");
+  await jump(p, "data");
+  await expect(alert).toContainText(path);
+  expect(app.requests("file_export")).toHaveLength(1);
+  expect(await fileIds(path)).toHaveLength(2);
+  files.save = path;
+  await preview(p, false);
+  await write(app, p);
+  expect(await fileIds(path)).toEqual([keep.id]);
+  await expect(alert).toHaveCount(0);
+});
+for (const unknown of [false, true]) {
+  test(
+    "备份回执交付前切页又取消另一选择器 · " + (unknown ? "未知" : "成功"),
+    async ({ app }) => {
+      const { page: p, files, directory, call } = app;
+      const { keep } = await setup(app);
+      const path = (files.save = join(directory, "实际备份.lcb"));
+      if (unknown)
+        await p.evaluate(() => {
+          const prior = window.listcoveTestTransport;
+          window.listcoveTestTransport = async (cmd, args) => {
+            const r = await prior(cmd, args);
+            if (cmd === "dispatch" && args.op === "backup")
+              r.result.sha256 = "";
+            return r;
+          };
+        });
+      const gate = app.holdNextReply("backup");
+      try {
+        await button(p, "创建备份…").click();
+        await gate.received;
+        await jump(p, "all");
+        await jump(p, "data");
+        files.open = null;
+        await button(p, "选择备份…").click();
+        await expect(button(p, "选择备份…")).toBeEnabled();
+      } finally {
+        gate.release();
+      }
+      await gate.delivered;
+      await expect(
+        p
+          .getByRole(unknown ? "alert" : "status")
+          .filter({ hasText: "实际备份.lcb" }),
+      ).toBeVisible();
+      expect(app.requests("backup")).toHaveLength(1);
+      await app.restart(true);
+      await call("restore_backup", { path });
+      await app.restart();
+      expect((await call("get_task", { id: keep.id })).title).toBe("保留");
+    },
+  );
+}
+async function openAttachment(p, id) {
+  await p.locator("#task-entry-" + id).click();
+  const d = p.getByRole("dialog");
+  await d.locator("summary").filter({ hasText: "附件" }).click();
+  return d;
+}
+async function attachment(app) {
+  const { page: p, call, directory, files } = app;
+  const { id } = await call("save_task", { task: { title: "附件归属" } });
+  const path = join(directory, "原文.txt");
+  await writeFile(path, "附件内容");
+  await call("add_attachment", { id, path });
+  await p.reload();
+  const d = await openAttachment(p, id);
+  const output = (files.save = join(directory, "副本  B.txt"));
+  return { id, d, output };
+}
+async function selectedText(locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange(),
+      selection = getSelection();
+    range.selectNodeContents(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    return text;
+  });
+}
+for (const unknown of [false, true]) {
+  test(
+    "另存后关闭重开原详情，保留结果且不串到另一任务 · " +
+      (unknown ? "未知" : "成功"),
+    async ({ app }) => {
+      const { page: p, call } = app;
+      const other = await call("save_task", { task: { title: "无关" } });
+      const { d, id, output } = await attachment(app);
+      if (unknown)
+        await p.evaluate(() => {
+          const prior = window.listcoveTestTransport;
+          window.listcoveTestTransport = async (cmd, args) => {
+            const r = await prior(cmd, args);
+            if (cmd === "dispatch" && args.op === "file_attachment")
+              r.result = null;
+            return r;
+          };
+        });
+      const gate = app.holdNextReply("file_attachment");
+      try {
+        await button(d, "保存附件副本").click();
+        await gate.received;
+        await p.keyboard.press("Escape");
+        await expect(d).not.toBeVisible();
+        await p.locator("#task-entry-" + other.id).click();
+      } finally {
+        gate.release();
+      }
+      await gate.delivered;
+      await expect(d).not.toContainText(/文件已保存|暂未收到保存结果/);
+      await p.keyboard.press("Escape");
+      await expect(d).not.toBeVisible();
+      await openAttachment(p, id);
+      if (unknown) {
+        const alert = d.getByRole("alert");
+        await expect(alert).toContainText("暂未收到保存结果");
+        expect(await selectedText(alert)).toContain(output);
+      } else await expect(d.getByRole("status")).toContainText("文件已保存");
+      expect(await readFile(output, "utf8")).toBe("附件内容");
+      expect(app.requests("file_attachment")).toHaveLength(1);
+    },
+  );
+}
+test("附件另存与 JSON 共用目标保护，结束后可明确覆盖", async ({ app }) => {
+  const { page: p } = app;
+  const { d, id, output } = await attachment(app);
+  const gate = app.holdNextRequest("file_attachment");
+  try {
+    await button(d, "保存附件副本").click();
+    await gate.received;
+    await p.keyboard.press("Escape");
+    await expect(d).not.toBeVisible();
+    await jump(p, "data");
+    await preview(p);
+    await save(p).click();
+    await expect(box(p).getByRole("alert")).toContainText("此文件仍有保存操作");
+    expect(app.requests("file_export")).toHaveLength(0);
+  } finally {
+    gate.release();
+  }
+  await gate.delivered;
+  expect(await readFile(output, "utf8")).toBe("附件内容");
+  await write(app, p);
+  expect(await fileIds(output)).toEqual([id]);
+});
+
+test("首次发令失联后核销许可，晚到的原命令不能覆盖新文件", async ({ app }) => {
+  const { page: p, directory, files } = app;
+  const { keep } = await setup(app);
+  const path = (files.save = join(directory, "核销.json"));
+  await writeFile(path, "原文件");
+  await p.evaluate(() => {
+    const original = window.listcoveTestTransport;
+    window.listcoveTestTransport = async (cmd, args) => {
+      if (cmd === "dispatch" && args.op === "file_export") {
+        window.deliverOld = () => original(cmd, args);
+        window.listcoveTestTransport = original;
+        throw Error("lost_contact");
+      }
+      return original(cmd, args);
+    };
+  });
+  await save(p).click();
+  await expect(box(p).getByRole("alert")).toContainText("暂未收到保存结果");
+  expect(await readFile(path, "utf8")).toBe("原文件");
+  expect(app.requests("retire_action")).toHaveLength(1);
+  await preview(p, false);
+  await write(app, p);
+  await expect(status(p)).toContainText(path);
+  expect(await p.evaluate(() => window.deliverOld())).toMatchObject({
+    refused: "action_expired",
+  });
+  expect(await fileIds(path)).toEqual([keep.id]);
+});
+test("附件明确拒绝在关闭详情后仍可见，更换目标后保存到正确路径", async ({
+  app,
+}) => {
+  const { page: p, directory, files } = app;
+  const { d, id, output } = await attachment(app);
+  const invalid = (files.save = join(directory, "missing", "无效.txt"));
+  const gate = app.holdNextRequest("file_attachment");
+  try {
+    await button(d, "保存附件副本").click();
+    await gate.received;
+    await p.keyboard.press("Escape");
+    await expect(d).not.toBeVisible();
+    await openAttachment(p, id);
+  } finally {
+    gate.release();
+  }
+  await expect(gate.delivered).rejects.toThrow();
+  const alert = d.getByRole("alert");
+  await expect(alert).toContainText("保存时出错");
+  expect(await selectedText(alert)).toContain(invalid);
+  files.save = output;
+  await button(d, "保存附件副本").click();
+  await expect(d.getByRole("status")).toContainText("文件已保存");
+  expect(await selectedText(d.getByRole("status"))).toContain(output);
+  await expect(alert).toHaveCount(0);
+  expect(await readFile(output, "utf8")).toBe("附件内容");
+});
+for (const shared of [true, false]) {
+  test(
+    "两窗口选文件后旧许可请求迟到 · " +
+      (shared ? "同一路径保留较新范围" : "不同路径分别保存"),
+    async ({ app }) => {
+      const { page: p, files, directory } = app;
+      const second = await app.openWindow();
+      const { keep, exclude } = await setup(app);
+      const path = (files.save = join(directory, "较早.json")),
+        other = shared ? path : join(directory, "另一份.json");
+      const old = app.holdNextRequest("reserve_action");
+      try {
+        await save(p).click();
+        await old.received;
+        await jump(second, "data");
+        await preview(second, false);
+        files.save = other;
+        await write(app, second);
+        expect(await fileIds(other)).toEqual([keep.id]);
+      } finally {
+        old.release();
+      }
+      if (shared) {
+        await expect(old.delivered).rejects.toThrow("output_changed");
+        await expect(box(p).getByRole("alert")).toContainText(
+          "此文件已有新的保存操作",
+        );
+        expect(app.requests("file_export")).toHaveLength(0);
+        expect(await fileIds(path)).toEqual([keep.id]);
+        await expect(save(p)).toBeEnabled();
+        await write(app, p);
+      } else await old.delivered;
+      await expect(status(p)).toContainText("已导出 2");
+      expect(await fileIds(path)).toEqual([keep.id, exclude.id].sort());
+      expect(app.requests("file_export")).toHaveLength(1);
+      if (!shared) expect(await fileIds(other)).toEqual([keep.id]);
+      await second.close();
+    },
+  );
+}

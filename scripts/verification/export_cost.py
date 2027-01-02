@@ -2,6 +2,7 @@
 
 From a macOS checkout with the locked Cargo dependencies available, run
     python3 scripts/verification/export_cost.py --candidate-ref HEAD
+Use --worktree to freeze tracked and nonignored files instead.
 Use --temp-root to choose a parent for automatic cleanup and --target-dir
 for a dedicated caller-managed Cargo cache. JSON Lines go to stdout.
 """
@@ -51,18 +52,40 @@ def build(tmp, cache, ref):
             subprocess.run([binaries[name], tmp / (name + "-first")], input=b"", check=True)
             report(driver=name, first_open_ns=time.perf_counter_ns() - start,
                    sha256=digest(binaries[name]), compiled_tree_sha256=fingerprint(tree))
-    return binaries
+    # Historical candidates (including 5083137) predate file reservations.
+    # Decide from the frozen source, never by retrying a refused write.
+    rules = tmp / "new-src/crates/host/src/decisions.rs"
+    commands = rules.read_text() if rules.is_file() else ""
+    output_steps = []
+    if '"output_checkpoint"' in commands:
+        output_steps.append("output_checkpoint")
+    if '"file_export"' in commands:
+        output_steps.append("reserve_action")
+    return binaries, output_steps
 
 
 @contextmanager
-def session(driver, root, result):
+def session(driver, root, result, output_steps):
     opened = time.perf_counter_ns()
     with subprocess.Popen([driver, root], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         def call(op, args, error=None):
             # Only the competing edit uses the candidate's direct local API.
             desktop = driver.name.startswith("new") and op != "update_task"
+            ticket = None
+            if desktop and output_steps and op == "file_export":
+                reservation = {
+                    "expected_workspace_id": args["expected_workspace_id"],
+                    "expected_writer_id": args["expected_writer_id"],
+                    "action": op, "id": args["path"],
+                }
+                if "output_checkpoint" in output_steps:
+                    reservation["since"] = call("output_checkpoint", {})["since"]
+                ticket = call("reserve_action", reservation)["ticket"]
             start = time.perf_counter_ns()
-            child.stdin.write(json.dumps(dict(op=op, input=args, desktop=desktop)).encode() + b"\n")
+            request = dict(op=op, input=args, desktop=desktop)
+            if ticket:
+                request["ticket"] = ticket
+            child.stdin.write(json.dumps(request).encode() + b"\n")
             child.stdin.flush()
             raw = child.stdout.readline()
             end = time.perf_counter_ns()
@@ -74,6 +97,12 @@ def session(driver, root, result):
                 meter = json.loads(child.stdout.readline())
                 assert meter["op"] == op
                 meter["counts"] = dict(zip(MARKS, meter["counts"], strict=True))
+                expected = 0
+                if op == "preview_export" and "member_count" in reply["ok"]:
+                    rows = reply["ok"]["members"]
+                    assert len(rows) == reply["ok"]["member_count"]
+                    expected = len(rows) + sum(row["series_rule"] for row in rows)
+                assert meter["counts"]["preview_digests"] == expected
                 step.update(meter)
             result["steps"].append(step)
             assert reply.get("error") == error, reply
@@ -121,6 +150,9 @@ def attach(driver, root, ids, size):
 
 def check_counts(step, count, selected, scoped, refs, size, candidate):
     c = step["counts"]
+    if step["op"] in ("output_checkpoint", "reserve_action"):
+        assert candidate and not any(c.values())
+        return
     stats = step["op"] == "stats"
     seek = candidate and bool(selected)
     read = size if step["op"] == "file_export" else 0
@@ -163,7 +195,7 @@ def owner(meta):
     return {"expected_" + key: meta[key] for key in ("workspace_id", "writer_id")}
 
 
-def compare(drivers, root, ids, tag, meta, selected, size):
+def compare(drivers, root, ids, tag, meta, selected, size, output_steps):
     path = root.parent / "output.json"
     query = {"view": "all", "timezone": "UTC", "tag_ids": [tag], "dimension": "planned",
              "today": DAY, "from": DAY, "to": DAY}
@@ -186,7 +218,7 @@ def compare(drivers, root, ids, tag, meta, selected, size):
             args = {**owner(meta), **options}
             if candidate and not selected:
                 args["automatic_day"] = False
-            with session(drivers[name], root, result) as call:
+            with session(drivers[name], root, result, output_steps) as call:
                 for _ in range(2 if name.endswith("-metered") else 3):
                     if mode == "stats":
                         stats = call("stats", {**owner(meta), **query,
@@ -214,13 +246,13 @@ def compare(drivers, root, ids, tag, meta, selected, size):
     report(content_sha256=normalized.pop())
 
 
-def rejection(driver, root, ids, meta, size):
+def rejection(driver, root, ids, meta, size, output_steps):
     path = root.parent / "output.json"
     path.write_bytes(b"keep")
     args = dict(**owner(meta), scope="selected", ids=ids[:2], include_attachments=True)
     result = dict(driver=driver.name, mode="recovery", steps=[])
     steps = result["steps"]
-    with session(driver, root, result) as call:
+    with session(driver, root, result, output_steps) as call:
         preview = call("preview_export", args)
         assert preview["revision"] == meta["revision"]
         save = dict(**args, path=str(path), expected_revision=preview["revision"])
@@ -239,13 +271,16 @@ def rejection(driver, root, ids, meta, size):
         doc = json.loads(path.read_bytes())
         assert {t["notes"] for t in doc["tasks"]} == {"Body 0", "changed"}
         assert base64.b64decode(doc["files"][blob.name], validate=True) == data
-    for step in (steps[0], *steps[3:]):
+    assert [s["op"] for s in steps if s["op"] in output_steps] == output_steps * 3
+    for step in steps:
+        if step["op"] == "update_task" or step.get("error") == "workspace changed since preview":
+            continue
         check_counts(step, len(ids), 2, ids[:2], 2, size, True)
     assert sorted(p.name for p in path.parent.iterdir()) == ["output.json", "shared.bin", "workspace"]
     report(**result, preserved_on_failure=True, retry_verified=True)
 
 
-def run(drivers, tmp):
+def run(drivers, tmp, output_steps):
     for count, lists, repeated, cases in [
         (12, 3, False, [(1, 0), (12, 0), (0, 0)]),
         (500, 12, False, [(50, 0)]),
@@ -262,9 +297,9 @@ def run(drivers, tmp):
                     meta = attach(drivers["old"], root, ids, size)
                     assert previous != meta["revision"]
                 (work / "output.json").write_bytes(b"previous")
-                compare(drivers, root, ids, tag, meta, selected, size)
+                compare(drivers, root, ids, tag, meta, selected, size, output_steps)
             if size:
-                rejection(drivers["new-metered"], root, ids, meta, size)
+                rejection(drivers["new-metered"], root, ids, meta, size, output_steps)
 
 
 def main():
@@ -273,7 +308,9 @@ def main():
     if Path(git("rev-parse", "--show-toplevel").decode().strip()) != Path.cwd():
         raise RuntimeError("Run from the project root")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate-ref", default="HEAD")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--candidate-ref", default="HEAD")
+    source.add_argument("--worktree", action="store_true")
     parser.add_argument("--temp-root", type=Path)
     parser.add_argument("--target-dir", type=Path)
     args = parser.parse_args()
@@ -287,10 +324,10 @@ def main():
     with scratch(args.temp_root, "listcove-export-") as tmp:
         os.environ["TMPDIR"] = str(tmp)
         cache = args.target_dir.resolve() if args.target_dir else tmp / "target"
-        drivers = build(tmp, cache, args.candidate_ref)
+        drivers, output_steps = build(tmp, cache, None if args.worktree else args.candidate_ref)
         hashes = {name: digest(p) for name, p in drivers.items()}
         assert len(set(hashes.values())) == len(drivers)
-        run(drivers, tmp)
+        run(drivers, tmp, output_steps)
         assert hashes == {name: digest(p) for name, p in drivers.items()}
 
 

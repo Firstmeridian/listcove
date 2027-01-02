@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { WorkspaceOwner } from "./filter-scope";
-import { isRefusal, type CatalogWrite, type ListWrite } from "./model";
+import {
+  isRefusal,
+  type CatalogWrite,
+  type FileOutput,
+  type ListWrite,
+} from "./model";
 import { taskRow, type Edits } from "./task-command";
 
 export type BoardAction = ListWrite | Exclude<CatalogWrite, `create_${string}`>;
@@ -12,7 +17,8 @@ type Action =
   | "delete_task"
   | "restore_field"
   | "generate_occurrences"
-  | "restore_backup";
+  | "restore_backup"
+  | FileOutput;
 type Target = WorkspaceOwner & { id?: string };
 export type ReloadCheck = WorkspaceOwner & {
   id: string;
@@ -34,7 +40,8 @@ type State = { workspace_id: string; writer_id: string; fresh: boolean };
 
 // A timeout may precede admission to the writer. Retire exactly this
 // permit under its lock before starting a read that can unlock the UI.
-// Retain no file paths, drafts, or restoration payloads here.
+// The renderer keeps the chosen path for file feedback. No draft or
+// restoration payload is required to retire a permit.
 export class Unconfirmed extends Error {
   constructor(
     readonly action: Action,
@@ -71,10 +78,21 @@ export class Unconfirmed extends Error {
 
 export async function checkedAction<T>(
   action: Action,
-  { id, expected_workspace_id, expected_writer_id }: Target,
+  {
+    id,
+    expected_workspace_id,
+    expected_writer_id,
+    since,
+  }: Target & { since?: string },
   send: (ticket: string) => Promise<T>,
 ) {
-  const input = { action, id, expected_workspace_id, expected_writer_id };
+  const input = {
+    action,
+    id,
+    expected_workspace_id,
+    expected_writer_id,
+    since,
+  };
   let ticket: string;
   let review: boolean | undefined;
   try {

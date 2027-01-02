@@ -132,6 +132,8 @@ export type ListWrite =
 export type CatalogWrite =
   | "resolve_category"
   | `${"create" | "rename" | "delete"}_${"tag" | "list" | "group"}`;
+// File writes must acquire and consume a destination permit.
+export type FileOutput = "file_export" | "file_attachment" | "backup";
 type GeneralOperation =
   | ListWrite
   | CatalogWrite
@@ -149,14 +151,11 @@ type GeneralOperation =
   | "reminder_set"
   | "reminder_test"
   | "preview_export"
-  | "file_export"
   | "file_preview"
   | "prepare_import"
   | "check_import"
   | "finish_import"
   | "file_import"
-  | "file_attachment"
-  | "backup"
   | "preview_backup"
   | "cancel_backup_preview"
   | "ai_state"

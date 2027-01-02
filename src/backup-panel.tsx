@@ -1,7 +1,13 @@
+import {
+  chooseOutput,
+  OutputRefusal,
+  OutputResults,
+  useOutputs,
+} from "./file-outputs";
 import { useOperation } from "./operation-state";
 import { categoryKey } from "./category-labels";
 import { useLayoutEffect, useRef, useState } from "react";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { ArchiveRestore } from "lucide-react";
 import { useActivation } from "./activation";
 import { restoreBackup, Unconfirmed } from "./checked-action";
@@ -19,6 +25,7 @@ import {
   fileSize,
   fileWriteMessage,
   preventPickerRepeat,
+  pickerFailure,
 } from "./file-info";
 
 const filters = [{ name: "ListCove backup", extensions: ["lcb"] }];
@@ -60,6 +67,7 @@ export function BackupPanel({
   quickDraft,
 }: FilePanel & { quickDraft: boolean }) {
   const t = useText();
+  const outputs = useOutputs();
   const { day, switching } = useClock();
   const key = ownerKey(owner);
   const [local, setBusy] = useState<"picker" | "backup">();
@@ -153,38 +161,43 @@ export function BackupPanel({
   };
   async function choose(create: boolean) {
     if (busy || pending.current) return;
-    const say = feedback.begin("backup");
+    let say = feedback.begin("backup", true);
     setBusy("picker");
-    select(undefined);
     let choice: Selection | undefined;
     let output: string | undefined;
     try {
+      const selected = create
+        ? await chooseOutput(
+            {
+              defaultPath: switching ? "ListCove.lcb" : `ListCove-${day}.lcb`,
+              filters,
+            },
+            same,
+          )
+        : null;
       const path = create
-        ? await save({
-            defaultPath: switching ? "ListCove.lcb" : `ListCove-${day}.lcb`,
-            filters,
-          })
+        ? selected?.path
         : await open({ multiple: false, filters });
       if (!path) return;
       // Leaving the panel retires its picker, not the workspace. Only a
       // real owner change should invalidate other file operations.
       if (!feedback.current()) return changed(say);
       if (!active.current) return;
-      if (create) {
+      say = feedback.begin("backup");
+      select(undefined);
+      if (selected) {
         setBusy("backup");
         output = path;
-        const result = await call<Summary & { path: string }>("backup", {
-          path,
-          ...owner,
-        });
-        if (!validSummary(result) || result.path !== path)
-          throw Error("invalid_backup_receipt");
-        // A write may finish while this panel is unmounted. Its owner
-        // and area sequence, not the picker lifetime, govern delivery.
-        if (feedback.current())
-          say(t("已保存完整备份", "Full backup saved") + "\n" + path);
+        await outputs.write<Summary & { path: string }>(
+          "backup",
+          { ...selected, ...owner },
+          (result) => validSummary(result) && result.path === path,
+          t("已保存完整备份", "Full backup saved"),
+          t,
+        );
         return;
       }
+      outputs.clear("backup");
       const short = shortPath(path);
       const last = previousPath.current;
       const label =
@@ -208,24 +221,18 @@ export function BackupPanel({
       select({ ...choice, summary });
     } catch (error) {
       if (choice && pending.current !== choice) return;
-      select(undefined);
       if (!output && !choice) {
-        if (same())
-          say(
-            t(
-              "无法选择文件，请重新打开文件选择器。",
-              "Could not select a file. Open the file picker again.",
-            ),
-            "alert",
-          );
+        if (same()) say(pickerFailure(t), "alert");
         return;
       }
+      select(undefined);
       if (
         output &&
         (!isRefusal(error) || error.message !== "workspace_changed")
       ) {
-        if (feedback.current())
-          say(fileWriteMessage(error, output, t), "alert");
+        const message = fileWriteMessage(error, output, t);
+        if (error instanceof OutputRefusal) error.report(message);
+        else if (feedback.current()) say(message, "alert");
       } else report(error, say);
     } finally {
       if (!choice) setBusy(undefined);
@@ -429,6 +436,7 @@ export function BackupPanel({
         </button>
       )}
       {interruption}
+      <OutputResults channel="backup" />
       {feedback.show("backup")}
     </fieldset>
   );

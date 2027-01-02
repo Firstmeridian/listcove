@@ -1,4 +1,10 @@
 import {
+  chooseOutput,
+  OutputRefusal,
+  OutputResults,
+  useOutputs,
+} from "./file-outputs";
+import {
   taskOperation,
   useOperation,
   type Verification,
@@ -12,7 +18,12 @@ import {
   rowHints,
   type EditorLists,
 } from "./category-labels";
-import { attachmentHints, fileSize, fileWriteMessage } from "./file-info";
+import {
+  attachmentHints,
+  fileSize,
+  fileWriteMessage,
+  pickerFailure,
+} from "./file-info";
 import { scopeOwner } from "./filter-scope";
 import {
   useState,
@@ -37,7 +48,7 @@ import {
 } from "./checked-action";
 import { writeBasis, type Review, type Refresh } from "./detail-session";
 import { ZonePicker } from "./zone-picker";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   Paperclip,
   History,
@@ -47,7 +58,6 @@ import {
   Download,
 } from "lucide-react";
 import {
-  call,
   errorMessage,
   isRefusal,
   actionMessage,
@@ -222,6 +232,8 @@ export function TaskExtras({
 }) {
   const t = useText(),
     lang = useLanguage();
+  const outputs = useOutputs();
+  const copyChannel = "attachment/" + task.id;
   const { step, setStep, draft, setDraft } = drafts;
   const [err, setErr] = useState("");
   const { uncertain, setUncertain } = drafts;
@@ -538,36 +550,56 @@ export function TaskExtras({
     const choice = { file };
     picker.current = choice;
     try {
-      const path = file
-        ? await save({ defaultPath: file.name })
-        : await open({ multiple: false });
-      if (!path) return;
+      const fail = (): never => {
+        throw Error(pickerFailure(t));
+      };
+      if (!file) {
+        const path = await open({ multiple: false }).catch(fail);
+        if (!path) return;
+        if (picker.current !== choice) return interrupt();
+        return changeItem("add_attachment", { path });
+      }
+      const selected = await chooseOutput(
+        { defaultPath: file.name },
+        () => picker.current === choice,
+      ).catch(fail);
+      if (!selected) return;
       if (picker.current !== choice) return interrupt();
-      if (!file) return changeItem("add_attachment", { path });
+      const { path, since } = selected;
       try {
-        const receipt = await call<{ size: number }>("file_attachment", {
-          ...scopeOwner(snapshot),
-          ...listTarget(),
-          id: task.id,
-          attachment_id: file.id,
-          path,
-          expected_target: {
-            title: task.title,
-            list_id: task.list_id,
-            list_name: currentList?.name ?? null,
-            deleted: task.deleted,
-            name: file.name,
-            sha256: file.sha256,
+        await outputs.write<{ size: number }>(
+          "file_attachment",
+          {
+            ...scopeOwner(snapshot),
+            ...listTarget(),
+            id: task.id,
+            attachment_id: file.id,
+            path,
+            since,
+            expected_target: {
+              title: task.title,
+              list_id: task.list_id,
+              list_name: currentList?.name ?? null,
+              deleted: task.deleted,
+              name: file.name,
+              sha256: file.sha256,
+            },
           },
-        });
-        if (receipt?.size !== file.size) throw Error("invalid_receipt");
-        setNotice(t("文件已保存", "File saved"));
+          (receipt) => receipt?.size === file.size,
+          t("文件已保存", "File saved"),
+          t,
+          copyChannel,
+        );
       } catch (error) {
         const message = errorMessage(error);
         if (!isRefusal(error)) throw Error(fileWriteMessage(error, path, t));
         if (message === "workspace_changed") throw error;
         const refusal = editRefusal("file_attachment", message, t);
-        if (!refusal) throw Error(fileWriteMessage(error, path, t));
+        if (!refusal) {
+          const text = fileWriteMessage(error, path, t);
+          if (error instanceof OutputRefusal) return error.report(text);
+          throw Error(text);
+        }
         // An explicit rejection is not permission to reopen the picker.
         // A file that no longer exists needn't block other valid copies.
         refresh(
@@ -575,6 +607,7 @@ export function TaskExtras({
             ? { missingAttachment: file.id }
             : "verify",
         );
+        if (error instanceof OutputRefusal) return error.report(refusal);
         throw Error(refusal);
       }
     } finally {
@@ -1287,6 +1320,7 @@ export function TaskExtras({
             />
           )}
       </details>
+      <OutputResults channel={copyChannel} />
       {interruption || (notice && <p role="status">{notice}</p>)}
       {err && (
         <p role="alert" className="error">
